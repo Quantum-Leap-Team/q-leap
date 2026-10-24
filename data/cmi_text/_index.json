@@ -1,0 +1,121 @@
+{
+  "reports": [
+    {
+      "file": "ALFA-7M26.pdf",
+      "stem": "ALFA-7M26",
+      "page_count": 4,
+      "char_count": 12576,
+      "topic_tags": [
+        "macro",
+        "stats",
+        "7M2026"
+      ],
+      "txt_path": "data/cmi_text/ALFA-7M26.txt",
+      "json_path": "data/cmi_text/ALFA-7M26.json"
+    },
+    {
+      "file": "ALFA-Macro_Insights-Policy_Rate_11Sep.pdf",
+      "stem": "ALFA-Macro_Insights-Policy_Rate_11Sep",
+      "page_count": 4,
+      "char_count": 12089,
+      "topic_tags": [
+        "macro",
+        "policy_rate",
+        "key_rate"
+      ],
+      "txt_path": "data/cmi_text/ALFA-Macro_Insights-Policy_Rate_11Sep.txt",
+      "json_path": "data/cmi_text/ALFA-Macro_Insights-Policy_Rate_11Sep.json"
+    },
+    {
+      "file": "ALFA-consumption.pdf",
+      "stem": "ALFA-consumption",
+      "page_count": 4,
+      "char_count": 13282,
+      "topic_tags": [
+        "macro",
+        "consumption",
+        "retail"
+      ],
+      "txt_path": "data/cmi_text/ALFA-consumption.txt",
+      "json_path": "data/cmi_text/ALFA-consumption.json"
+    },
+    {
+      "file": "ALFA-macro_stat1H26.pdf",
+      "stem": "ALFA-macro_stat1H26",
+      "page_count": 5,
+      "char_count": 17714,
+      "topic_tags": [
+        "macro",
+        "stats",
+        "1H2026"
+      ],
+      "txt_path": "data/cmi_text/ALFA-macro_stat1H26.txt",
+      "json_path": "data/cmi_text/ALFA-macro_stat1H26.json"
+    },
+    {
+      "file": "ALFA_Russian_Steels_1К21PreviewUpdate_15Apr2021.pdf",
+      "stem": "ALFA_Russian_Steels_1К21PreviewUpdate_15Apr2021",
+      "page_count": 4,
+      "char_count": 14772,
+      "topic_tags": [
+        "sector",
+        "metals",
+        "steels"
+      ],
+      "txt_path": "data/cmi_text/ALFA_Russian_Steels_1К21PreviewUpdate_15Apr2021.txt",
+      "json_path": "data/cmi_text/ALFA_Russian_Steels_1К21PreviewUpdate_15Apr2021.json"
+    },
+    {
+      "file": "FI_Strategy_3Q26_22072026.pdf",
+      "stem": "FI_Strategy_3Q26_22072026",
+      "page_count": 27,
+      "char_count": 53974,
+      "topic_tags": [
+        "strategy",
+        "rates",
+        "bonds",
+        "fx"
+      ],
+      "txt_path": "data/cmi_text/FI_Strategy_3Q26_22072026.txt",
+      "json_path": "data/cmi_text/FI_Strategy_3Q26_22072026.json"
+    },
+    {
+      "file": "Gold_digest_August26.pdf",
+      "stem": "Gold_digest_August26",
+      "page_count": 8,
+      "char_count": 14803,
+      "topic_tags": [
+        "commodities",
+        "gold"
+      ],
+      "txt_path": "data/cmi_text/Gold_digest_August26.txt",
+      "json_path": "data/cmi_text/Gold_digest_August26.json"
+    },
+    {
+      "file": "Inflation_tracker_02.pdf",
+      "stem": "Inflation_tracker_02",
+      "page_count": 3,
+      "char_count": 8573,
+      "topic_tags": [
+        "macro",
+        "inflation",
+        "cpi"
+      ],
+      "txt_path": "data/cmi_text/Inflation_tracker_02.txt",
+      "json_path": "data/cmi_text/Inflation_tracker_02.json"
+    },
+    {
+      "file": "Бонд_Бриф_14092026.pdf",
+      "stem": "Бонд_Бриф_14092026",
+      "page_count": 5,
+      "char_count": 12204,
+      "topic_tags": [
+        "bonds",
+        "fixed_income"
+      ],
+      "txt_path": "data/cmi_text/Бонд_Бриф_14092026.txt",
+      "json_path": "data/cmi_text/Бонд_Бриф_14092026.json"
+    }
+  ],
+  "total": 9
+}

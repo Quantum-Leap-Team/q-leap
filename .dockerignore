@@ -1,0 +1,55 @@
+# .dockerignore — что не идет в Docker-образ.
+
+# Python
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+**/*.egg-info/
+**/.venv/
+**/venv/
+**/env/
+**/ENV/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+
+# IDE
+**/.vscode/
+**/.idea/
+**/*.swp
+
+# Secrets
+.env
+.env.local
+.env.production
+**/*.pem
+**/*.key
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Docs
+README.md
+THIRD_PARTY_NOTICES.md
+download/
+skills/
+tessdata/
+
+# OS
+**/.DS_Store
+**/Thumbs.db
+
+# Logs
+**/*.log
+**/nohup.out
+
+# Кеши, которые пересоздаются
+data/llm_cache/
+data/news_cache/
+
+# Загруженные оригиналы кейса
+upload/
+
