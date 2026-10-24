@@ -15,6 +15,7 @@ const S = {
   period: store_get("qleap.period") || "week",
   brief: null,
   histAll: false,
+  quick: {},
 };
 
 const IMPACT = { risk: "Риск", opportunity: "Возможность", mixed: "Риски и возможности", watch: "Под наблюдением", uncertain: "Под наблюдением" };
@@ -447,6 +448,7 @@ async function renderRadar(view) {
     try {
       const r = await api("/api/v2/events", { method: "POST", body: { text, company_id: S.companyId, role: S.role } });
       $("#ownResult").innerHTML = `Релевантность ${r.score.relevance}/100 · ${IMPACT[r.score.impact]}. ${esc(short(r.score.why, 140))}`;
+      S.quick[r.event.id] = { ...r.score, event: r.event };
       location.hash = `#/event/${r.event.id}`;
     } catch (e) { toast(e.message, true); } finally { $("#ownBtn").disabled = false; }
   };
@@ -483,14 +485,19 @@ const STAGES = [
 
 async function runInsight(view, eventId) {
   let i = 0;
+  // Быстрая оценка (правила, без LLM) уже есть — показываем её сразу, пока агент готовит полный разбор.
+  const q = S.quick[eventId] || (S.feed && S.feed.items.find((x) => x.event.id === eventId));
+  const quickHtml = q ? `<div class="panel qa"><div class="qa__row">${scoreRing(q.relevance)}<div><div class="qa__title">${esc(q.event.title)}</div>
+      <div class="small muted">${esc(q.event.source_tag || "")} · быстрая оценка до полного разбора</div></div>${impactTag(q.impact)}</div>
+      <div class="item__why">${feedChain(q)}</div><p class="small muted" style="margin:10px 0 0">${esc(short(q.why || "", 220))}</p></div>` : "";
   const paint = () => {
-    view.innerHTML = `<a class="back" href="#/radar">← К ленте</a><div class="working" aria-busy="true">
+    view.innerHTML = `<a class="back" href="#/radar">← К ленте</a>${quickHtml}<div class="working" aria-busy="true">
       <h2>Агент готовит разбор для ${esc(S.companyId)}</h2>
       <ol>${STAGES.map((s, k) => `<li class="${k < i ? "is-done" : k === i ? "is-on" : ""}">${s}</li>`).join("")}</ol>
-      <p class="small muted" style="margin-top:14px">Фактические шаги агента будут показаны в трассе справа от результата.</p></div>`;
+      <p class="small muted" style="margin-top:14px">Обычно это занимает 30–90 секунд: агент читает статью, ищет позицию банка и проверяет свой вывод. Готовый разбор сохраняется в истории.</p></div>`;
   };
   paint();
-  const timer = setInterval(() => { if (i < STAGES.length - 1) { i++; paint(); } }, 900);
+  const timer = setInterval(() => { if (i < STAGES.length - 1) { i++; paint(); } }, 6000);
   try {
     const res = await api("/api/v2/insights", { method: "POST", body: { company_id: S.companyId, event_id: eventId, role: S.role } });
     clearInterval(timer);
