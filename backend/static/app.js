@@ -235,6 +235,7 @@ async function route() {
   const [page, arg] = h.split("/");
   const view = $("#view");
   S.insight = null;
+  clearTimeout(S.pollTimer);
   try {
     if (page === "radar") { setActive("radar"); await renderRadar(view); }
     else if (page === "event") { setActive("radar"); await runInsight(view, arg); }
@@ -544,7 +545,7 @@ async function runInsight(view, eventId) {
     view.innerHTML = `<a class="back" href="#/radar">← К ленте</a>${quickHtml}<div class="working" aria-busy="true">
       <h2>Агент готовит разбор для ${esc(S.companyId)}</h2>
       <ol>${STAGES.map((s, k) => `<li class="${k < i ? "is-done" : k === i ? "is-on" : ""}">${s}</li>`).join("")}</ol>
-      <p class="small muted" style="margin-top:14px">Обычно это занимает 30–90 секунд: агент читает статью, ищет позицию банка и проверяет свой вывод. Готовый разбор сохраняется в истории.</p></div>`;
+      <p class="small muted" style="margin-top:14px">Предварительный разбор будет готов через несколько секунд; затем AI уточнит его и проверит выводы по источникам. Готовый разбор сохраняется в истории.</p></div>`;
   };
   paint();
   const timer = setInterval(() => { if (i < STAGES.length - 1) { i++; paint(); } }, 6000);
@@ -580,6 +581,7 @@ async function renderInsight(view, d) {
 
   view.innerHTML = `
     ${reportBar(d.id, `Разбор: ${short(d.headline, 60)}`)}
+    ${d.status === "draft" ? `<div class="banner" id="draftBanner" role="status"><span class="spinner"></span><div><b>Предварительный разбор на правилах.</b> AI уточняет формулировки и проверяет выводы по источникам, обычно 20–40 секунд. Страница обновится сама.</div></div>` : ""}
     <section class="ins-hero">
       <div class="ins-hero__event"><span>${esc(ev.is_synthetic ? "Синтетическое событие для демонстрации" : ev.source_tag || "")}, ${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag">Демо</span>` : ""}<span>Для: ${esc(d.company.id)}, ${esc(d.role_label)}</span></div>
       <h1>${esc(d.headline)}</h1>
@@ -679,6 +681,31 @@ async function renderInsight(view, d) {
   }));
   view.querySelectorAll("[data-product]").forEach((b) => (b.onclick = () => toast("Заявка передана персональному менеджеру (демо)")));
   view.querySelectorAll("[data-pdf]").forEach((b) => (b.onclick = () => printReport(b.dataset.pdf)));
+  if (d.status === "draft") pollInsight(view, d.id, Date.now());
+}
+
+// Пока AI уточняет черновик, раз в 3 секунды проверяем готовность и подменяем разбор без потери позиции прокрутки.
+function pollInsight(view, id, since) {
+  clearTimeout(S.pollTimer);
+  S.pollTimer = setTimeout(async () => {
+    if (!location.hash.includes(id)) return;
+    try {
+      const fresh = await api(`/api/v2/insights/${encodeURIComponent(id)}`);
+      if (fresh.status !== "draft") {
+        const y = window.scrollY;
+        await renderInsight(view, fresh);
+        window.scrollTo(0, y);
+        toast(fresh.mode === "llm" ? "Разбор уточнён AI" : "Разбор готов");
+        return;
+      }
+    } catch { /* повторим */ }
+    if (Date.now() - since > 180000) {
+      const b = $("#draftBanner");
+      if (b) b.innerHTML = "<div>AI не успел уточнить разбор. Показан предварительный разбор на правилах: данные и источники те же.</div>";
+      return;
+    }
+    pollInsight(view, id, since);
+  }, 3000);
 }
 
 function reportBar(id, title) {

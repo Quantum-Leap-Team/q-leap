@@ -181,6 +181,10 @@ select.alfa-input { padding-right: var(--sp-2); }
 .ref--data:hover { background: #E7DAFF; }
 .ref--more { background: none; color: var(--ink-3); padding: 0 4px; }
 
+/* баннер фонового уточнения */
+.banner { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); background: var(--violet-tint); border-radius: var(--r-sm); font-size: 13px; color: var(--ink-2); }
+.banner .spinner { border-color: rgba(109, 47, 208, 0.2); border-top-color: var(--violet); }
+
 /* состояния */
 .skeleton-row { height: 96px; border-radius: var(--r-md); background: linear-gradient(90deg, #ECEEF1 25%, #F5F6F8 37%, #ECEEF1 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; }
 .skeleton-row + .skeleton-row { margin-top: var(--sp-3); }
