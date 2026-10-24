@@ -16,7 +16,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from ...agent.insight_agent import INSIGHTS_DIR, InsightAgent, ask, load_insight
+from ...agent.insight_agent import INSIGHTS_DIR, InsightAgent, ask, find_insight, load_insight
 from ...agent.llm import AgentLLM
 from ...agent.tools import AUDIT_FILE, REGISTRY
 from ...core.context import build_context, fmt_rub
@@ -263,6 +263,7 @@ class InsightIn(BaseModel):
     event_id: str
     role: Optional[str] = "cfo"
     offline: bool = Field(False, description="Принудительно без LLM (детерминированный аналитик)")
+    refresh: bool = Field(False, description="Пересчитать, даже если свежий разбор уже есть")
 
 
 @router.post("/insights")
@@ -270,8 +271,13 @@ def create_insight(body: InsightIn):
     _check_uid(body.company_id)
     if get_event(body.event_id) is None:
         raise HTTPException(404, "Событие не найдено")
+    role = _role(body.role)
+    if not body.refresh and not body.offline:
+        cached = find_insight(body.company_id, body.event_id, role)
+        if cached:
+            return cached
     agent = InsightAgent(llm=AgentLLM(force_offline=body.offline))
-    return agent.run(body.company_id, body.event_id, role=_role(body.role))
+    return agent.run(body.company_id, body.event_id, role=role)
 
 
 @router.get("/insights/{iid}")
