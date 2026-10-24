@@ -187,6 +187,8 @@ const errorState = (msg) => `<div class="state state--error" role="alert"><h3>Н
 async function init() {
   $("#drawerClose").onclick = closeDrawer;
   initCitePopup();
+  document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) document.querySelectorAll(".menu__panel").forEach((p) => (p.hidden = true)); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".menu__panel").forEach((p) => (p.hidden = true)); });
   const markSeen = () => store.set("qleap.seen", isoNow());
   window.addEventListener("pagehide", markSeen);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") markSeen(); });
@@ -543,6 +545,7 @@ async function renderBriefPage(view, id) {
 
 // ---------------------------------------------------------------- radar
 async function renderRadar(view) {
+  if (S.period === "all") { S.period = "month"; store.set("qleap.period", S.period); S.feed = null; }
   view.innerHTML = skeleton(1, "skeleton-row--s") + skeleton(4);
   const [feed, ctx] = await Promise.all([loadFeed(), getCtx(S.companyId)]);
   const c = ctx.company;
@@ -557,35 +560,30 @@ async function renderRadar(view) {
     ["Продукты банка", c.products.join(", ") || "нет"],
   ];
   const lastAt = S.status && S.status.news_refresh && S.status.news_refresh.last_at;
-  const categories = [["all", "Все"], ["risk", "Риски"], ["opportunity", "Возможности"], ["watch", "Под наблюдением"],
-    ...(S.seenPrev ? [["new", `Новое · ${nNew}`]] : []), ["saved", `★ Избранное · ${nSaved}`]];
+  const nBy = (imp) => count((x) => (imp === "risk" ? x.impact === "risk" || x.impact === "mixed" : x.impact === imp));
+  const categories = [["all", `Все события · ${all.length}`], ["risk", `Риски · ${nBy("risk")}`], ["opportunity", `Возможности · ${nBy("opportunity")}`],
+    ["watch", `Под наблюдением · ${nBy("watch")}`], ...(S.seenPrev && nNew ? [["new", `Новое с прошлого визита · ${nNew}`]] : []), ["saved", `★ Избранное · ${nSaved}`]];
   view.innerHTML = `
     <div class="page-head">
-      <div><h1>Бизнес-радар</h1><p>События, отобранные и упорядоченные под профиль вашей компании.</p></div>
-      <div class="page-head__meta">
-        ${lastAt ? `<span>Обновлено ${esc(fmtDate(lastAt))} ${esc(String(lastAt).slice(11, 16))}</span>` : ""}
-        <button class="btn btn--text" id="refreshNews">Обновить</button>
-        <button class="btn btn--text" id="demoToggle" title="Синтетические события для демонстрации">${S.demo ? "Скрыть демо" : "Показать демо"}</button>
+      <h1>Бизнес-радар</h1>
+      <div class="page-head__actions">
+        <button class="btn" id="briefBtn">${briefBtnText()}</button>
+        <div class="menu">
+          <button class="btn btn--ghost btn--icon" id="menuBtn" aria-haspopup="true" aria-expanded="false" aria-label="Ещё">⋯</button>
+          <div class="menu__panel" id="menuPanel" hidden>
+            <button class="menu__item" id="ownToggle">Проверить свою новость</button>
+            <button class="menu__item" id="infoBtn">О компании и источниках</button>
+            <button class="menu__item" id="refreshNews">Обновить новости${lastAt ? ` <span class="muted">· ${esc(String(lastAt).slice(11, 16))}</span>` : ""}</button>
+            <button class="menu__item" id="demoToggle">${S.demo ? "Скрыть демо-события" : "Показать демо-события"}</button>
+          </div>
+        </div>
       </div>
     </div>
-    <details class="panel profile-fold">
-      <summary><span class="profile-fold__name">${esc(c.id)} · ${esc(short(c.okved, 70))}</span><span class="small muted">Профиль компании</span></summary>
-      <div class="profile-fold__body">
-        <ul class="facts-list">${facts.map(([k, v]) => `<li><span class="k">${k}</span><span>${esc(v || "—")}</span></li>`).join("")}</ul>
-        ${ctx.data_quality.length ? `<div class="note">${ctx.data_quality.map(esc).join("<br>")}</div>` : ""}
-      </div>
-    </details>
-    <div class="summary-line" id="sumLine"></div>
     <div class="toolbar">
-      <div class="seg" role="group" aria-label="Период">${["hour", "day", "week", "month", "all"].map((k) =>
-        `<button class="seg__btn ${S.period === k ? "is-on" : ""}" data-period="${k}">${PERIOD_LABEL[k]}<span class="seg__n">${feed.period_counts[k]}</span></button>`).join("")}</div>
-      <button class="btn btn--small" id="briefBtn" ${S.period === "all" ? 'disabled title="Выберите час, день, неделю или месяц"' : ""}>${briefBtnText()}</button>
+      <div class="seg" role="group" aria-label="Период">${["hour", "day", "week", "month"].map((k) =>
+        `<button class="seg__btn ${S.period === k ? "is-on" : ""}" data-period="${k}" title="Событий за период: ${feed.period_counts[k]}">${PERIOD_LABEL[k]}</button>`).join("")}</div>
+      <select class="alfa-input toolbar__select" id="catSelect" aria-label="Показать">${categories.map(([k, v]) => `<option value="${k}" ${S.filter === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
       <input class="alfa-input toolbar__grow" id="feedSearch" type="search" placeholder="Поиск по событиям" aria-label="Поиск по событиям" value="${esc(S.search)}" />
-    </div>
-    <div class="toolbar">
-      <div class="filters" role="group" aria-label="Категория">${categories.map(([k, v]) =>
-        `<button class="filter ${S.filter === k ? "is-on" : ""}" data-filter="${k}">${v}</button>`).join("")}</div>
-      <button class="btn btn--ghost btn--small" id="ownToggle" aria-expanded="${S.ownOpen}">Проверить свою новость</button>
     </div>
     <div class="panel check-own" id="ownBox" ${S.ownOpen ? "" : "hidden"}>
       <div class="panel__title">Проверить свою новость</div>
@@ -593,7 +591,6 @@ async function renderRadar(view) {
       <textarea id="ownText" placeholder="https://… или текст: Правительство вводит пошлину 15% на импорт одежды и обуви из Китая с 1 января…"></textarea>
       <div class="check-own__row"><span id="ownResult" class="small muted"></span><button class="btn" id="ownBtn">Оценить влияние</button></div>
     </div>
-    ${feed.sources.length ? `<details class="sources"><summary>Источники за период: ${feed.sources.length}</summary><p>${feed.sources.map((x) => `${esc(x.name)} ${x.count}`).join(" · ")}</p></details>` : ""}
     <div id="briefBox"></div>
     <div class="radar-split" id="split"><div id="feedBox"></div><aside class="preview" id="previewBox" hidden aria-label="Предпросмотр события"></aside></div>`;
 
@@ -616,8 +613,6 @@ async function renderRadar(view) {
     else byCat = all.filter((x) => S.filter === "all" || (S.filter === "new" ? isNew(x)
       : x.impact === S.filter || (S.filter === "risk" && x.impact === "mixed")));
     const items = q ? byCat.filter((x) => `${x.event.title} ${x.event.summary || ""} ${x.event.source_tag || ""} ${whyLine(x)}`.toLowerCase().includes(q)) : byCat;
-    $("#sumLine").innerHTML = `<span><b>${all.length}</b>значимых</span><span><b>${count((x) => x.impact === "risk" || x.impact === "mixed")}</b>рисков</span>
-      <span><b>${count((x) => x.impact === "opportunity")}</b>возможностей</span>${nNew ? `<span><b>${nNew}</b>новых с прошлого визита</span>` : ""}${feed.summary.merged_duplicates ? `<span>${feed.summary.merged_duplicates} повторов объединено</span>` : ""}`;
     let html;
     if (S.filter === "saved" && !items.length) {
       html = emptyState("Избранное пусто", "Нажмите ☆ на карточке события, чтобы сохранить его здесь. Избранное хранится в вашем браузере.");
@@ -656,7 +651,19 @@ async function renderRadar(view) {
   const renderCounts = () => { const b = view.querySelector('.filters [data-filter="saved"]'); if (b) b.textContent = `★ Избранное · ${Object.keys(S.saved).length}`; };
   paintFeed();
 
-  view.querySelectorAll(".filters [data-filter]").forEach((b) => (b.onclick = () => { S.filter = b.dataset.filter; S.topic = null; S.shown = 20; renderRadar(view); }));
+  $("#catSelect").onchange = (e) => { S.filter = e.target.value; S.shown = 20; paintFeed(); };
+  const menuPanel = $("#menuPanel"), menuBtn = $("#menuBtn");
+  menuBtn.onclick = (e) => { e.stopPropagation(); menuPanel.hidden = !menuPanel.hidden; menuBtn.setAttribute("aria-expanded", String(!menuPanel.hidden)); };
+  menuPanel.onclick = () => { menuPanel.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); };
+  $("#infoBtn").onclick = () => {
+    const drawerHtml = `<div class="small muted">Бизнес-радар</div><h2 id="drawerTitle">${esc(c.id)} · ${esc(short(c.okved, 80))}</h2>
+      <ul class="facts-list facts-list--one">${facts.map(([k, v]) => `<li><span class="k">${k}</span><span>${esc(v || "—")}</span></li>`).join("")}</ul>
+      ${ctx.data_quality.length ? `<div class="note">${ctx.data_quality.map(esc).join("<br>")}</div>` : ""}
+      <p><b>Источники за период</b></p><p class="small muted">${feed.sources.length ? feed.sources.map((x) => `${esc(x.name)} ${x.count}`).join(" · ") : "нет данных"}</p>
+      <p class="small muted">${feed.summary.merged_duplicates ? `Повторов одного сюжета объединено: ${feed.summary.merged_duplicates}. ` : ""}${lastAt ? `Лента обновлена ${esc(fmtDate(lastAt))} ${esc(String(lastAt).slice(11, 16))}.` : ""}</p>`;
+    $("#drawerBody").innerHTML = drawerHtml;
+    $("#drawer").classList.add("is-open"); $("#drawer").setAttribute("aria-hidden", "false"); $("#drawerClose").focus();
+  };
   view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => {
     S.period = b.dataset.period; store.set("qleap.period", S.period); S.feed = null; S.shown = 20; renderRadar(view);
   }));
@@ -672,14 +679,14 @@ async function renderRadar(view) {
   };
   $("#refreshNews").onclick = async () => {
     const b = $("#refreshNews");
-    b.disabled = true; b.textContent = "Обновляю…";
+    b.disabled = true; b.textContent = "Обновляю…"; menuPanel.hidden = false;
     try {
       const r = await api("/api/v2/news/refresh", { method: "POST" });
       S.status = await api("/api/v2/status");
       S.feed = null;
       toast(`Загружено новостей: ${r.fetched}. Реальных событий в ленте: ${r.real_events}`);
       renderRadar(view);
-    } catch (e) { toast(e.message, true); b.disabled = false; b.textContent = "Обновить"; }
+    } catch (e) { toast(e.message, true); b.disabled = false; b.textContent = "Обновить новости"; }
   };
   $("#ownBtn").onclick = async () => {
     const text = $("#ownText").value.trim();
@@ -717,7 +724,7 @@ function feedItem(x) {
   const chips = (ev.factors || []).slice(0, 3).map((f) => `<span class="chip${isWatched(f.factor) ? " chip--watch" : ""}">${isWatched(f.factor) ? "★ " : ""}${esc(f.label)}</span>`).join("");
   const saved = !!S.saved[ev.id];
   return `<article class="item item--${cls}${S.preview === ev.id ? " is-selected" : ""}" data-open="${esc(ev.id)}">
-    <div class="item__top">${impactTag(x.impact)}${isNew(x) ? `<span class="new-dot">Новое</span>` : ""}${ev.is_synthetic ? "" : `<span${alsoTitle}>${esc(ev.source_tag || "")}${also ? ` +${also}` : ""}</span>`}<span>${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag" title="Синтетическое событие для демонстрации">Демо</span>` : ""}${scoreBadge(x.relevance)}<button class="star${saved ? " is-on" : ""}" data-save="${esc(ev.id)}" title="${saved ? "Убрать из избранного" : "В избранное"}" aria-label="В избранное" aria-pressed="${saved}">${saved ? "★" : "☆"}</button></div>
+    <div class="item__top">${impactTag(x.impact)}${isNew(x) ? `<span class="new-dot">Новое</span>` : ""}${ev.is_synthetic ? "" : `<span${alsoTitle}>${esc(ev.source_tag || "")}${also ? ` +${also}` : ""}</span>`}<span>${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag" title="Синтетическое событие для демонстрации">Демо</span>` : ""}<span class="item__right">${scoreBadge(x.relevance)}<button class="star${saved ? " is-on" : ""}" data-save="${esc(ev.id)}" title="${saved ? "Убрать из избранного" : "В избранное"}" aria-label="В избранное" aria-pressed="${saved}">${saved ? "★" : "☆"}</button></span></div>
     <a class="item__title" href="#/event/${esc(ev.id)}">${esc(ev.title)}</a>
     <div class="item__why">${esc(whyLine(x))}</div>
     <div class="item__foot"><div class="chips">${chips}</div><a class="btn btn--small" href="#/event/${esc(ev.id)}">Разобрать</a></div>

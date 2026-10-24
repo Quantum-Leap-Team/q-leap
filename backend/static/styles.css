@@ -221,6 +221,17 @@ select.alfa-input { padding-right: var(--sp-2); }
 .item.is-selected { border-color: var(--ink); }
 @media (max-width: 1279px) { .preview { display: none; } .radar-split.has-preview { grid-template-columns: minmax(0, 1fr); } }
 
+/* меню действий и компактная панель управления радара */
+.page-head__actions { display: flex; gap: var(--sp-2); align-items: center; }
+.btn--icon { width: 40px; padding: 0; font-size: 20px; line-height: 1; }
+.menu { position: relative; }
+.menu__panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 60; min-width: 260px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--shadow-pop); }
+.menu__item { display: flex; justify-content: space-between; gap: var(--sp-3); width: 100%; padding: 10px var(--sp-3); border: 0; background: none; border-radius: 8px; font-size: 14px; text-align: left; cursor: pointer; }
+.menu__item:hover { background: var(--bg); }
+.toolbar__select { width: auto; min-width: 200px; flex: 0 0 auto; height: 36px; }
+.facts-list--one { grid-template-columns: 1fr; margin: var(--sp-3) 0; }
+@media (max-width: 768px) { .page-head { align-items: center; } .toolbar__select { flex: 1 1 100%; } }
+
 /* поиск и вопросы */
 .searchbar { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-3); align-items: flex-start; }
 .searchbar .alfa-input { flex: 1 1 auto; min-width: 0; }
@@ -304,7 +315,7 @@ mark { background: #FFF1A8; color: inherit; padding: 1px 2px; border-radius: 3px
 .item--opportunity { border-left-color: #7DB800; }
 .item--mixed { border-left-color: #F0A000; }
 .item__top { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-size: 12px; color: var(--ink-3); margin-bottom: 6px; }
-.item__top .score { margin-left: auto; }
+.item__right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .item__title { font-size: 16px; font-weight: 600; line-height: 1.4; letter-spacing: -0.01em; text-decoration: none; display: block; }
 .item__title:hover { color: var(--red); }
 .item__why { margin-top: 6px; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
