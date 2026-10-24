@@ -825,3 +825,21 @@ table.t tr:last-child td { border-bottom: none; }
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---------- COMPANY PICKER (поиск + размер + список) ---------- */
+.company-picker { position: relative; flex: 0 1 320px; min-width: 0; }
+.company-picker__btn { text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.company-picker__pop {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 50;
+  width: min(380px, 92vw); max-height: 80vh; display: flex; flex-direction: column;
+  background: #FFFFFF; border: 1px solid var(--alfa-border); border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16); padding: 16px;
+}
+.company-picker__pop[hidden] { display: none; }
+.sidebar__title { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--alfa-text-muted); }
+.company-list { overflow-y: auto; flex: 1; min-height: 120px; }
+.company-item { padding: 10px 8px; border-radius: 8px; cursor: pointer; }
+.company-item:hover, .company-item:focus { background: var(--alfa-bg); outline: none; }
+.company-item--active { background: #FDEBEC; }
+.company-item__id { color: var(--alfa-red); font-weight: 600; font-size: 15px; }
+.company-item__meta { color: var(--alfa-text-muted); font-size: 13px; line-height: 1.35; margin-top: 2px; }

@@ -65,6 +65,7 @@ def _company_item(r: pd.Series) -> dict:
         "group_revenue_fmt": fmt_rub(clean(r.get("group_revenue"))),
         "group_size": int(r.get("group_size") or 1),
         "is_large_business": bool(r.get("is_large_business")),
+        "size_band": clean(r.get("size_band")),
         "cl_type": clean(r.get("CL_TYPE")),
         "fts": bool(str(r.get("FTS_COUNTRY_NAME") or "").strip() not in ("", "None", "nan")),
     }
@@ -93,9 +94,12 @@ def status():
 
 @router.get("/companies")
 def companies(segment: str = Query("large", description="large | all"),
-              q: Optional[str] = None, limit: int = Query(40, ge=1, le=200)):
+              q: Optional[str] = None, size_band: Optional[str] = Query(None, description="large | medium | small"),
+              limit: int = Query(40, ge=1, le=200)):
     df = get_store().profiles
-    if segment == "large":
+    if size_band and "size_band" in df.columns:
+        df = df[df["size_band"] == size_band]
+    elif segment == "large":
         df = df[df["is_large_business"]]
     if q:
         ql = q.lower()
