@@ -175,6 +175,35 @@ class RelevanceTests(unittest.TestCase):
         self.assertLess(only, with_signal)
 
 
+class SemanticAndDiversityTests(unittest.TestCase):
+    def test_diversify_keeps_best_first_and_mixes_topics(self):
+        from backend.src.core.ranking import diversify
+
+        def item(rel, factors):
+            return {"relevance": rel, "event": {"factors": [{"factor": f} for f in factors], "sectors": []}}
+
+        items = [item(80, ["key_rate"]), item(78, ["key_rate"]), item(76, ["key_rate"]), item(60, ["fx_cny"])]
+        out = diversify(items, lam=0.3)
+        self.assertEqual(out[0]["relevance"], 80)
+        self.assertEqual(out[1]["relevance"], 60)  # другой сюжет выше третьей новости про ставку
+
+    def test_semantic_finds_topic_without_factors(self):
+        from backend.src.core import semantic
+
+        ctx = build_context(_pick(("46.46",)))
+        noise = [classify(t, "") for t in [
+            "Сборная выиграла матч чемпионата мира", "Аэропорт Сочи ограничил рейсы", "В Орле выпал первый снег",
+            "Фестиваль уличной еды пройдёт в парке", "Музей открыл новую выставку", "Марафон соберёт бегунов",
+            "Школьники выиграли олимпиаду по физике", "Театр объявил репертуар сезона", "Синоптики пообещали похолодание",
+            "В Казани открыли новый мост", "Кинотеатры показали рекордные сборы", "Поезд задержали из-за снегопада"]]
+        target = classify("Аптечные сети расширят ассортимент лекарств в регионах", "")
+        events = noise + [target]
+        for i, e in enumerate(events):
+            e["id"] = f"t{i}"
+        std = semantic.standardize(semantic.similarities(ctx, events)[0])
+        self.assertEqual(max(std, key=lambda k: std[k]["z"]), target["id"])
+
+
 class CriticNumberTests(unittest.TestCase):
     def test_report_date_counts_as_source_number(self):
         meta = InsightAgent._meta_text({"title": "Ключевая ставка ЦБ РФ", "date": "2026-09-11"})

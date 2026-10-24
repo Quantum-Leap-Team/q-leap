@@ -25,6 +25,7 @@ from ...core.news_service import REFRESH_STATUS, add_user_event, all_events, get
 from ...agent.period_brief import build_period_brief, list_briefs, load_brief
 from ...core.periods import DEFAULT_PERIOD, PERIODS, counts as period_counts, in_window, normalize as norm_period, now_utc
 from ...core.ranking import rank_events, score_event
+from ...core.semantic import mode as semantic_mode
 from ...core.research import get_research
 from ...core.taxonomy import FACTORS, ROLE_LENSES, SECTION_NAMES, okved_section
 
@@ -89,6 +90,7 @@ def status():
         "graph_source": store.graph_source,
         "research_chunks": len(research.chunks),
         "research_mode": research.mode,
+        "semantic_mode": semantic_mode(),
         "events": len(all_events()),
         "real_events": len(all_events(include_demo=False)),
         "news_refresh": REFRESH_STATUS,

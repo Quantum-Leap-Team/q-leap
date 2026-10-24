@@ -27,7 +27,7 @@ from .taxonomy import (
 # Факторы, рост которых для покупателя означает удорожание поставок.
 COST_FACTORS = {
     "metals", "oil_gas", "agri", "import_costs", "fx_rub", "fx_cny", "inflation",
-    "labor", "logistics", "tax_burden", "sanctions", "key_rate",
+    "labor", "logistics", "tax_burden", "sanctions", "key_rate", "tariffs", "energy_fuel",
 }
 
 EXPORT_DIVISIONS = {"06", "07", "08", "19", "20", "24", "16", "17"}
