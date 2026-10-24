@@ -948,23 +948,23 @@ html, body { max-width: 100%; }
 /* ---------- ЛЕВАЯ ПАНЕЛЬ КОМПАНИИ ---------- */
 .shell { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; max-width: 1760px; margin: 0 auto; padding: 16px 16px 0; align-items: start; }
 .shell > .app { padding: 0; margin: 0; max-width: none; min-height: calc(100vh - 96px); }
-.company-panel { position: sticky; top: 80px; display: flex; flex-direction: column; max-height: calc(100vh - 96px); background: var(--alfa-bg-card); border-radius: 12px; box-shadow: var(--alfa-shadow); padding: 18px; }
-.company-panel__sum { list-style: none; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; cursor: default; margin-bottom: 12px; }
-.company-panel__sum::-webkit-details-marker { display: none; }
+.company-panel { position: sticky; top: 80px; background: var(--alfa-bg-card); border-radius: 12px; box-shadow: var(--alfa-shadow); padding: 18px; }
+.company-panel__sum { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; width: 100%; margin-bottom: 12px; cursor: default; pointer-events: none; }
 .company-panel__title { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--alfa-text-muted); }
 .company-panel__cur { display: none; font-size: 13px; color: var(--alfa-red); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.company-panel__body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.company-panel .alfa-input { margin-bottom: 8px; }
+.company-panel__body { display: flex; flex-direction: column; max-height: calc(100vh - 96px - 76px); min-height: 0; }
+.company-panel .alfa-input { margin-bottom: 8px; flex: none; }
 .company-panel select.alfa-input { height: 40px; }
-.company-list { overflow-y: auto; flex: 1; min-height: 120px; margin: 4px -8px 0; padding: 0 8px; }
+.company-list { flex: 1 1 auto; min-height: 140px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; margin: 4px -8px 0; padding: 0 8px; }
 @media (max-width: 1200px) {
   .shell { grid-template-columns: 1fr; padding: 8px; gap: 8px; }
-  .company-panel { position: static; max-height: none; padding: 12px 14px; }
-  .company-panel__sum { cursor: pointer; margin-bottom: 0; }
-  .company-panel[open] .company-panel__sum { margin-bottom: 12px; }
-  .company-panel__cur { display: inline; }
+  .company-panel { position: static; padding: 12px 14px; }
+  .company-panel__sum { cursor: pointer; pointer-events: auto; margin-bottom: 0; }
+  .company-panel.is-open .company-panel__sum { margin-bottom: 12px; }
+  .company-panel__cur { display: inline; flex: 1; text-align: right; }
   .company-panel__sum::after { content: "▾"; color: var(--alfa-text-muted); }
-  .company-list { max-height: 50vh; flex: none; }
+  .company-panel:not(.is-open) .company-panel__body { display: none; }
+  .company-panel__body { max-height: 60vh; }
   .shell > .app { min-height: 0; }
 }
 @media print { .company-panel { display: none !important; } .shell { display: block; padding: 0; } }
@@ -986,8 +986,3 @@ html, body { max-width: 100%; }
 .profile-fold__body .note { grid-column: 1 / -1; }
 @media (max-width: 900px) { .profile-fold__body { grid-template-columns: 1fr; } }
 
-/* панель компании: высота и прокрутка списка не зависят от flex внутри <details> (Safari) */
-.company-panel { display: block; overflow: hidden; }
-.company-panel__body { display: block; }
-.company-list { overflow-y: auto; overscroll-behavior: contain; max-height: calc(100vh - 330px); min-height: 160px; flex: none; }
-@media (max-width: 1200px) { .company-list { max-height: 50vh; } }
