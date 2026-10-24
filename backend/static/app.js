@@ -14,6 +14,7 @@ const S = {
   demo: true,
   period: store_get("qleap.period") || "week",
   brief: null,
+  histAll: false,
 };
 
 const IMPACT = { risk: "Риск", opportunity: "Возможность", mixed: "Риски и возможности", watch: "Под наблюдением", uncertain: "Под наблюдением" };
@@ -201,6 +202,8 @@ async function route() {
     if (page === "radar") { setActive("radar"); await renderRadar(view); }
     else if (page === "event") { setActive("radar"); await runInsight(view, arg); }
     else if (page === "insight") { setActive("radar"); await renderInsight(view, await api(`/api/v2/insights/${encodeURIComponent(arg)}`)); }
+    else if (page === "history") { setActive("history"); await renderHistory(view); }
+    else if (page === "brief") { setActive("radar"); await renderBriefPage(view, arg); }
     else if (page === "quality") { setActive("quality"); await renderQuality(view); }
     else { setActive("home"); await renderHome(view); }
   } catch (e) {
@@ -309,9 +312,37 @@ function renderBrief(d) {
         <ul>${Object.entries(d.events).map(([k, e]) => `<li><span class="ref ref--event">${esc(k)}</span> <a href="#/event/${esc(e.id)}">${esc(e.title)}</a> <span class="muted small">${esc(e.source_tag || "")}, ${esc(w(e.published))}${e.synthetic ? ", демо" : ""}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">первоисточник</a>` : ""}</span></li>`).join("")}
         ${Object.entries(d.bank).map(([k, b]) => `<li><span class="ref ref--bank">${esc(k)}</span> ${esc(b.title)} <span class="muted small">${esc(b.date)}${b.stale ? ", устарел" : ""}</span></li>`).join("")}</ul>
       </details>
-      <div class="brief__foot"><span class="small muted">Событий в окне: ${d.counts.in_window}, в сводку отобрано ${d.counts.considered}. ${d.dropped_unsupported ? `Отброшено утверждений без источника: ${d.dropped_unsupported}.` : ""}</span><button class="btn btn--ghost btn--small" id="briefRe">Пересобрать</button></div>
+      <div class="brief__foot"><span class="small muted">Событий в окне: ${d.counts.in_window}, в сводку отобрано ${d.counts.considered}. ${d.dropped_unsupported ? `Отброшено утверждений без источника: ${d.dropped_unsupported}.` : ""}</span><span class="no-print"><a class="btn btn--ghost btn--small" href="#/brief/${esc(d.id)}">Открыть отдельно</a> <button class="btn btn--ghost btn--small" id="briefRe">Пересобрать</button> <button class="btn btn--small" data-pdfb="Сводка за ${esc(PERIOD_LABEL[d.period].toLowerCase())}: ${esc(d.company_id)}">Скачать PDF</button></span></div>
     </div>`;
   $("#briefRe").onclick = () => runBrief(true);
+  box.querySelectorAll("[data-pdfb]").forEach((b) => (b.onclick = () => printReport(b.dataset.pdfb)));
+}
+
+// ---------------------------------------------------------------- history
+async function renderHistory(view) {
+  view.innerHTML = `<div class="skeleton">Загрузка истории…</div>`;
+  const h = await api(`/api/v2/history?limit=150${S.histAll ? "" : `&company_id=${encodeURIComponent(S.companyId)}`}`);
+  const when = (iso) => iso ? new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  view.innerHTML = `
+    <div class="page-head"><div><h1>История отчётов</h1>
+      <p>Разборы новостей и сводки за период сохраняются автоматически. Любой отчёт можно открыть и скачать в PDF.</p></div></div>
+    <div class="filters"><button class="filter ${S.histAll ? "" : "is-on"}" data-scope="mine">Компания ${esc(S.companyId)}</button><button class="filter ${S.histAll ? "is-on" : ""}" data-scope="all">Все компании</button></div>
+    <div class="hist">${h.items.map((x) => `
+      <a class="panel hist__item" href="#/${x.type === "brief" ? "brief" : "insight"}/${esc(x.id)}">
+        <div class="hist__row"><span class="hist__type hist__type--${x.type}">${x.type === "brief" ? `Сводка: ${esc((x.period_label || "").toLowerCase())}` : "Разбор новости"}</span>
+          ${x.impact ? impactTag(x.impact) : ""}<span class="small muted">${esc(x.company_id)} · ${esc(when(x.created_at))}</span></div>
+        <div class="hist__title">${esc(x.title || x.event_title || "")}</div>
+        <div class="small muted">${x.type === "brief" ? `Событий в сводке: ${x.events}` : esc(`${x.source_tag || ""}${x.event_title ? ": " + short(x.event_title, 110) : ""}`)}</div>
+      </a>`).join("") || `<div class="panel muted">Пока пусто. Откройте разбор новости или соберите сводку за период в Бизнес-радаре.</div>`}</div>`;
+  view.querySelectorAll("[data-scope]").forEach((b) => (b.onclick = () => { S.histAll = b.dataset.scope === "all"; renderHistory(view); }));
+}
+
+async function renderBriefPage(view, id) {
+  const d = await api(`/api/v2/briefs/${encodeURIComponent(id)}`);
+  if (d.company_id !== S.companyId) { S.companyId = d.company_id; $("#companyBtn").textContent = `${d.company_id} ▾`; store.set("qleap.company", d.company_id); }
+  view.innerHTML = `${reportBar(d.id, `Сводка за ${PERIOD_LABEL[d.period].toLowerCase()}: ${d.company_id}`)}<div id="briefBox"></div>`;
+  renderBrief(d);
+  view.querySelectorAll("[data-pdf]").forEach((b) => (b.onclick = () => printReport(b.dataset.pdf)));
 }
 
 // ---------------------------------------------------------------- radar
@@ -476,18 +507,12 @@ async function renderInsight(view, d) {
   const ev = d.event;
   const topReason = (d.relevance.reasons || []).find((r) => r.type === "factor");
   const topCons = (d.consequences.risks[0] || d.consequences.opportunities[0] || {}).text;
-  const chain = chainHtml([
-    { html: esc(short(ev.title, 70)) },
-    topReason && { html: `<b>${esc(topReason.label)}</b>${topReason.event_signal && topReason.event_signal !== "направление не определено" ? `: ${esc(topReason.event_signal)}` : ""}` },
-    topReason && { html: esc(short(String(topReason.text).split(": ").slice(1).join(": ") || topReason.text, 100)), cls: "chain__node--company" },
-    topCons && { html: esc(short(topCons.split(":")[0], 110)), cls: `chain__node--out-${d.consequences.risks.length ? "risk" : "opportunity"}` },
-  ]);
   const actionsNoProduct = d.actions.filter((a) => !a.product);
   const products = d.actions.filter((a) => a.product);
   const evList = Object.entries(d.evidence).filter(([, v]) => v.used);
 
   view.innerHTML = `
-    <a class="back" href="#/radar">← К ленте</a>
+    ${reportBar(d.id, `Разбор: ${short(d.headline, 60)}`)}
     <section class="ins-hero">
       <div class="ins-hero__event"><span>${esc(ev.is_synthetic ? "Синтетическое событие для демонстрации" : ev.source_tag || "")}, ${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag">Демо</span>` : ""}<span>Для: ${esc(d.company.id)}, ${esc(d.role_label)}</span></div>
       <h1>${esc(d.headline)}</h1>
@@ -495,20 +520,20 @@ async function renderInsight(view, d) {
         ${impactTag(d.impact)}
         <span class="chip">${SEV[d.severity] || ""}</span>
         <span class="chip">Горизонт: ${esc(d.horizon)}</span>
-        <span class="chip">Релевантность ${d.relevance.relevance}/100</span>
         <span class="chip" title="${esc(d.confidence.reasons.join("\n"))}">Уверенность: ${CONF[d.confidence.level]}</span>
-        <span class="chip">${d.mode === "llm" ? "Сформировано LLM и проверено критиком" : "Сформировано аналитиком на правилах"}</span>
       </div>
-      <div class="ins-chain"><div class="ins-chain__cap">Как событие доходит до вашего бизнеса</div>${chain}</div>
+      ${ev.link ? `<a class="origin-link" href="${esc(ev.link)}" target="_blank" rel="noopener">Читать оригинал новости: ${esc(ev.source_tag || "источник")} ↗</a>` : `<div class="small muted" style="margin-top:10px">${ev.is_synthetic ? "Демонстрационное событие: первоисточника нет." : "Ссылка на оригинал недоступна."}</div>`}
     </section>
 
     <div class="ins-grid">
       <div>
         <section class="q"><div class="q__head"><span class="q__num">1</span><h2>Что произошло</h2></div>
           <p style="margin:0 0 6px">${esc(d.what_happened.summary)}</p>
-          ${articleNote(d)}
-          ${claimList(d.what_happened.facts, "fact")}
-          ${d.what_happened.unknowns.length ? `<div class="note">Не известно из источника: ${d.what_happened.unknowns.map(esc).join("; ")}</div>` : ""}
+          <details class="fold"><summary>Ключевые факты и что неизвестно (${d.what_happened.facts.length})</summary>
+            ${articleNote(d)}
+            ${claimList(d.what_happened.facts, "fact")}
+            ${d.what_happened.unknowns.length ? `<div class="note">Не известно из источника: ${d.what_happened.unknowns.map(esc).join("; ")}</div>` : ""}
+          </details>
         </section>
         <section class="q"><div class="q__head"><span class="q__num">2</span><h2>Почему это важно для ${esc(d.company.id)}</h2></div>
           ${claimList(d.why_it_matters, "ai")}
@@ -518,12 +543,12 @@ async function renderInsight(view, d) {
             <div><div class="col-title">${impactTag("risk")}</div>${claimList(d.consequences.risks, "ai")}</div>
             <div><div class="col-title">${impactTag("opportunity")}</div>${claimList(d.consequences.opportunities, "ai")}</div>
           </div>
-          ${d.scenarios.length ? `<div class="scen">${d.scenarios.map((s) => `<div><b>${esc(s.name)}</b>${esc(s.trigger || "")}${s.effect ? `<div class="muted" style="margin-top:4px">${esc(s.effect)}</div>` : ""}</div>`).join("")}</div>` : ""}
+          ${d.scenarios.length ? `<details class="fold"><summary>Сценарии развития (${d.scenarios.length})</summary><div class="scen">${d.scenarios.map((s) => `<div><b>${esc(s.name)}</b>${esc(s.trigger || "")}${s.effect ? `<div class="muted" style="margin-top:4px">${esc(s.effect)}</div>` : ""}</div>`).join("")}</div></details>` : ""}
         </section>
         <section class="q"><div class="q__head"><span class="q__num">4</span><h2>Что можно сделать</h2></div>
           ${actionsNoProduct.map((a) => `<div class="action"><div>${originTag(a.origin || "ai")} ${esc(a.text)}${refs(a.evidence)}</div><span class="owner">${OWNER[a.owner_role] || esc(a.owner_role || "")}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("") || `<p class="muted small">Нет действий.</p>`}
           ${products.map((a) => `<div class="product"><div><div class="product__label">Предложение Альфа-Банка</div><div>${esc(a.product)}</div></div><button class="btn btn--small" data-product="${esc(a.product)}">Связаться с менеджером</button></div>`).join("")}
-          ${d.open_questions.length ? `<div class="note">Стоит уточнить: ${d.open_questions.map(esc).join("; ")}</div>` : ""}
+          ${d.open_questions.length ? `<details class="fold"><summary>Что стоит уточнить (${d.open_questions.length})</summary><ul>${d.open_questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ul></details>` : ""}
         </section>
         <section class="q"><div class="q__head"><span class="q__num">5</span><h2>Как это оценивает Альфа-Банк</h2></div>
           ${d.bank_view.items.length ? d.bank_view.items.map((b) => {
@@ -532,10 +557,10 @@ async function renderInsight(view, d) {
           }).join("") : ""}
           ${d.bank_view.note ? `<div class="note note--warn">${esc(d.bank_view.note)}</div>` : ""}
         </section>
-        <section class="q"><div class="q__head"><span class="q__num">6</span><h2>На чём основан вывод</h2></div>
+        <section class="q"><details class="fold fold--plain"><summary><b>Источники и доказательства</b> (${evList.length})</summary>
           <ul class="evidence">${evList.map(([id, v]) => `<li><button data-ev="${esc(id)}"><span class="evidence__id">${esc(id)}</span><span><span class="evidence__title">${esc(v.title)}</span><br><span class="evidence__meta">${v.cross_source ? `Тот же сюжет: ${esc(v.source || "")}` : evType(v)}${v.date ? `, ${esc(v.date)}` : ""}${v.stale ? ", устарел" : ""}${v.synthetic ? ", демо" : ""}</span></span></button></li>`).join("")}</ul>
           <div class="legend">Метки утверждений: ${originTag("fact")} подтверждено новостью ${originTag("bank")} аналитика банка ${originTag("ai")} вывод модели</div>
-        </section>
+        </details></section>
 
         <section class="q ask"><div class="q__head"><h2>Уточнить</h2></div>
           <div class="ask__sugg">
@@ -551,7 +576,8 @@ async function renderInsight(view, d) {
         <div class="panel">
           <div class="panel__title">Уверенность в выводе</div>
           <div class="conf"><span class="conf__level">${CONF[d.confidence.level]}</span><span class="muted">${Math.round(d.confidence.score * 100)}/100</span></div>
-          <ul>${d.confidence.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+          <div class="small muted">${d.mode === "llm" ? "Подготовлено AI, проверено критиком" : "Подготовлено аналитиком на правилах"}</div>
+          <details class="fold"><summary>На чём держится оценка</summary><ul>${d.confidence.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></details>
         </div>
         <div class="panel graph">
           <div class="panel__title">Цепочка контрагентов</div>
@@ -559,9 +585,10 @@ async function renderInsight(view, d) {
           <div class="small muted">Красным — контрагенты, чью отрасль затрагивает событие. ${ctx ? `Источник связей: ${ctx.counterparties.graph_source === "top3" ? "топ-контрагенты из профиля" : "платёжные данные"}.` : ""}</div>
         </div>
         <div class="panel">
-          <div class="panel__title">Как агент пришёл к выводу</div>
-          <ol class="timeline">${traceHtml(d.trace)}</ol>
-          <div class="small muted">LLM-вызовов: ${d.usage.llm_calls.length}, стоимость ${d.usage.cost_rub} ₽, время ${d.usage.elapsed_sec} с.</div>
+          <details class="fold fold--plain"><summary><b>Как агент пришёл к выводу</b></summary>
+            <ol class="timeline">${traceHtml(d.trace)}</ol>
+            <div class="small muted">LLM-вызовов: ${d.usage.llm_calls.length}, стоимость ${d.usage.cost_rub} ₽, время ${d.usage.elapsed_sec} с.</div>
+          </details>
         </div>
         ${d.related_events.length ? `<div class="panel"><div class="panel__title">Связанные события</div>${d.related_events.map((r) => `<p style="margin:0 0 10px"><a href="#/event/${esc(r.id)}">${esc(r.title)}</a><br><span class="small muted">Общие факторы: ${r.common_factors.map((f) => esc(f)).join(", ")}; ${IMPACT[r.impact]}</span></p>`).join("")}</div>` : ""}
       </aside>
@@ -584,11 +611,34 @@ async function renderInsight(view, d) {
     toast("Спасибо, оценка сохранена");
   }));
   view.querySelectorAll("[data-product]").forEach((b) => (b.onclick = () => toast("Заявка передана персональному менеджеру (демо)")));
+  view.querySelectorAll("[data-pdf]").forEach((b) => (b.onclick = () => printReport(b.dataset.pdf)));
+}
+
+function reportBar(id, title) {
+  return `<div class="report-bar no-print">
+    <a class="back" href="#/radar">← К ленте</a>
+    <span class="report-bar__sp"></span>
+    <a class="btn btn--ghost btn--small" href="#/history">История</a>
+    <button class="btn btn--small" data-pdf="${esc(title)}">Скачать PDF</button>
+  </div>
+  <div class="print-only print-head"><b>Альфа-Бизнес · Бизнес-радар</b><span>${esc(S.companyId)} · ${new Date().toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}</span></div>`;
+}
+
+// PDF: печать страницы в браузере (диалог «Сохранить как PDF»), все свёрнутые блоки раскрываются
+function printReport(title) {
+  const folds = [...document.querySelectorAll("details")];
+  const was = folds.map((d) => d.open);
+  folds.forEach((d) => (d.open = true));
+  const oldTitle = document.title;
+  document.title = `${title} · ${new Date().toISOString().slice(0, 10)}`;
+  const restore = () => { folds.forEach((d, i) => (d.open = was[i])); document.title = oldTitle; window.removeEventListener("afterprint", restore); };
+  window.addEventListener("afterprint", restore);
+  window.print();
 }
 
 function articleNote(d) {
   const a = d.article || {};
-  const link = d.event.link ? ` <a href="${esc(d.event.link)}" target="_blank" rel="noopener">Открыть первоисточник</a>` : "";
+  const link = d.event.link ? ` <a href="${esc(d.event.link)}" target="_blank" rel="noopener">Оригинал</a>` : "";
   let txt = "";
   if (a.method === "llm") txt = `Выжимка полного текста статьи, сделанная LLM; цифры в фактах сверены с текстом${a.dropped_facts ? `, отброшено неподтверждённых фактов: ${a.dropped_facts}` : ""}.`;
   else if (a.full_text_loaded || a.from_cache) txt = "Ключевые предложения из полного текста статьи.";

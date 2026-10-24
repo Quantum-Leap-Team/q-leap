@@ -22,7 +22,7 @@ from ...agent.tools import AUDIT_FILE, REGISTRY
 from ...core.context import build_context, fmt_rub
 from ...core.data import DATA_DIR, RUNTIME_DIR, clean, get_store
 from ...core.news_service import REFRESH_STATUS, add_user_event, all_events, get_event, refresh_rss
-from ...agent.period_brief import build_period_brief
+from ...agent.period_brief import build_period_brief, list_briefs, load_brief
 from ...core.periods import DEFAULT_PERIOD, PERIODS, counts as period_counts, in_window, normalize as norm_period, now_utc
 from ...core.ranking import rank_events, score_event
 from ...core.research import get_research
@@ -204,6 +204,35 @@ def period_brief(body: BriefIn):
                                   include_demo=body.demo, refresh=body.refresh)
     except Exception as exc:
         raise HTTPException(500, f"Не удалось собрать сводку: {exc}")
+
+
+@router.get("/briefs/{bid}")
+def get_brief(bid: str):
+    res = load_brief(bid)
+    if res is None:
+        raise HTTPException(404, "Сводка не найдена")
+    return res
+
+
+@router.get("/history")
+def history(company_id: Optional[str] = None, limit: int = Query(100, ge=1, le=300)):
+    """История разборов и сводок: новые сверху."""
+    items = list_briefs()
+    if INSIGHTS_DIR.exists():
+        for p in INSIGHTS_DIR.glob("ins_*.json"):
+            try:
+                d = json.loads(p.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            ev = d.get("event") or {}
+            items.append({"type": "insight", "id": d["id"], "company_id": d.get("company_id"),
+                          "created_at": d.get("created_at"), "title": d.get("headline"), "impact": d.get("impact"),
+                          "event_title": ev.get("title"), "source_tag": ev.get("source_tag"), "link": ev.get("link"),
+                          "role_label": d.get("role_label"), "mode": d.get("mode")})
+    if company_id:
+        items = [x for x in items if x["company_id"] == company_id]
+    items.sort(key=lambda x: x.get("created_at") or "", reverse=True)
+    return {"total": len(items), "items": items[:limit]}
 
 
 class EventIn(BaseModel):
