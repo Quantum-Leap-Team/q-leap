@@ -30,7 +30,7 @@ from .llm import AgentLLM, sanitize_external
 
 BRIEFS_DIR = RUNTIME_DIR / "briefs"
 TOP_EVENTS = 10
-MIN_RELEVANCE = 25
+MIN_RELEVANCE = 40  # в сводку попадают только события с заметной связью с компанией
 OWNERS = {"cfo", "treasurer", "ceo", "accountant", "owner"}
 
 SYSTEM = (
