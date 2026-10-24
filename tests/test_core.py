@@ -158,6 +158,15 @@ class PeriodTests(unittest.TestCase):
         self.assertEqual(counts(events, now)["week"], 4)
 
 
+class CriticNumberTests(unittest.TestCase):
+    def test_report_date_counts_as_source_number(self):
+        meta = InsightAgent._meta_text({"title": "Ключевая ставка ЦБ РФ", "date": "2026-09-11"})
+        nums = InsightAgent._numbers(meta)
+        self.assertIn("11.09", nums)
+        self.assertIn("11.09", InsightAgent._numbers("По отчёту Альфа-Банка от 11.09.2026 ставка 14,0%"))
+        self.assertIn("14", InsightAgent._numbers("ставка 14,0%"))
+
+
 if __name__ == "__main__":
     unittest.main()
 
