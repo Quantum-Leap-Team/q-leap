@@ -87,7 +87,7 @@ def summarize_event(event: dict, llm=None, use_cache: bool = True) -> dict:
                   "почему, какие цифры\", \"key_facts\": [{\"text\": \"факт с цифрами из текста\"}], "
                   "\"numbers\": [\"ключевые числа как в тексте\"], \"actors\": [\"участники\"], "
                   "\"dates\": [\"сроки и даты вступления в силу\"], \"sectors\": [\"затронутые отрасли\"]}")
-        data, meta = llm.json_call("article_summary", prompt, SYSTEM, fast=False, max_tokens=900, temperature=0.1)
+        data, meta = llm.json_call("article_summary", prompt, SYSTEM, fast=True, max_tokens=900, temperature=0.1)
         if isinstance(data, dict) and data.get("summary"):
             src_nums = _nums(base_text)
             facts, dropped = [], 0

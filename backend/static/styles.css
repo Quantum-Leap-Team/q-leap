@@ -986,3 +986,9 @@ html, body { max-width: 100%; }
 .profile-fold__body .note { grid-column: 1 / -1; }
 @media (max-width: 900px) { .profile-fold__body { grid-template-columns: 1fr; } }
 
+
+.qa { margin-bottom: 12px; }
+.qa__row { display: flex; gap: 12px; align-items: center; }
+.qa__row > div:nth-child(2) { flex: 1; min-width: 0; }
+.qa__title { font-weight: 600; line-height: 1.35; }
+@media (max-width: 768px) { .qa__row { flex-wrap: wrap; } }
