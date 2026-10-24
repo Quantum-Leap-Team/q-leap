@@ -244,6 +244,8 @@ select.alfa-input { padding-right: var(--sp-2); }
 .result__title a:hover { color: var(--red); }
 .result__snippet { margin-top: 4px; color: var(--ink-2); line-height: 1.55; }
 .result__foot { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); margin-top: var(--sp-3); }
+.result__foot { flex-wrap: wrap; align-items: flex-start; }
+.result__actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
 .answer__head { display: flex; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-3); }
 .answer__text { font-size: 15px; line-height: 1.7; }
 .answer__src { margin-top: var(--sp-4); border-top: 1px solid var(--line); padding-top: var(--sp-3); }
