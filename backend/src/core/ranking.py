@@ -20,12 +20,18 @@ import math
 from datetime import datetime
 from typing import Optional
 
+from . import semantic as semantic_mod
 from .events import parse_date
 from .taxonomy import SECTION_NAMES
 
 HALF_LIFE_DAYS = 21.0
 SECTOR_ONLY_VALUE = 0.3   # отрасль совпала, экономического сигнала в новости нет
 SECTOR_FULL_VALUE = 0.55  # отрасль совпала и в новости сильный сигнал
+# Смысловая близость учитывается только у заметного «выброса» в пуле: z-оценка и перцентиль.
+# Для словарного режима (до загрузки модели) пороги строже: он шумнее модельного.
+SEM_PARAMS = {"embeddings": (1.0, 0.8, 0.15, 0.40), "lexical": (1.8, 0.92, 0.10, 0.25)}
+DIVERSITY_LAMBDA = 0.3   # штраф за похожесть на уже выбранные события (MMR)
+DIVERSITY_POOL = 60
 
 
 def _impact(polarity: int, direction: float, mixed: bool) -> str:
@@ -36,7 +42,7 @@ def _impact(polarity: int, direction: float, mixed: bool) -> str:
     return "opportunity" if polarity * direction > 0 else "risk"
 
 
-def score_event(ctx: dict, event: dict, now: Optional[datetime] = None) -> dict:
+def score_event(ctx: dict, event: dict, now: Optional[datetime] = None, semantic: Optional[dict] = None) -> dict:
     comp = ctx["company"]
     exposures = {e["factor"]: e for e in ctx["exposures"]}
     contribs: list[dict] = []
@@ -112,6 +118,15 @@ def score_event(ctx: dict, event: dict, now: Optional[datetime] = None) -> dict:
         contribs.append({"type": "region", "label": "Регион", "value": 0.3, "impact": "uncertain",
                          "text": f"Упоминается ваш регион: {comp['region']}", "evidence": ["REGION"]})
 
+    z_min, pct_min, v_min, v_max = SEM_PARAMS.get((semantic or {}).get("mode"), SEM_PARAMS["lexical"])
+    if semantic and semantic["z"] >= z_min and semantic["pct"] >= pct_min:
+        value = v_min + (v_max - v_min) * min(1.0, (semantic["z"] - z_min) / 1.5)
+        contribs.append({"type": "semantic", "label": "Близость по смыслу", "value": round(value, 3),
+                         "impact": "uncertain",
+                         "text": "Тема новости по смыслу близка профилю компании (отрасль, продукты, контрагенты)",
+                         "evidence": ["MAINOKVED_NAME"], "similarity": round(semantic["sim"], 3),
+                         "mode": semantic.get("mode")})
+
     contribs.sort(key=lambda c: -c["value"])
     # Убывающая отдача: 1-й вклад целиком, далее с весами 0.6, 0.4, 0.25.
     weights = [1.0, 0.6, 0.4, 0.25, 0.15]
@@ -154,21 +169,54 @@ def score_event(ctx: dict, event: dict, now: Optional[datetime] = None) -> dict:
     }
 
 
+def _signature(item: dict) -> frozenset:
+    ev = item["event"]
+    return frozenset([f["factor"] for f in ev.get("factors", [])[:2]] + ["sec:" + x for x in ev.get("sectors", [])])
+
+
+def diversify(items: list[dict], lam: float = DIVERSITY_LAMBDA, pool: int = DIVERSITY_POOL) -> list[dict]:
+    """MMR: следующий элемент — лучший по relevance·(1 − λ·похожесть на уже выбранные).
+
+    Похожесть — доля общих факторов и отраслей. Лента не превращается в десять новостей про ставку,
+    а самое значимое событие остаётся первым. Сами значения relevance не меняются."""
+    head, tail = list(items[:pool]), items[pool:]
+    sigs = {id(x): _signature(x) for x in head}
+    chosen: list[dict] = []
+    while head:
+        def adj(x):
+            sx = sigs[id(x)]
+            sim = max((len(sx & sigs[id(c)]) / len(sx | sigs[id(c)]) for c in chosen if sx | sigs[id(c)]), default=0.0)
+            return x["relevance"] * (1 - lam * sim)
+        best = max(head, key=adj)
+        chosen.append(best)
+        head.remove(best)
+    return chosen + tail
+
+
 def rank_events(ctx: dict, events: list[dict], *,
-                min_relevance: int = 0, now: Optional[datetime] = None) -> list[dict]:
+                min_relevance: int = 0, now: Optional[datetime] = None,
+                use_semantic: bool = True, diverse: bool = True) -> list[dict]:
     if now is None:
         dates = [parse_date(e.get("published")) for e in events]
         dates = [d for d in dates if d]
         now = max(dates) if dates else datetime.now()
+    sem: dict[str, dict] = {}
+    if use_semantic and semantic_mod.ENABLED:
+        pool = [e for e in events if not e.get("duplicate_of")]
+        if len(pool) >= semantic_mod.MIN_POOL:
+            sims, how = semantic_mod.similarities(ctx, pool)
+            sem = {k: {**v, "mode": how} for k, v in semantic_mod.standardize(sims).items()}
     out = []
     for ev in events:
         if ev.get("duplicate_of"):  # тот же сюжет из другого источника — уже в карточке-«голове»
             continue
-        s = score_event(ctx, ev, now=now)
+        s = score_event(ctx, ev, now=now, semantic=sem.get(ev["id"]))
         if s["relevance"] < min_relevance:
             continue
         out.append({**s, "event": ev})
     out.sort(key=lambda x: (-x["relevance"], x["recency_days"] or 0))
+    if diverse:
+        out = diversify(out)
     for i, item in enumerate(out, 1):
         item["rank"] = i
     return out
