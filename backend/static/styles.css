@@ -34,6 +34,7 @@
   --alfa-bg: var(--bg); --alfa-bg-card: var(--surface); --alfa-border: var(--line);
   --ink-wash: var(--fill); --red-wash: var(--red-tint); --ai: var(--violet); --ai-wash: var(--violet-tint);
   --fact: var(--ink-2); --fact-wash: var(--fill);
+  --risk: var(--red); --risk-wash: var(--red-tint);
 }
 
 /* ============================== 2. БАЗА ============================== */
