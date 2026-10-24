@@ -123,20 +123,62 @@ async function init() {
 
   S.role = "cfo"; // роль фиксирована: демо-пользователь — CFO
 
-  const [demo, large] = await Promise.all([api("/api/v2/companies/demo"), api("/api/v2/companies?segment=large&limit=60")]);
-  const demoIds = new Set(demo.items.map((x) => x.id));
-  const opt = (x, lbl) => `<option value="${x.id}">${esc(x.id)} — ${esc(lbl || short(x.okved, 34))}, ${esc(x.revenue_fmt)}</option>`;
-  const cs = $("#companySelect");
-  cs.innerHTML =
-    (demo.items.length ? `<optgroup label="Демо-профили">${demo.items.map((x) => opt(x, x.demo_label)).join("")}</optgroup>` : "") +
-    `<optgroup label="Крупный бизнес (выручка от 15 млрд ₽ с учётом группы)">${large.items.filter((x) => !demoIds.has(x.id)).map((x) => opt(x)).join("")}</optgroup>`;
+  const demo = await api("/api/v2/companies/demo");
   const saved = store.get("qleap.company");
-  S.companyId = saved && cs.querySelector(`option[value="${saved}"]`) ? saved : (demo.items[0] || large.items[0] || {}).id;
-  cs.value = S.companyId;
-  cs.onchange = () => { S.companyId = cs.value; store.set("qleap.company", S.companyId); S.feed = null; route(); };
+  S.companyId = saved || (demo.items[0] || {}).id || "U_182712";
+  initCompanyPicker(demo.items);
 
   window.addEventListener("hashchange", route);
   route();
+}
+
+function initCompanyPicker(demoItems) {
+  const btn = $("#companyBtn"), pop = $("#companyPop"), list = $("#companyList");
+  const search = $("#companySearch"), size = $("#companySize");
+  const sizeLabel = { large: "крупный", medium: "средний", small: "малый" };
+  const meta = (x) => `${esc(short(x.demo_label || x.okved || "?", 48))} · ${esc(sizeLabel[x.size_band] || x.size_band || "")} · ${esc(x.region || "")}`;
+  const setBtn = (label) => { btn.textContent = `${S.companyId}${label ? " · " + short(label, 28) : ""} ▾`; };
+  const known = {};
+  demoItems.forEach((x) => (known[x.id] = x));
+  setBtn((known[S.companyId] || {}).demo_label);
+  if (!known[S.companyId]) api(`/api/v2/companies?q=${encodeURIComponent(S.companyId)}&limit=1`).then((r) => { if (r.items[0]) setBtn(r.items[0].okved); }).catch(() => {});
+
+  const pick = (id) => {
+    S.companyId = id; store.set("qleap.company", id); S.feed = null;
+    setBtn((known[id] || {}).demo_label || (known[id] || {}).okved);
+    close(); route();
+  };
+  const render = (items) => {
+    list.innerHTML = items.map((x) => `<div class="company-item${x.id === S.companyId ? " company-item--active" : ""}" role="option" tabindex="0" data-uid="${esc(x.id)}">
+      <div class="company-item__id">${esc(x.id)}${x.demo_label ? ` <span class="demo-tag">Демо</span>` : ""}</div>
+      <div class="company-item__meta">${meta(x)}</div></div>`).join("") || `<div class="company-item__meta">Ничего не найдено</div>`;
+    list.querySelectorAll(".company-item").forEach((el) => {
+      el.onclick = () => pick(el.dataset.uid);
+      el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(el.dataset.uid); } };
+    });
+  };
+  let seq = 0;
+  const load = async () => {
+    const my = ++seq, q = search.value.trim();
+    list.innerHTML = `<div class="company-item__meta">Загрузка...</div>`;
+    try {
+      const r = await api(`/api/v2/companies?limit=60&q=${encodeURIComponent(q)}${size.value ? `&size_band=${size.value}` : "&segment=all"}`);
+      if (my !== seq) return;
+      r.items.forEach((x) => (known[x.id] = known[x.id] || x));
+      const ql = q.toLowerCase();
+      const demos = demoItems.filter((x) => (!size.value || x.size_band === size.value) &&
+        (!ql || `${x.id} ${x.okved} ${x.demo_label} ${x.region}`.toLowerCase().includes(ql)));
+      const ids = new Set(demos.map((x) => x.id));
+      render([...demos, ...r.items.filter((x) => !ids.has(x.id))]);
+    } catch (e) { if (my === seq) list.innerHTML = `<div class="company-item__meta">Ошибка: ${esc(e.message)}</div>`; }
+  };
+  const open = () => { pop.hidden = false; btn.setAttribute("aria-expanded", "true"); load(); search.focus(); };
+  const close = () => { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); };
+  btn.onclick = () => (pop.hidden ? open() : close());
+  document.addEventListener("click", (e) => { if (!pop.hidden && !e.target.closest(".company-picker")) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { close(); btn.focus(); } });
+  let t; search.oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
+  size.onchange = load;
 }
 
 function setActive(name) {
@@ -353,7 +395,7 @@ function claimList(items, fallbackOrigin) {
 
 async function renderInsight(view, d) {
   S.insight = d;
-  if (d.company_id !== S.companyId) { S.companyId = d.company_id; $("#companySelect").value = d.company_id; }
+  if (d.company_id !== S.companyId) { S.companyId = d.company_id; $("#companyBtn").textContent = `${d.company_id} ▾`; store.set("qleap.company", d.company_id); }
   const ctx = await getCtx(d.company_id).catch(() => null);
   const ev = d.event;
   const topReason = (d.relevance.reasons || []).find((r) => r.type === "factor");
