@@ -31,6 +31,7 @@ import json
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Optional
 
@@ -81,34 +82,46 @@ class InsightAgent:
         rel = call("score_relevance", context=ctx, event=event)
         st.update(ctx=ctx, event=event, relevance=rel)
 
-        # Полный текст новости → проверенная выжимка (только для новостей со ссылкой).
-        if event.get("link") and event.get("kind") in ("rss", "user"):
-            try:
-                art = call("read_full_article", event=event, llm=self.llm)
-                st["article_text"] = art.pop("article_text", "")
-                st["article"] = art
-                event = dict(event)
-                if art.get("summary"):
-                    event["summary"] = art["summary"]
-                if art.get("key_facts"):
-                    event["key_facts"] = [f["text"] for f in art["key_facts"]][:4]
-                st["event"] = event
-                how = {"llm": "выжимка LLM, факты сверены с текстом", "extractive": "ключевые предложения"}
-                step("article", ("Прочитан полный текст статьи" if art.get("full_text_loaded") or art.get("from_cache")
-                                 else "Полный текст недоступен — использую заголовок и лид") +
-                     f" ({how.get(art.get('method'), art.get('method'))})",
-                     level=None if art.get("full_text_loaded") or art.get("from_cache") else "warn",
-                     reason=art.get("fetch_error"))
-            except Exception as exc:
-                step("article", f"Не удалось обработать полный текст: {str(exc)[:120]}", level="warn")
-
+        # Полный текст новости (сеть + LLM-выжимка) и план анализа (LLM) не зависят друг от друга —
+        # выполняем параллельно: это убирает из ожидания одну из последовательных LLM-задержек.
         injection = sanitize_external(event.get("title", "") + " " + event.get("summary", ""))[1]
         if injection:
             step("guard", "В тексте новости обнаружены инструкции для модели — они нейтрализованы",
                  level="warn")
 
+        def read_article():
+            if not (event.get("link") and event.get("kind") in ("rss", "user")):
+                return None
+            return call("read_full_article", event=event, llm=self.llm)
+
+        plan_state = dict(st)  # снимок: план строится по заголовку и лиду, пока читается статья
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_art = pool.submit(read_article)
+            f_plan = pool.submit(self._plan, plan_state)
+            try:
+                art = f_art.result()
+            except Exception as exc:
+                art = None
+                step("article", f"Не удалось обработать полный текст: {str(exc)[:120]}", level="warn")
+            plan = f_plan.result()
+        st["focus"] = plan_state.get("focus")
+        if art:
+            st["article_text"] = art.pop("article_text", "")
+            st["article"] = art
+            event = dict(event)
+            if art.get("summary"):
+                event["summary"] = art["summary"]
+            if art.get("key_facts"):
+                event["key_facts"] = [f["text"] for f in art["key_facts"]][:4]
+            st["event"] = event
+            how = {"llm": "выжимка LLM, факты сверены с текстом", "extractive": "ключевые предложения"}
+            step("article", ("Прочитан полный текст статьи" if art.get("full_text_loaded") or art.get("from_cache")
+                             else "Полный текст недоступен — использую заголовок и лид") +
+                 f" ({how.get(art.get('method'), art.get('method'))})",
+                 level=None if art.get("full_text_loaded") or art.get("from_cache") else "warn",
+                 reason=art.get("fetch_error"))
+
         # ---------------------------------------------------------- PLAN
-        plan = self._plan(st)
         step("plan", "План анализа", plan=plan["steps"], queries=plan["queries"],
              hypotheses=plan.get("hypotheses", []), planner=plan["planner"])
 
