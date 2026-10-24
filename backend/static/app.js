@@ -1,6 +1,8 @@
 /* Альфа-Бизнес · Бизнес-радар — SPA без сборки (vanilla JS). */
 "use strict";
 
+function store_get(k) { try { return localStorage.getItem(k); } catch { return null; } }
+
 const S = {
   companyId: null,
   role: "cfo",
@@ -10,12 +12,16 @@ const S = {
   feed: null,
   filter: "all",
   demo: true,
+  period: store_get("qleap.period") || "week",
+  brief: null,
 };
 
 const IMPACT = { risk: "Риск", opportunity: "Возможность", mixed: "Риски и возможности", watch: "Под наблюдением", uncertain: "Под наблюдением" };
 const SEV = { high: "высокая значимость", medium: "средняя значимость", low: "низкая значимость" };
 const ORIGIN = { fact: "Факт", bank: "Альфа-Банк", ai: "Вывод AI" };
 const OWNER = { cfo: "Финдиректор", treasurer: "Казначейство", ceo: "Гендиректор", accountant: "Главбух", owner: "Собственник" };
+const PERIOD_LABEL = { hour: "Час", day: "День", week: "Неделя", month: "Месяц", all: "Всё время" };
+const PERIOD_GEN = { hour: "последний час", day: "последние сутки", week: "последнюю неделю", month: "последний месяц", all: "всё время" };
 const CONF = { high: "Высокая", medium: "Средняя", low: "Низкая" };
 
 // ---------------------------------------------------------------- utils
@@ -203,9 +209,10 @@ async function route() {
 }
 
 async function loadFeed() {
-  if (!S.feed || S.feed._key !== S.companyId + S.role + S.demo) {
-    S.feed = await api(`/api/v2/feed?company_id=${encodeURIComponent(S.companyId)}&role=${S.role}&limit=30&demo=${S.demo}`);
-    S.feed._key = S.companyId + S.role + S.demo;
+  const key = S.companyId + S.role + S.demo + S.period;
+  if (!S.feed || S.feed._key !== key) {
+    S.feed = await api(`/api/v2/feed?company_id=${encodeURIComponent(S.companyId)}&role=${S.role}&limit=30&demo=${S.demo}&period=${S.period}`);
+    S.feed._key = key;
     const n = S.feed.items.filter((x) => x.relevance >= 60).length;
     $("#radarCount").textContent = n || "";
   }
@@ -253,6 +260,59 @@ async function renderHome(view) {
     </div>`;
 }
 
+// ---------------------------------------------------------------- period brief
+async function runBrief(refresh) {
+  const box = $("#briefBox"), btn = $("#briefBtn");
+  if (!box || S.period === "all") return;
+  btn.disabled = true;
+  box.innerHTML = `<div class="panel brief brief--loading"><span class="spinner"></span> AI собирает сводку за ${esc(PERIOD_GEN[S.period])}: отбирает события, ищет позицию банка, проверяет ссылки…</div>`;
+  try {
+    const data = await api("/api/v2/period-brief", { method: "POST", body: { company_id: S.companyId, role: S.role, period: S.period, demo: S.demo, refresh } });
+    S.brief = { key: S.companyId + S.period + S.demo, data };
+    renderBrief(data);
+  } catch (e) { box.innerHTML = `<div class="panel brief">${esc(e.message)}</div>`; }
+  btn.disabled = false;
+}
+
+function briefRefs(d, ev, bk) {
+  const chips = [
+    ...(ev || []).map((id) => d.events[id] && `<a class="ref ref--event" href="#/event/${esc(d.events[id].id)}" title="${esc(d.events[id].title)}">${esc(id)}</a>`),
+    ...(bk || []).map((id) => d.bank[id] && `<span class="ref ref--bank" title="${esc(d.bank[id].title + ", " + d.bank[id].date)}">${esc(id)}</span>`),
+  ].filter(Boolean);
+  return chips.length ? `<span class="refs">${chips.join("")}</span>` : "";
+}
+
+function renderBrief(d) {
+  const box = $("#briefBox");
+  if (!box) return;
+  if (d.empty) { box.innerHTML = `<div class="panel brief"><div class="muted">${esc(d.message)}</div></div>`; return; }
+  const w = (iso) => fmtDate(iso) + " " + String(iso).slice(11, 16);
+  const list = (title, xs, origin) => xs.length ? `<div class="brief__col"><h3>${title}</h3>${xs.map((x) => `<div class="claim">${originTag(origin)} ${esc(x.text)}${briefRefs(d, x.events, x.bank)}${x.severity ? ` <span class="small muted">${esc(SEV[x.severity] || "")}</span>` : ""}</div>`).join("")}</div>` : "";
+  box.innerHTML = `
+    <div class="panel brief">
+      <div class="brief__head">
+        <div><div class="brief__kicker">Сводка за ${esc(PERIOD_GEN[d.period])} · ${esc(w(d.window.from))} — ${esc(w(d.window.to))}</div>
+        <h2>${esc(d.headline)}</h2></div>
+        <span class="brief__mode ${d.mode === "llm" ? "is-llm" : ""}" title="${esc(d.usage.error || `Модель ${d.usage.model}, ${d.usage.elapsed_sec} с, ${d.usage.cost_rub} ₽${d.usage.cached ? " (из кеша)" : ""}`)}">${d.mode === "llm" ? "AI-синтез" : "Правила, без LLM"}</span>
+      </div>
+      <p class="brief__overview">${originTag("ai")} ${esc(d.overview)}</p>
+      <div class="brief__themes">${d.themes.map((t) => `
+        <div class="theme">
+          <div class="theme__row">${impactTag(t.impact)}<strong>${esc(t.title)}</strong></div>
+          <p>${esc(t.text)}${briefRefs(d, t.events, t.bank)}</p>
+        </div>`).join("")}</div>
+      <div class="brief__cols">${list("Риски", d.risks, "ai")}${list("Возможности", d.opportunities, "ai")}${list("Позиция Альфа-Банка", d.bank_view, "bank")}</div>
+      ${d.actions.length ? `<div class="brief__actions"><h3>Что сделать</h3>${d.actions.map((a) => `<div class="action"><div>${originTag("ai")} ${esc(a.text)}${briefRefs(d, a.events, a.bank)}</div><span class="owner">${OWNER[a.owner_role] || ""}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("")}</div>` : ""}
+      ${d.caveats.length ? `<div class="note">${d.caveats.map(esc).join("<br>")}</div>` : ""}
+      <details class="brief__src"><summary>Источники сводки: ${Object.keys(d.events).length} событий, ${Object.keys(d.bank).length} отчётов банка</summary>
+        <ul>${Object.entries(d.events).map(([k, e]) => `<li><span class="ref ref--event">${esc(k)}</span> <a href="#/event/${esc(e.id)}">${esc(e.title)}</a> <span class="muted small">${esc(e.source_tag || "")}, ${esc(w(e.published))}${e.synthetic ? ", демо" : ""}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">первоисточник</a>` : ""}</span></li>`).join("")}
+        ${Object.entries(d.bank).map(([k, b]) => `<li><span class="ref ref--bank">${esc(k)}</span> ${esc(b.title)} <span class="muted small">${esc(b.date)}${b.stale ? ", устарел" : ""}</span></li>`).join("")}</ul>
+      </details>
+      <div class="brief__foot"><span class="small muted">Событий в окне: ${d.counts.in_window}, в сводку отобрано ${d.counts.considered}. ${d.dropped_unsupported ? `Отброшено утверждений без источника: ${d.dropped_unsupported}.` : ""}</span><button class="btn btn--ghost btn--small" id="briefRe">Пересобрать</button></div>
+    </div>`;
+  $("#briefRe").onclick = () => runBrief(true);
+}
+
 // ---------------------------------------------------------------- radar
 async function renderRadar(view) {
   view.innerHTML = `<div class="skeleton">Строим персональную ленту…</div>`;
@@ -294,6 +354,13 @@ async function renderRadar(view) {
           ${feed.summary.merged_duplicates ? `<span class="muted">${feed.summary.merged_duplicates} повторов объединено</span>` : ""}
           <span class="muted" title="Служебные публикации отсеяны правилами, неочевидные случаи проверяет LLM. Качество фильтра — на странице «Качество и контроль AI».">${feed.summary.filtered_noise} из ${feed.summary.total_events} отсеяно как шум</span>
         </div>
+        <div class="period" role="group" aria-label="Период">
+          <span class="period__label">Период</span>
+          ${["hour", "day", "week", "month", "all"].map((k) => `<button class="filter ${S.period === k ? "is-on" : ""}" data-period="${k}">${PERIOD_LABEL[k]}<span class="period__n">${feed.period_counts[k]}</span></button>`).join("")}
+          <button class="btn btn--small period__brief" id="briefBtn" ${S.period === "all" ? 'disabled title="Выберите час, день, неделю или месяц"' : ""}>Сводка за ${esc(PERIOD_GEN[S.period === "all" ? "month" : S.period].replace(/^последн\S+ /, ""))}</button>
+        </div>
+        <div id="briefBox"></div>
+        ${feed.sources.length ? `<div class="small muted sources">Источники за период: ${feed.sources.map((x) => `${esc(x.name)} ${x.count}`).join(" · ")}</div>` : ""}
         <div class="filters" role="group" aria-label="Фильтр ленты">
           ${[["all", "Все"], ["risk", "Риски"], ["opportunity", "Возможности"], ["watch", "Под наблюдением"]].map(([k, v]) =>
             `<button class="filter ${S.filter === k ? "is-on" : ""}" data-filter="${k}">${v}</button>`).join("")}
@@ -301,7 +368,7 @@ async function renderRadar(view) {
           <button class="filter" id="refreshNews" title="Скачать свежие новости из RSS">Обновить новости</button>
         </div>
         ${S.status && S.status.news_refresh && S.status.news_refresh.last_at ? `<div class="small muted" style="margin:-6px 0 12px">Последнее обновление ленты: ${esc(fmtDate(S.status.news_refresh.last_at))} ${esc(String(S.status.news_refresh.last_at).slice(11, 16))}${S.status.news_refresh.enabled ? `, автоматически раз в ${S.status.news_refresh.interval_min} мин` : ""}</div>` : ""}
-        <div class="feed">${items.length ? items.map(feedItem).join("") : `<div class="panel">В этой категории пока нет событий. Выберите «Все».</div>`}</div>
+        <div class="feed">${items.length ? items.map(feedItem).join("") : `<div class="panel">${S.period === "all" ? "В этой категории пока нет событий. Выберите «Все»." : `За ${esc(PERIOD_GEN[S.period])} подходящих событий нет. Выберите более длинный период или категорию «Все».`}</div>`}</div>
         <div class="panel check-own">
           <div class="panel__title">Проверить свою новость</div>
           <p class="small muted" style="margin:0 0 10px">Вставьте ссылку на статью или текст любой новости — сервис оценит, как она касается компании, и подготовит разбор.</p>
@@ -311,6 +378,11 @@ async function renderRadar(view) {
       </section>
     </div>`;
   view.querySelectorAll("[data-filter]").forEach((b) => (b.onclick = () => { S.filter = b.dataset.filter; renderRadar(view); }));
+  view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => {
+    S.period = b.dataset.period; store.set("qleap.period", S.period); S.feed = null; renderRadar(view);
+  }));
+  $("#briefBtn").onclick = () => runBrief(false);
+  if (S.brief && S.brief.key === S.companyId + S.period + S.demo) renderBrief(S.brief.data);
   $("#demoToggle").onclick = () => { S.demo = !S.demo; S.feed = null; renderRadar(view); };
   $("#refreshNews").onclick = async () => {
     const b = $("#refreshNews");

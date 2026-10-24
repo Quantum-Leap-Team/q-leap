@@ -22,6 +22,8 @@ from ...agent.tools import AUDIT_FILE, REGISTRY
 from ...core.context import build_context, fmt_rub
 from ...core.data import DATA_DIR, RUNTIME_DIR, clean, get_store
 from ...core.news_service import REFRESH_STATUS, add_user_event, all_events, get_event, refresh_rss
+from ...agent.period_brief import build_period_brief
+from ...core.periods import DEFAULT_PERIOD, PERIODS, counts as period_counts, in_window, normalize as norm_period, now_utc
 from ...core.ranking import rank_events, score_event
 from ...core.research import get_research
 from ...core.taxonomy import FACTORS, ROLE_LENSES, SECTION_NAMES, okved_section
@@ -139,13 +141,18 @@ def company_context(uid: str, role: Optional[str] = None):
 
 @router.get("/feed")
 def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=1, le=100),
-         include_noise: bool = False, demo: bool = Query(True, description="Включать синтетические демо-события")):
+         include_noise: bool = False, demo: bool = Query(True, description="Включать синтетические демо-события"),
+         period: str = Query(DEFAULT_PERIOD, description="hour | day | week | month | all")):
     _check_uid(company_id)
     t0 = time.time()
     role = _role(role)
+    period = norm_period(period)
     ctx = build_context(company_id, role=role)
-    events = all_events(include_demo=demo)
-    ranked = rank_events(ctx, events, include_noise=include_noise)
+    all_ev = all_events(include_demo=demo)
+    now = now_utc()
+    events = in_window(all_ev, period, now)
+    ranked = rank_events(ctx, events, include_noise=include_noise, now=now if period != "all" else None)
+    src = Counter(x["event"].get("source_tag") or "—" for x in ranked if not x["event"].get("is_noise"))
     noise = sum(1 for e in events if e.get("is_noise"))
     top = ranked[:limit]
     impacts = Counter(x["impact"] for x in top[:10] if x["relevance"] >= 45)
@@ -154,6 +161,10 @@ def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=
         "role": role,
         "role_label": ROLE_LENSES[role]["label"],
         "exposures": ctx["exposures"][:8],
+        "period": period,
+        "period_counts": period_counts(all_ev, now),
+        "sources": [{"name": k, "count": v} for k, v in src.most_common(12)],
+        "refresh": REFRESH_STATUS,
         "summary": {
             "total_events": len(events),
             "filtered_noise": noise,
@@ -171,6 +182,27 @@ def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=
                   for x in top],
         "elapsed_ms": int((time.time() - t0) * 1000),
     }
+
+
+class BriefIn(BaseModel):
+    company_id: str
+    role: Optional[str] = None
+    period: str = Field("week", description="hour | day | week | month")
+    demo: bool = True
+    refresh: bool = False
+
+
+@router.post("/period-brief")
+def period_brief(body: BriefIn):
+    """Сводка за период (LLM): объединяет значимые события окна в сюжеты для компании."""
+    _check_uid(body.company_id)
+    if body.period not in PERIODS:
+        raise HTTPException(422, "period: hour | day | week | month")
+    try:
+        return build_period_brief(body.company_id, _role(body.role), body.period,
+                                  include_demo=body.demo, refresh=body.refresh)
+    except Exception as exc:
+        raise HTTPException(500, f"Не удалось собрать сводку: {exc}")
 
 
 class EventIn(BaseModel):
