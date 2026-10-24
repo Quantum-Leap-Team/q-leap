@@ -651,7 +651,7 @@ async function renderInsight(view, d) {
         <div class="panel graph">
           <div class="panel__title">Цепочка контрагентов</div>
           ${ctx ? graphSvg(ctx, d) : `<p class="muted small">Нет данных о связях.</p>`}
-          <div class="small muted">Красным — контрагенты, чью отрасль затрагивает событие. ${ctx ? `Источник связей: ${ctx.counterparties.graph_source === "top3" ? "топ-контрагенты из профиля" : "платёжные данные"}.` : ""}</div>
+          <div class="small muted">Красным выделены контрагенты и компании группы, чья отрасль затронута этим событием. ${ctx ? `Источник связей: ${ctx.counterparties.graph_source === "top3" ? "топ-контрагенты из профиля" : "платёжные данные"}.` : ""}</div>
         </div>
         <div class="panel">
           <details class="fold fold--plain"><summary><b>Как агент пришёл к выводу</b></summary>
@@ -766,7 +766,7 @@ function graphSvg(ctx, d) {
   const cus = ctx.counterparties.customers.slice(0, 4);
   const grp = ctx.company.group.members.slice(0, 3);
   if (!sup.length && !cus.length && !grp.length) return `<p class="muted small">У компании нет известных связей в данных.</p>`;
-  const W = 320, H = 250, cx = 160, cy = 105;
+  const W = 320, H = 266, cx = 160, cy = 105;
   const nodes = [];
   const place = (arr, x, rel) => arr.forEach((n, i) => nodes.push({ ...n, x, y: 30 + (i + 0.5) * (150 / Math.max(arr.length, 1)), rel }));
   place(sup, 46, "Поставщик");
@@ -776,7 +776,7 @@ function graphSvg(ctx, d) {
   const node = (n) => `<g><title>${esc(n.rel)} ${esc(n.id)}: ${esc(n.okved || "нет данных")}</title>
     <circle cx="${n.x}" cy="${n.y}" r="17" fill="${hits.has(n.id) ? "var(--risk-wash)" : "var(--bg)"}" stroke="${hits.has(n.id) ? "var(--risk)" : "var(--line)"}" stroke-width="1.5"/>
     <text x="${n.x}" y="${n.y + 4}" text-anchor="middle" font-size="9.5" fill="var(--ink-2)">${esc(n.id.replace("U_", ""))}</text>
-    <text x="${n.x}" y="${n.y + 30}" text-anchor="middle" font-size="9" fill="var(--ink-3)">${esc(short(n.section_name || "н/д", 14))}</text></g>`;
+    <text x="${n.x}" y="${n.y + 30}" text-anchor="middle" font-size="9" fill="var(--ink-3)">${esc(short(n.section_name || "нет данных", 14))}</text></g>`;
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Граф контрагентов компании">
     <text x="46" y="14" text-anchor="middle" font-size="10" fill="var(--ink-3)">поставщики</text>
     <text x="${W - 46}" y="14" text-anchor="middle" font-size="10" fill="var(--ink-3)">покупатели</text>
@@ -784,6 +784,7 @@ function graphSvg(ctx, d) {
     <circle cx="${cx}" cy="${cy}" r="30" fill="var(--ai)"/>
     <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${esc(ctx.company.id)}</text>
     ${nodes.map(node).join("")}
+    ${grp.length ? `<text x="${cx}" y="262" text-anchor="middle" font-size="9" fill="var(--ink-3)">компании вашей группы</text>` : ""}
   </svg>`;
 }
 
