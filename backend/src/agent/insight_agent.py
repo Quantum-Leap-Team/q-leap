@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import uuid
@@ -56,14 +57,23 @@ def _now() -> str:
 
 
 class InsightAgent:
-    def __init__(self, llm: Optional[AgentLLM] = None, max_iterations: int = 2):
+    def __init__(self, llm: Optional[AgentLLM] = None, max_iterations: int = 2,
+                 budget_sec: Optional[float] = None):
         self.llm = llm or AgentLLM()
         self.max_iterations = max_iterations
+        # Бюджет времени: после его исчерпания агент не делает дорогих повторных LLM-вызовов
+        # (LLM-критик, переписывание) и отдаёт уже проверенный правилами результат.
+        self.budget_sec = budget_sec if budget_sec is not None else float(os.environ.get("QLEAP_INSIGHT_BUDGET_SEC", "40"))
+        self._t0 = time.time()
+
+    def _over_budget(self) -> bool:
+        return bool(self.budget_sec) and time.time() - self._t0 > self.budget_sec
 
     # ================================================================== #
-    def run(self, company_id: str, event_id: str, role: str = "cfo") -> dict:
-        t0 = time.time()
-        session = "ins_" + uuid.uuid4().hex[:10]
+    def run(self, company_id: str, event_id: str, role: str = "cfo", session: Optional[str] = None,
+            fetch_article: bool = True, status: Optional[str] = None) -> dict:
+        t0 = self._t0 = time.time()
+        session = session or "ins_" + uuid.uuid4().hex[:10]
         role = role if role in ROLE_LENSES else "cfo"
         st: dict[str, Any] = {"session": session, "company_id": company_id, "event_id": event_id,
                               "role": role, "trace": [], "evidence": {}, "iterations": 0,
@@ -90,7 +100,7 @@ class InsightAgent:
                  level="warn")
 
         def read_article():
-            if not (event.get("link") and event.get("kind") in ("rss", "user")):
+            if not fetch_article or not (event.get("link") and event.get("kind") in ("rss", "user")):
                 return None
             return call("read_full_article", event=event, llm=self.llm)
 
@@ -144,7 +154,9 @@ class InsightAgent:
             step("critic", f"Самопроверка (итерация {st['iterations']}): замечаний {len(issues)}",
                  issues=issues)
             blocking = [i for i in issues if i["severity"] in ("high", "medium")]
-            if not blocking or st["iterations"] >= self.max_iterations:
+            if not blocking or st["iterations"] >= self.max_iterations or self._over_budget():
+                if blocking and self._over_budget():
+                    step("budget", "Лимит времени: замечания не критичны для показа, повторная проверка пропущена", level="warn")
                 break
             draft, changed = self._adapt(st, draft, blocking, call)
             if not changed:
@@ -161,6 +173,8 @@ class InsightAgent:
         }
         step("done", "Готово", confidence=result["confidence"]["level"])
         result["trace"] = tr
+        if status:
+            result["status"] = status
         save_insight(result)
         return result
 
@@ -184,7 +198,7 @@ class InsightAgent:
         ]
         planner = "deterministic"
         hypotheses: list[str] = []
-        if self.llm.available:
+        if self.llm.available and os.environ.get("QLEAP_PLAN_WITH_LLM", "0") == "1":
             text, _ = sanitize_external(f"{ev['title']}. {ev.get('summary', '')}", 800)
             prompt = (
                 f"<news>{text}</news>\n"
@@ -546,7 +560,7 @@ class InsightAgent:
             add("STALE_BANK_VIEW", "low", "Доступна только устаревшая аналитика банка", "bank_view")
 
         # Противоречия с позицией банка — LLM-критик (быстрая модель).
-        if self.llm.available and d["bank_view"]["items"]:
+        if self.llm.available and d["bank_view"]["items"] and not self._over_budget():
             claims = [x["text"] for _, xs in self._claims(d) for x in xs if x.get("origin") != "bank"][:8]
             bank_txt = "\n".join(f"[{k}] {E[k]['text'][:500]}" for k in bank_fresh[:3])
             prompt = (f"Утверждения инсайта:\n" + "\n".join(f"- {c}" for c in claims) +
@@ -621,7 +635,7 @@ class InsightAgent:
 
         needs_rewrite = codes & {"CONTRADICTION", "UNSUPPORTED_NUMBER", "MISSING_SECTION", "NO_COMPANY_LINK",
                                  "NO_EVIDENCE", "BAD_EVIDENCE_ID", "BANK_ORIGIN"} or changed
-        if needs_rewrite and self.llm.available:
+        if needs_rewrite and self.llm.available and not self._over_budget():
             prompt = (self._analyze_prompt(st) +
                       "\n\n=== ЗАМЕЧАНИЯ КРИТИКА К ПРЕДЫДУЩЕЙ ВЕРСИИ (исправь их) ===\n" +
                       "\n".join(f"- [{i['code']}] {i['message']}" for i in issues) +
@@ -756,6 +770,9 @@ def find_insight(company_id: str, event_id: str, role: str, max_age_h: float = 2
         except Exception:
             continue
         if d and d.get("company_id") == company_id and d.get("event_id") == event_id and d.get("role") == role:
+            # недоработанный черновик старше 5 минут — поток уточнения умер (перезапуск сервера), считаем заново
+            if d.get("status") == "draft" and now - p.stat().st_mtime > 300:
+                continue
             return d
     return None
 

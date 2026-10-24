@@ -204,6 +204,47 @@ class SemanticAndDiversityTests(unittest.TestCase):
         self.assertEqual(max(std, key=lambda k: std[k]["z"]), target["id"])
 
 
+class TwoPhaseInsightTests(unittest.TestCase):
+    def test_draft_returned_immediately_then_finalized(self):
+        import time
+        from backend.src.agent.insight_agent import load_insight
+        from backend.src.agent.llm import AgentLLM
+        from backend.src.api.routes import v2
+
+        class SlowLLM(AgentLLM):
+            """LLM «доступен», но отвечает пусто и не сразу: агент обязан завершиться на правилах."""
+            def __init__(self, use_cache=True, force_offline=False):
+                super().__init__(use_cache=use_cache, force_offline=force_offline)
+                self._explicit_offline = force_offline  # QLEAP_OFFLINE из окружения тестов не в счёт
+
+            @property
+            def available(self):
+                return not self._explicit_offline
+
+            def json_call(self, node, prompt, system, **kw):
+                time.sleep(0.4)
+                return None, {"node": node, "model": "fake", "ok": False, "cost_rub_est": 0.0, "error": "fake"}
+
+        orig = v2.AgentLLM
+        v2.AgentLLM = SlowLLM
+        try:
+            uid = get_store().profiles.index[0]
+            ev = next(e for e in all_events(include_demo=False) if e["factors"])
+            t0 = time.time()
+            draft = v2.create_insight(v2.InsightIn(company_id=uid, event_id=ev["id"], refresh=True))
+            self.assertEqual(draft["status"], "draft")
+            self.assertLess(time.time() - t0, 5)
+            for _ in range(60):
+                cur = load_insight(draft["id"])
+                if cur and cur.get("status") == "final":
+                    break
+                time.sleep(0.25)
+            self.assertEqual(load_insight(draft["id"])["status"], "final")
+            self.assertEqual(load_insight(draft["id"])["id"], draft["id"])
+        finally:
+            v2.AgentLLM = orig
+
+
 class CriticNumberTests(unittest.TestCase):
     def test_report_date_counts_as_source_number(self):
         meta = InsightAgent._meta_text({"title": "Ключевая ставка ЦБ РФ", "date": "2026-09-11"})

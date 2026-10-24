@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
+import uuid
 from collections import Counter
 from datetime import datetime
 from typing import Optional
@@ -16,7 +18,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from ...agent.insight_agent import INSIGHTS_DIR, InsightAgent, ask, find_insight, load_insight
+from ...agent.insight_agent import INSIGHTS_DIR, InsightAgent, ask, find_insight, load_insight, save_insight
 from ...agent.llm import AgentLLM
 from ...agent.tools import AUDIT_FILE, REGISTRY
 from ...core.context import build_context, fmt_rub
@@ -266,6 +268,16 @@ class InsightIn(BaseModel):
     role: Optional[str] = "cfo"
     offline: bool = Field(False, description="Принудительно без LLM (детерминированный аналитик)")
     refresh: bool = Field(False, description="Пересчитать, даже если свежий разбор уже есть")
+    sync: bool = Field(False, description="Дождаться полного разбора с LLM (без быстрого черновика)")
+
+
+def _finish_insight(company_id: str, event_id: str, role: str, iid: str, draft: dict) -> None:
+    """Фоновое уточнение разбора с LLM под тем же id; при сбое остаётся черновик на правилах."""
+    try:
+        InsightAgent(llm=AgentLLM()).run(company_id, event_id, role=role, session=iid, status="final")
+    except Exception as exc:
+        print(f"[insight] уточнение LLM не удалось: {exc}")
+        save_insight({**draft, "status": "final", "ai_error": str(exc)[:200]})
 
 
 @router.post("/insights")
@@ -278,8 +290,15 @@ def create_insight(body: InsightIn):
         cached = find_insight(body.company_id, body.event_id, role)
         if cached:
             return cached
-    agent = InsightAgent(llm=AgentLLM(force_offline=body.offline))
-    return agent.run(body.company_id, body.event_id, role=role)
+    if body.offline or body.sync or not AgentLLM().available:
+        return InsightAgent(llm=AgentLLM(force_offline=body.offline)).run(
+            body.company_id, body.event_id, role=role, status="final")
+    # Двухэтапный разбор: сразу отдаём проверенный правилами черновик (≈1 с), AI доводит его в фоне.
+    iid = "ins_" + uuid.uuid4().hex[:10]
+    draft = InsightAgent(llm=AgentLLM(force_offline=True)).run(
+        body.company_id, body.event_id, role=role, session=iid, fetch_article=False, status="draft")
+    threading.Thread(target=_finish_insight, args=(body.company_id, body.event_id, role, iid, draft), daemon=True).start()
+    return draft
 
 
 @router.get("/insights/{iid}")
