@@ -97,8 +97,11 @@ function refInfo(id) {
   return { label: id, cls: "data", tip: title };
 }
 
+// Подписи-основания рядом с утверждениями отключены: слишком много шума. Основания остаются в блоке «Источники и доказательства».
+const SHOW_INLINE_REFS = false;
+
 function refs(ids) {
-  if (!ids || !ids.length) return "";
+  if (!SHOW_INLINE_REFS || !ids || !ids.length) return "";
   const uniq = [...new Set(ids)];
   const shown = uniq.slice(0, 3), rest = uniq.slice(3);
   const chip = (id) => { const r = refInfo(id); return `<button class="ref ref--${r.cls}" data-ev="${esc(id)}" title="${esc(r.tip)}. Нажмите, чтобы открыть источник">${esc(r.label)}</button>`; };
@@ -319,6 +322,7 @@ async function runBrief(refresh) {
 }
 
 function briefRefs(d, ev, bk) {
+  if (!SHOW_INLINE_REFS) return "";
   const chips = [
     ...(ev || []).map((id) => d.events[id] && `<a class="ref ref--news" href="#/event/${esc(d.events[id].id)}" title="${esc(d.events[id].title)}">${esc(short(d.events[id].source_tag || "Новость", 18))}</a>`),
     ...(bk || []).map((id) => d.bank[id] && `<span class="ref ref--bank" title="${esc(d.bank[id].title + ", " + d.bank[id].date)}">Отчёт банка · ${esc(monthYear(d.bank[id].date))}</span>`),
@@ -622,7 +626,7 @@ async function renderInsight(view, d) {
         </section>
         <section class="q"><details class="fold fold--plain"><summary><b>Источники и доказательства</b> (${evList.length})</summary>
           <ul class="evidence">${evList.map(([id, v]) => `<li><button data-ev="${esc(id)}"><span class="evidence__id">${esc(refInfo(id).label)}</span><span><span class="evidence__title">${esc(v.title)}</span><br><span class="evidence__meta">${v.cross_source ? `Тот же сюжет: ${esc(v.source || "")}` : evType(v)}${v.date ? `, ${esc(v.date)}` : ""}${v.stale ? ", устарел" : ""}${v.synthetic ? ", демо" : ""}</span></span></button></li>`).join("")}</ul>
-          <div class="legend">Подписи рядом с утверждениями показывают основания вывода: новость, данные вашей компании или отчёт банка. Нажмите на подпись, чтобы открыть источник. Метки: ${originTag("fact")} подтверждено новостью ${originTag("bank")} аналитика банка ${originTag("ai")} вывод модели</div>
+          <div class="legend">Метки: ${originTag("fact")} подтверждено новостью ${originTag("bank")} аналитика банка ${originTag("ai")} вывод модели</div>
         </details></section>
 
         <section class="q ask"><div class="q__head"><h2>Уточнить</h2></div>
