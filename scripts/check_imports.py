@@ -10,7 +10,7 @@ import re
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path("/home/z/my-project")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Все модули, которые импортирует наш код.
 EXPECTED_IMPORTS = {

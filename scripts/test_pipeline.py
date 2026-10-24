@@ -2,13 +2,13 @@
 Smoke-тесты для п.1 (OCR) и п.2 (enriched профиль) + проверка LLM-запросом.
 
 Запуск всех тестов:
-  python /home/z/my-project/scripts/test_pipeline.py
+  python scripts/test_pipeline.py
 
 Только smoke-тесты (без запроса к LLM):
-  python /home/z/my-project/scripts/test_pipeline.py --no-llm
+  python scripts/test_pipeline.py --no-llm
 
 Только LLM-проверка с конкретным ключом:
-  python /home/z/my-project/scripts/test_pipeline.py --llm-only --api-key sk-xxx
+  python scripts/test_pipeline.py --llm-only --api-key sk-xxx
 
 Тесты:
   1. CMI OCR
@@ -43,7 +43,7 @@ from pathlib import Path
 
 import pandas as pd
 
-PROJECT_ROOT = Path("/home/z/my-project")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CMI_DIR = PROJECT_ROOT / "data" / "cmi_text"
 ENRICHED_DIR = PROJECT_ROOT / "data" / "enriched"
 

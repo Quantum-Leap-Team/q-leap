@@ -1,0 +1,121 @@
+{
+  "gold": "draft_label",
+  "rows": 54,
+  "labelled": 54,
+  "splits": {
+    "dev": {
+      "Правила": {
+        "n": 44,
+        "accuracy": 0.932,
+        "precision_signal": 0.818,
+        "recall_signal": 0.9,
+        "f1_signal": 0.857,
+        "noise_removed": 0.941,
+        "tp": 9,
+        "fp": 2,
+        "fn": 1,
+        "tn": 32
+      },
+      "LLM (все новости)": {
+        "n": 0,
+        "accuracy": null,
+        "precision_signal": null,
+        "recall_signal": null,
+        "f1_signal": null,
+        "noise_removed": null,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0
+      },
+      "Гибрид: правила + LLM для неочевидных": {
+        "n": 44,
+        "accuracy": 0.932,
+        "precision_signal": 0.818,
+        "recall_signal": 0.9,
+        "f1_signal": 0.857,
+        "noise_removed": 0.941,
+        "tp": 9,
+        "fp": 2,
+        "fn": 1,
+        "tn": 32
+      }
+    },
+    "test": {
+      "Правила": {
+        "n": 10,
+        "accuracy": 1.0,
+        "precision_signal": 1.0,
+        "recall_signal": 1.0,
+        "f1_signal": 1.0,
+        "noise_removed": 1.0,
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "tn": 7
+      },
+      "LLM (все новости)": {
+        "n": 0,
+        "accuracy": null,
+        "precision_signal": null,
+        "recall_signal": null,
+        "f1_signal": null,
+        "noise_removed": null,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0
+      },
+      "Гибрид: правила + LLM для неочевидных": {
+        "n": 10,
+        "accuracy": 1.0,
+        "precision_signal": 1.0,
+        "recall_signal": 1.0,
+        "f1_signal": 1.0,
+        "noise_removed": 1.0,
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "tn": 7
+      }
+    },
+    "all": {
+      "Правила": {
+        "n": 54,
+        "accuracy": 0.944,
+        "precision_signal": 0.857,
+        "recall_signal": 0.923,
+        "f1_signal": 0.889,
+        "noise_removed": 0.951,
+        "tp": 12,
+        "fp": 2,
+        "fn": 1,
+        "tn": 39
+      },
+      "LLM (все новости)": {
+        "n": 0,
+        "accuracy": null,
+        "precision_signal": null,
+        "recall_signal": null,
+        "f1_signal": null,
+        "noise_removed": null,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0
+      },
+      "Гибрид: правила + LLM для неочевидных": {
+        "n": 54,
+        "accuracy": 0.944,
+        "precision_signal": 0.857,
+        "recall_signal": 0.923,
+        "f1_signal": 0.889,
+        "noise_removed": 0.951,
+        "tp": 12,
+        "fp": 2,
+        "fn": 1,
+        "tn": 39
+      }
+    }
+  }
+}

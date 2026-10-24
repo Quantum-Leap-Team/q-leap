@@ -3,9 +3,9 @@ End-to-end тест: для случайной компании + случайн
 запускает весь пайплайн и печатает результат.
 
 Запуск:
-  python /home/z/my-project/scripts/run_insight_pipeline.py
-  python /home/z/my-project/scripts/run_insight_pipeline.py --company U_92 --event "..."
-  python /home/z/my-project/scripts/run_insight_pipeline.py --api-key sk-xxx
+  python scripts/run_insight_pipeline.py
+  python scripts/run_insight_pipeline.py --company U_92 --event "..."
+  python scripts/run_insight_pipeline.py --api-key sk-xxx
 """
 
 from __future__ import annotations
