@@ -224,3 +224,16 @@ class SyntheticIsolationTests(unittest.TestCase):
         ctx = build_context(get_store().profiles.index[0])
         rel = find_related_events(real, ctx, k=10)
         self.assertFalse(any(r["event"].get("is_synthetic") for r in rel))
+
+
+def test_period_windows_from_now():
+    from datetime import datetime, timedelta
+    from backend.src.core.periods import counts, in_window
+
+    now = datetime(2026, 10, 24, 12, 0)
+    hours = [0.2, 5, 30, 24 * 6, 24 * 20, 24 * 60]
+    events = [{"id": i, "published": (now - timedelta(hours=h)).isoformat(timespec="seconds")} for i, h in enumerate(hours)]
+    events.append({"id": 99, "published": None})  # без даты — ни в одно окно
+    assert [len(in_window(events, p, now)) for p in ("hour", "day", "week", "month")] == [1, 2, 4, 5]
+    assert len(in_window(events, "all", now)) == 7
+    assert counts(events, now)["week"] == 4

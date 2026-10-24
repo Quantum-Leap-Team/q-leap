@@ -1,6 +1,8 @@
 /* Альфа-Бизнес · Бизнес-радар — SPA без сборки (vanilla JS). */
 "use strict";
 
+function store_get(k) { try { return localStorage.getItem(k); } catch { return null; } }
+
 const S = {
   companyId: null,
   role: "cfo",
@@ -10,12 +12,16 @@ const S = {
   feed: null,
   filter: "all",
   demo: true,
+  period: store_get("qleap.period") || "week",
+  brief: null,
 };
 
 const IMPACT = { risk: "Риск", opportunity: "Возможность", mixed: "Риски и возможности", watch: "Под наблюдением", uncertain: "Под наблюдением" };
 const SEV = { high: "высокая значимость", medium: "средняя значимость", low: "низкая значимость" };
 const ORIGIN = { fact: "Факт", bank: "Альфа-Банк", ai: "Вывод AI" };
 const OWNER = { cfo: "Финдиректор", treasurer: "Казначейство", ceo: "Гендиректор", accountant: "Главбух", owner: "Собственник" };
+const PERIOD_LABEL = { hour: "Час", day: "День", week: "Неделя", month: "Месяц", all: "Всё время" };
+const PERIOD_GEN = { hour: "последний час", day: "последние сутки", week: "последнюю неделю", month: "последний месяц", all: "всё время" };
 const CONF = { high: "Высокая", medium: "Средняя", low: "Низкая" };
 
 // ---------------------------------------------------------------- utils
@@ -121,26 +127,64 @@ async function init() {
     ? `Основная модель ${llm.main_model}, быстрая ${llm.fast_model}. Потрачено сегодня ${llm.spent_today_rub} ₽ из ${llm.daily_budget_rub} ₽`
     : "Ключ LLM не задан: интерпретации строит детерминированный аналитик на правилах";
 
-  const roleSel = $("#roleSelect");
-  roleSel.innerHTML = Object.entries(S.roles).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
-  S.role = store.get("qleap.role") || "cfo";
-  roleSel.value = S.role;
-  roleSel.onchange = () => { S.role = roleSel.value; store.set("qleap.role", S.role); S.feed = null; route(); };
+  S.role = "cfo"; // роль фиксирована: демо-пользователь — CFO
 
-  const [demo, large] = await Promise.all([api("/api/v2/companies/demo"), api("/api/v2/companies?segment=large&limit=60")]);
-  const demoIds = new Set(demo.items.map((x) => x.id));
-  const opt = (x, lbl) => `<option value="${x.id}">${esc(x.id)} — ${esc(lbl || short(x.okved, 34))}, ${esc(x.revenue_fmt)}</option>`;
-  const cs = $("#companySelect");
-  cs.innerHTML =
-    (demo.items.length ? `<optgroup label="Демо-профили">${demo.items.map((x) => opt(x, x.demo_label)).join("")}</optgroup>` : "") +
-    `<optgroup label="Крупный бизнес (выручка от 15 млрд ₽ с учётом группы)">${large.items.filter((x) => !demoIds.has(x.id)).map((x) => opt(x)).join("")}</optgroup>`;
+  const demo = await api("/api/v2/companies/demo");
   const saved = store.get("qleap.company");
-  S.companyId = saved && cs.querySelector(`option[value="${saved}"]`) ? saved : (demo.items[0] || large.items[0] || {}).id;
-  cs.value = S.companyId;
-  cs.onchange = () => { S.companyId = cs.value; store.set("qleap.company", S.companyId); S.feed = null; route(); };
+  S.companyId = saved || (demo.items[0] || {}).id || "U_182712";
+  initCompanyPicker(demo.items);
 
   window.addEventListener("hashchange", route);
   route();
+}
+
+function initCompanyPicker(demoItems) {
+  const btn = $("#companyBtn"), pop = $("#companyPop"), list = $("#companyList");
+  const search = $("#companySearch"), size = $("#companySize");
+  const sizeLabel = { large: "крупный", medium: "средний", small: "малый" };
+  const meta = (x) => `${esc(short(x.demo_label || x.okved || "?", 48))} · ${esc(sizeLabel[x.size_band] || x.size_band || "")} · ${esc(x.region || "")}`;
+  const setBtn = (label) => { btn.textContent = `${S.companyId}${label ? " · " + short(label, 28) : ""} ▾`; };
+  const known = {};
+  demoItems.forEach((x) => (known[x.id] = x));
+  setBtn((known[S.companyId] || {}).demo_label);
+  if (!known[S.companyId]) api(`/api/v2/companies?q=${encodeURIComponent(S.companyId)}&limit=1`).then((r) => { if (r.items[0]) setBtn(r.items[0].okved); }).catch(() => {});
+
+  const pick = (id) => {
+    S.companyId = id; store.set("qleap.company", id); S.feed = null;
+    setBtn((known[id] || {}).demo_label || (known[id] || {}).okved);
+    close(); route();
+  };
+  const render = (items) => {
+    list.innerHTML = items.map((x) => `<div class="company-item${x.id === S.companyId ? " company-item--active" : ""}" role="option" tabindex="0" data-uid="${esc(x.id)}">
+      <div class="company-item__id">${esc(x.id)}${x.demo_label ? ` <span class="demo-tag">Демо</span>` : ""}</div>
+      <div class="company-item__meta">${meta(x)}</div></div>`).join("") || `<div class="company-item__meta">Ничего не найдено</div>`;
+    list.querySelectorAll(".company-item").forEach((el) => {
+      el.onclick = () => pick(el.dataset.uid);
+      el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(el.dataset.uid); } };
+    });
+  };
+  let seq = 0;
+  const load = async () => {
+    const my = ++seq, q = search.value.trim();
+    list.innerHTML = `<div class="company-item__meta">Загрузка...</div>`;
+    try {
+      const r = await api(`/api/v2/companies?limit=60&q=${encodeURIComponent(q)}${size.value ? `&size_band=${size.value}` : "&segment=all"}`);
+      if (my !== seq) return;
+      r.items.forEach((x) => (known[x.id] = known[x.id] || x));
+      const ql = q.toLowerCase();
+      const demos = demoItems.filter((x) => (!size.value || x.size_band === size.value) &&
+        (!ql || `${x.id} ${x.okved} ${x.demo_label} ${x.region}`.toLowerCase().includes(ql)));
+      const ids = new Set(demos.map((x) => x.id));
+      render([...demos, ...r.items.filter((x) => !ids.has(x.id))]);
+    } catch (e) { if (my === seq) list.innerHTML = `<div class="company-item__meta">Ошибка: ${esc(e.message)}</div>`; }
+  };
+  const open = () => { pop.hidden = false; btn.setAttribute("aria-expanded", "true"); load(); search.focus(); };
+  const close = () => { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); };
+  btn.onclick = () => (pop.hidden ? open() : close());
+  document.addEventListener("click", (e) => { if (!pop.hidden && !e.target.closest(".company-picker")) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { close(); btn.focus(); } });
+  let t; search.oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
+  size.onchange = load;
 }
 
 function setActive(name) {
@@ -165,9 +209,10 @@ async function route() {
 }
 
 async function loadFeed() {
-  if (!S.feed || S.feed._key !== S.companyId + S.role + S.demo) {
-    S.feed = await api(`/api/v2/feed?company_id=${encodeURIComponent(S.companyId)}&role=${S.role}&limit=30&demo=${S.demo}`);
-    S.feed._key = S.companyId + S.role + S.demo;
+  const key = S.companyId + S.role + S.demo + S.period;
+  if (!S.feed || S.feed._key !== key) {
+    S.feed = await api(`/api/v2/feed?company_id=${encodeURIComponent(S.companyId)}&role=${S.role}&limit=30&demo=${S.demo}&period=${S.period}`);
+    S.feed._key = key;
     const n = S.feed.items.filter((x) => x.relevance >= 60).length;
     $("#radarCount").textContent = n || "";
   }
@@ -215,6 +260,59 @@ async function renderHome(view) {
     </div>`;
 }
 
+// ---------------------------------------------------------------- period brief
+async function runBrief(refresh) {
+  const box = $("#briefBox"), btn = $("#briefBtn");
+  if (!box || S.period === "all") return;
+  btn.disabled = true;
+  box.innerHTML = `<div class="panel brief brief--loading"><span class="spinner"></span> AI собирает сводку за ${esc(PERIOD_GEN[S.period])}: отбирает события, ищет позицию банка, проверяет ссылки…</div>`;
+  try {
+    const data = await api("/api/v2/period-brief", { method: "POST", body: { company_id: S.companyId, role: S.role, period: S.period, demo: S.demo, refresh } });
+    S.brief = { key: S.companyId + S.period + S.demo, data };
+    renderBrief(data);
+  } catch (e) { box.innerHTML = `<div class="panel brief">${esc(e.message)}</div>`; }
+  btn.disabled = false;
+}
+
+function briefRefs(d, ev, bk) {
+  const chips = [
+    ...(ev || []).map((id) => d.events[id] && `<a class="ref ref--event" href="#/event/${esc(d.events[id].id)}" title="${esc(d.events[id].title)}">${esc(id)}</a>`),
+    ...(bk || []).map((id) => d.bank[id] && `<span class="ref ref--bank" title="${esc(d.bank[id].title + ", " + d.bank[id].date)}">${esc(id)}</span>`),
+  ].filter(Boolean);
+  return chips.length ? `<span class="refs">${chips.join("")}</span>` : "";
+}
+
+function renderBrief(d) {
+  const box = $("#briefBox");
+  if (!box) return;
+  if (d.empty) { box.innerHTML = `<div class="panel brief"><div class="muted">${esc(d.message)}</div></div>`; return; }
+  const w = (iso) => fmtDate(iso) + " " + String(iso).slice(11, 16);
+  const list = (title, xs, origin) => xs.length ? `<div class="brief__col"><h3>${title}</h3>${xs.map((x) => `<div class="claim">${originTag(origin)} ${esc(x.text)}${briefRefs(d, x.events, x.bank)}${x.severity ? ` <span class="small muted">${esc(SEV[x.severity] || "")}</span>` : ""}</div>`).join("")}</div>` : "";
+  box.innerHTML = `
+    <div class="panel brief">
+      <div class="brief__head">
+        <div><div class="brief__kicker">Сводка за ${esc(PERIOD_GEN[d.period])} · ${esc(w(d.window.from))} — ${esc(w(d.window.to))}</div>
+        <h2>${esc(d.headline)}</h2></div>
+        <span class="brief__mode ${d.mode === "llm" ? "is-llm" : ""}" title="${esc(d.usage.error || `Модель ${d.usage.model}, ${d.usage.elapsed_sec} с, ${d.usage.cost_rub} ₽${d.usage.cached ? " (из кеша)" : ""}`)}">${d.mode === "llm" ? "AI-синтез" : "Правила, без LLM"}</span>
+      </div>
+      <p class="brief__overview">${originTag("ai")} ${esc(d.overview)}</p>
+      <div class="brief__themes">${d.themes.map((t) => `
+        <div class="theme">
+          <div class="theme__row">${impactTag(t.impact)}<strong>${esc(t.title)}</strong></div>
+          <p>${esc(t.text)}${briefRefs(d, t.events, t.bank)}</p>
+        </div>`).join("")}</div>
+      <div class="brief__cols">${list("Риски", d.risks, "ai")}${list("Возможности", d.opportunities, "ai")}${list("Позиция Альфа-Банка", d.bank_view, "bank")}</div>
+      ${d.actions.length ? `<div class="brief__actions"><h3>Что сделать</h3>${d.actions.map((a) => `<div class="action"><div>${originTag("ai")} ${esc(a.text)}${briefRefs(d, a.events, a.bank)}</div><span class="owner">${OWNER[a.owner_role] || ""}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("")}</div>` : ""}
+      ${d.caveats.length ? `<div class="note">${d.caveats.map(esc).join("<br>")}</div>` : ""}
+      <details class="brief__src"><summary>Источники сводки: ${Object.keys(d.events).length} событий, ${Object.keys(d.bank).length} отчётов банка</summary>
+        <ul>${Object.entries(d.events).map(([k, e]) => `<li><span class="ref ref--event">${esc(k)}</span> <a href="#/event/${esc(e.id)}">${esc(e.title)}</a> <span class="muted small">${esc(e.source_tag || "")}, ${esc(w(e.published))}${e.synthetic ? ", демо" : ""}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">первоисточник</a>` : ""}</span></li>`).join("")}
+        ${Object.entries(d.bank).map(([k, b]) => `<li><span class="ref ref--bank">${esc(k)}</span> ${esc(b.title)} <span class="muted small">${esc(b.date)}${b.stale ? ", устарел" : ""}</span></li>`).join("")}</ul>
+      </details>
+      <div class="brief__foot"><span class="small muted">Событий в окне: ${d.counts.in_window}, в сводку отобрано ${d.counts.considered}. ${d.dropped_unsupported ? `Отброшено утверждений без источника: ${d.dropped_unsupported}.` : ""}</span><button class="btn btn--ghost btn--small" id="briefRe">Пересобрать</button></div>
+    </div>`;
+  $("#briefRe").onclick = () => runBrief(true);
+}
+
 // ---------------------------------------------------------------- radar
 async function renderRadar(view) {
   view.innerHTML = `<div class="skeleton">Строим персональную ленту…</div>`;
@@ -231,7 +329,7 @@ async function renderRadar(view) {
   view.innerHTML = `
     <div class="page-head"><div>
       <h1>Бизнес-радар</h1>
-      <p>События отобраны и упорядочены под профиль компании и вашу роль: ${esc(S.roles[S.role])}. Смените компанию или роль вверху — лента перестроится.</p>
+      <p>События отобраны и упорядочены под профиль компании и интересы финансового директора. Смените компанию вверху — лента перестроится.</p>
     </div></div>
     <div class="radar-grid">
       <aside class="panel profile-card">
@@ -256,6 +354,13 @@ async function renderRadar(view) {
           ${feed.summary.merged_duplicates ? `<span class="muted">${feed.summary.merged_duplicates} повторов объединено</span>` : ""}
           <span class="muted" title="Служебные публикации отсеяны правилами, неочевидные случаи проверяет LLM. Качество фильтра — на странице «Качество и контроль AI».">${feed.summary.filtered_noise} из ${feed.summary.total_events} отсеяно как шум</span>
         </div>
+        <div class="period" role="group" aria-label="Период">
+          <span class="period__label">Период</span>
+          ${["hour", "day", "week", "month", "all"].map((k) => `<button class="filter ${S.period === k ? "is-on" : ""}" data-period="${k}">${PERIOD_LABEL[k]}<span class="period__n">${feed.period_counts[k]}</span></button>`).join("")}
+          <button class="btn btn--small period__brief" id="briefBtn" ${S.period === "all" ? 'disabled title="Выберите час, день, неделю или месяц"' : ""}>Сводка за ${esc(PERIOD_GEN[S.period === "all" ? "month" : S.period].replace(/^последн\S+ /, ""))}</button>
+        </div>
+        <div id="briefBox"></div>
+        ${feed.sources.length ? `<div class="small muted sources">Источники за период: ${feed.sources.map((x) => `${esc(x.name)} ${x.count}`).join(" · ")}</div>` : ""}
         <div class="filters" role="group" aria-label="Фильтр ленты">
           ${[["all", "Все"], ["risk", "Риски"], ["opportunity", "Возможности"], ["watch", "Под наблюдением"]].map(([k, v]) =>
             `<button class="filter ${S.filter === k ? "is-on" : ""}" data-filter="${k}">${v}</button>`).join("")}
@@ -263,7 +368,7 @@ async function renderRadar(view) {
           <button class="filter" id="refreshNews" title="Скачать свежие новости из RSS">Обновить новости</button>
         </div>
         ${S.status && S.status.news_refresh && S.status.news_refresh.last_at ? `<div class="small muted" style="margin:-6px 0 12px">Последнее обновление ленты: ${esc(fmtDate(S.status.news_refresh.last_at))} ${esc(String(S.status.news_refresh.last_at).slice(11, 16))}${S.status.news_refresh.enabled ? `, автоматически раз в ${S.status.news_refresh.interval_min} мин` : ""}</div>` : ""}
-        <div class="feed">${items.length ? items.map(feedItem).join("") : `<div class="panel">В этой категории пока нет событий. Выберите «Все».</div>`}</div>
+        <div class="feed">${items.length ? items.map(feedItem).join("") : `<div class="panel">${S.period === "all" ? "В этой категории пока нет событий. Выберите «Все»." : `За ${esc(PERIOD_GEN[S.period])} подходящих событий нет. Выберите более длинный период или категорию «Все».`}</div>`}</div>
         <div class="panel check-own">
           <div class="panel__title">Проверить свою новость</div>
           <p class="small muted" style="margin:0 0 10px">Вставьте ссылку на статью или текст любой новости — сервис оценит, как она касается компании, и подготовит разбор.</p>
@@ -273,6 +378,11 @@ async function renderRadar(view) {
       </section>
     </div>`;
   view.querySelectorAll("[data-filter]").forEach((b) => (b.onclick = () => { S.filter = b.dataset.filter; renderRadar(view); }));
+  view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => {
+    S.period = b.dataset.period; store.set("qleap.period", S.period); S.feed = null; renderRadar(view);
+  }));
+  $("#briefBtn").onclick = () => runBrief(false);
+  if (S.brief && S.brief.key === S.companyId + S.period + S.demo) renderBrief(S.brief.data);
   $("#demoToggle").onclick = () => { S.demo = !S.demo; S.feed = null; renderRadar(view); };
   $("#refreshNews").onclick = async () => {
     const b = $("#refreshNews");
@@ -357,7 +467,7 @@ function claimList(items, fallbackOrigin) {
 
 async function renderInsight(view, d) {
   S.insight = d;
-  if (d.company_id !== S.companyId) { S.companyId = d.company_id; $("#companySelect").value = d.company_id; }
+  if (d.company_id !== S.companyId) { S.companyId = d.company_id; $("#companyBtn").textContent = `${d.company_id} ▾`; store.set("qleap.company", d.company_id); }
   const ctx = await getCtx(d.company_id).catch(() => null);
   const ev = d.event;
   const topReason = (d.relevance.reasons || []).find((r) => r.type === "factor");
@@ -426,7 +536,6 @@ async function renderInsight(view, d) {
         <section class="q ask"><div class="q__head"><h2>Уточнить</h2></div>
           <div class="ask__sugg">
             ${["Какие контрагенты затронуты?", "Покажи первоисточники", "Что банк ожидает по ставке?", "Как это повлияет на ликвидность?"].map((s) => `<button data-q="${esc(s)}">${esc(s)}</button>`).join("")}
-            ${Object.entries(S.roles).filter(([k]) => k !== d.role).slice(0, 2).map(([k, v]) => `<button data-role="${k}">Разбор для: ${esc(v)}</button>`).join("")}
           </div>
           <div class="ask__log" id="askLog"></div>
           <form class="ask__form" id="askForm"><input id="askInput" maxlength="500" placeholder="Задайте вопрос по этому событию" aria-label="Вопрос" /><button class="btn">Спросить</button></form>
@@ -464,10 +573,6 @@ async function renderInsight(view, d) {
   };
   $("#askForm").onsubmit = (e) => { e.preventDefault(); const q = $("#askInput").value.trim(); if (q) { $("#askInput").value = ""; doAsk(q); } };
   view.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => doAsk(b.dataset.q)));
-  view.querySelectorAll("[data-role]").forEach((b) => (b.onclick = () => {
-    S.role = b.dataset.role; $("#roleSelect").value = S.role; store.set("qleap.role", S.role); S.feed = null;
-    location.hash = `#/event/${ev.id}`;
-  }));
   view.querySelectorAll("[data-fb]").forEach((b) => (b.onclick = async () => {
     view.querySelectorAll("[data-fb]").forEach((x) => x.classList.remove("is-on"));
     b.classList.add("is-on");

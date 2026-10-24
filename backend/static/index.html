@@ -24,13 +24,26 @@
       </nav>
     </div>
     <div class="alfa-header__right">
-      <select id="companySelect" class="alfa-input alfa-input--compact" aria-label="Компания" title="Компания"></select>
+      <div class="company-picker">
+        <button id="companyBtn" class="alfa-input alfa-input--compact company-picker__btn" type="button" aria-haspopup="listbox" aria-expanded="false" title="Компания"></button>
+        <div id="companyPop" class="company-picker__pop" hidden>
+          <h2 class="sidebar__title">Компания</h2>
+          <input id="companySearch" type="text" class="alfa-input" placeholder="Поиск по ID или отрасли..." aria-label="Поиск компании" />
+          <select id="companySize" class="alfa-input" aria-label="Размер компании">
+            <option value="">Любой размер</option>
+            <option value="large" selected>Крупные</option>
+            <option value="medium">Средние</option>
+            <option value="small">Малые</option>
+          </select>
+          <div id="companyList" class="company-list" role="listbox">Загрузка...</div>
+        </div>
+      </div>
       <span id="llmBadge" class="llm-badge" title="Режим AI-компонента"></span>
       <div class="alfa-user">
         <div class="alfa-user__avatar">ИВ</div>
         <div class="alfa-user__info">
           <div class="alfa-user__name">Иванов В. П.</div>
-          <select id="roleSelect" class="alfa-user__role" aria-label="Роль пользователя"></select>
+          <div class="alfa-user__role">CFO · ООО «ДемоТрейд»</div>
         </div>
       </div>
     </div>
