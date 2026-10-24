@@ -397,7 +397,6 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   border: 1px solid transparent;
   transition: background 0.12s, border-color 0.12s;
 }
-.radar-widget__item:hover { background: rgba(245, 50, 63, 0.06); border-color: rgba(245, 50, 63, 0.3); }
 .radar-widget__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .radar-widget__title { font-weight: 600; font-size: 13px; line-height: 1.4; }
 .radar-widget__why { color: var(--alfa-text-muted); font-size: 12px; margin-top: 2px; }
@@ -1141,3 +1140,4 @@ table.t th { color: var(--alfa-text-muted); }
 .btn--ghost { background: #FFFFFF; }
 .btn--ghost:hover:not(:disabled) { background: #E6E8EB; }
 .panel .btn--ghost, .q .btn--ghost, .brief .btn--ghost { background: var(--alfa-bg); }
+.radar-widget__item:hover { background: #FFFFFF; border-color: transparent; }
