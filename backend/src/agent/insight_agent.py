@@ -473,7 +473,10 @@ class InsightAgent:
         if not d["actions"]:
             add("MISSING_SECTION", "medium", "Нет релевантных действий", "actions")
 
-        corpus_all = " ".join(v.get("text", "") for v in E.values()) + " " + st.get("article_text", "")
+        # В корпус проверки чисел входят и метаданные источников: дата отчёта банка («11.09.2026»)
+        # есть в поле date, а не в OCR-тексте, но утверждение вправе её цитировать.
+        meta = {k: self._meta_text(v) for k, v in E.items()}
+        corpus_all = " ".join(v.get("text", "") + " " + meta[k] for k, v in E.items()) + " " + st.get("article_text", "")
         checked = 0
         supported = 0
         for where, xs in self._claims(d):
@@ -486,11 +489,24 @@ class InsightAgent:
                 if not x.get("evidence"):
                     add("NO_EVIDENCE", "medium", f"Утверждение без источника: «{x['text'][:80]}»", where)
                     continue
-                corpus = " ".join(E[e].get("text", "") for e in x["evidence"])
+                corpus = " ".join(E[e].get("text", "") + " " + meta[e] for e in x["evidence"])
                 if "N1" in x["evidence"]:
                     corpus += " " + st.get("article_text", "")
                 nums = self._numbers(x["text"])
                 missing = [n for n in nums if n not in self._numbers(corpus)]
+                if missing:
+                    # Число есть в другом источнике реестра: модель процитировала верно, но указала не тот id.
+                    # Дописываем настоящий источник вместо ложного замечания.
+                    for k, v in E.items():
+                        if k in x["evidence"]:
+                            continue
+                        here = self._numbers(v.get("text", "") + " " + meta[k])
+                        found = [n for n in missing if n in here]
+                        if found and v["type"] in ("news", "bank_research", "related_news"):
+                            x["evidence"].append(k)
+                            missing = [n for n in missing if n not in found]
+                        if not missing:
+                            break
                 if missing and where in ("what_happened", "bank_view", "why_it_matters", "consequences"):
                     sev = "high" if not all(n in self._numbers(corpus_all) for n in missing) else "low"
                     add("UNSUPPORTED_NUMBER", sev,
@@ -535,6 +551,16 @@ class InsightAgent:
         yield "consequences", d["consequences"]["risks"] + d["consequences"]["opportunities"]
         yield "bank_view", d["bank_view"]["items"]
         yield "actions", d["actions"]
+
+    @staticmethod
+    def _meta_text(e: dict) -> str:
+        """Название и дата источника в разных написаниях: 2026-09-11 → «11.09.2026 11.09»."""
+        parts = [str(e.get("title") or "")]
+        m = re.match(r"(\d{4})-(\d{2})-(\d{2})", str(e.get("date") or ""))
+        if m:
+            y, mo, d = m.groups()
+            parts += [f"{d}.{mo}.{y}", f"{d}.{mo}", f"{int(d)}.{int(mo)}"]
+        return " ".join(parts)
 
     @staticmethod
     def _numbers(text: str) -> set[str]:
