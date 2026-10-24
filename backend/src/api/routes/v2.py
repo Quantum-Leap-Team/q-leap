@@ -28,7 +28,7 @@ from ...core.ranking import rank_events, score_event
 from ...core.research import get_research
 from ...core.taxonomy import FACTORS, ROLE_LENSES, SECTION_NAMES, okved_section
 
-WEAK_RELEVANCE = 20  # ниже — слабая связь с профилем компании: показываем свёрнуто, не отбрасываем
+WEAK_RELEVANCE = 20  # ниже — слабая связь с профилем компании: в ленту не попадает
 
 router = APIRouter()
 FEEDBACK_FILE = RUNTIME_DIR / "feedback" / "feedback.jsonl"
@@ -411,8 +411,8 @@ def model_provenance():
         },
         "sensitivity": sensitivity_source(),
         "relevance": {
-            "method": "Ничего не отсеивается: каждое событие получает оценку связи с профилем компании "
-                      "(факторы, отрасль, контрагенты, регион), слабосвязанные показываются свёрнуто.",
+            "method": "Каждое событие получает оценку связи с профилем компании (факторы, отрасль, "
+                      "контрагенты, регион); в ленте остаются события с оценкой от 20 из 100.",
         },
     }
 
