@@ -245,6 +245,38 @@ class TwoPhaseInsightTests(unittest.TestCase):
             v2.AgentLLM = orig
 
 
+class CorpusFeaturesTests(unittest.TestCase):
+    def test_trends_count_factors_in_window(self):
+        from datetime import datetime, timedelta
+        from backend.src.core.trends import factor_trends
+
+        now = datetime(2026, 10, 24, 12, 0)
+        mk = lambda i, days, fs: {"id": i, "published": (now - timedelta(days=days)).isoformat(timespec="seconds"),
+                                  "factors": [{"factor": f, "strength": 0.8} for f in fs]}
+        events = [mk(1, 1, ["key_rate"]), mk(2, 2, ["key_rate", "fx_cny"]), mk(3, 9, ["key_rate"]), mk(4, 30, ["labor"])]
+        t = {x["factor"]: x for x in factor_trends(events, "week", now=now)}
+        self.assertEqual(t["key_rate"]["count"], 2)
+        self.assertEqual(t["key_rate"]["prev"], 1)
+        self.assertNotIn("labor", t)
+
+    def test_search_finds_news_and_bank_with_snippet(self):
+        from backend.src.core.search import search_corpus
+
+        r = search_corpus("ключевая ставка", kind="all")
+        self.assertTrue(r["news"] or r["bank"])
+        for x in r["news"][:3] + r["bank"][:3]:
+            self.assertTrue(x["snippet"])
+
+    def test_assist_without_llm_returns_numbered_sources(self):
+        from backend.src.agent.assist import answer
+
+        uid = get_store().profiles.index[0]
+        r = answer(uid, "Как повлияет ключевая ставка на нашу компанию?")
+        self.assertIn(r["mode"], ("retrieval", "llm"))
+        self.assertTrue(r["sources"])
+        self.assertEqual([s["n"] for s in r["sources"]], list(range(1, len(r["sources"]) + 1)))
+
+
 class CriticNumberTests(unittest.TestCase):
     def test_report_date_counts_as_source_number(self):
         meta = InsightAgent._meta_text({"title": "Ключевая ставка ЦБ РФ", "date": "2026-09-11"})
