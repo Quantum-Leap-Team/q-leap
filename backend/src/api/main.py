@@ -103,7 +103,13 @@ def index():
             "<h1>Backend OK</h1><p>Static index.html не найден.</p>",
             status_code=200,
         )
-    return HTMLResponse(index_path.read_text(encoding="utf-8"))
+    html = index_path.read_text(encoding="utf-8")
+    # Версия по времени изменения файлов: после обновления кода браузер не использует старые CSS/JS из кеша.
+    for name in ("styles.css", "app.js"):
+        f = STATIC_DIR / name
+        if f.exists():
+            html = html.replace(f"/static/{name}", f"/static/{name}?v={int(f.stat().st_mtime)}")
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 # Статика (CSS/JS).
