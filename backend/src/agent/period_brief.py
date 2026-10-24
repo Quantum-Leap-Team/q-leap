@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import threading
 from collections import OrderedDict
 from datetime import datetime
@@ -29,8 +30,10 @@ from ..core.taxonomy import FACTORS, ROLE_LENSES
 from .llm import AgentLLM, sanitize_external
 
 BRIEFS_DIR = RUNTIME_DIR / "briefs"
-TOP_EVENTS = 10
-MIN_RELEVANCE = 25
+# Топ-N лучших событий окна, но не слабее мягкого минимума. Минимум подобран по F0,5 на размеченных парах
+# (scripts/relevance_eval.py → data/eval/relevance_report.md): на плато 25–35 лучше всего баланс точности и полноты.
+TOP_EVENTS = 8
+MIN_RELEVANCE = int(os.environ.get("QLEAP_BRIEF_MIN_REL", "30"))
 OWNERS = {"cfo", "treasurer", "ceo", "accountant", "owner"}
 
 SYSTEM = (

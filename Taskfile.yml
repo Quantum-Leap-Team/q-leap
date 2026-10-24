@@ -125,6 +125,12 @@ tasks:
     cmds:
       - "{{.PYTHON}} scripts/eval_quality.py"
 
+  relevance-eval:
+    desc: Подбор порога релевантности по размеченным парам → data/eval/relevance_report.md (build → judge → eval)
+    cmds:
+      - "{{.PYTHON}} scripts/relevance_eval.py build"
+      - "{{.PYTHON}} scripts/relevance_eval.py eval"
+
   eval-llm:
     desc: Оценка качества с реальным LLM (тратит дневной бюджет)
     cmds:

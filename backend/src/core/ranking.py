@@ -24,6 +24,8 @@ from .events import parse_date
 from .taxonomy import SECTION_NAMES
 
 HALF_LIFE_DAYS = 21.0
+SECTOR_ONLY_VALUE = 0.3   # отрасль совпала, экономического сигнала в новости нет
+SECTOR_FULL_VALUE = 0.55  # отрасль совпала и в новости сильный сигнал
 
 
 def _impact(polarity: int, direction: float, mixed: bool) -> str:
@@ -71,7 +73,11 @@ def score_event(ctx: dict, event: dict, now: Optional[datetime] = None) -> dict:
                          "text": f"Событие касается именно вашего вида деятельности (ОКВЭД {code}: {comp.get('okved')})",
                          "evidence": ["MAINOKVED_CODE"]})
     if sec and sec in ev_secs and not sub:
-        contribs.append({"type": "sector", "label": "Ваша отрасль", "value": 0.55, "impact": "uncertain",
+        # Совпадение одной лишь отрасли без экономического сигнала (ставка, курс, налоги…) — слабая связь:
+        # «аэропорт возобновил рейсы» не повод для сводки у транспортной компании. Вес растёт с силой сигнала.
+        signal = max([f.get("strength", 0.0) for f in event.get("factors", [])], default=0.0)
+        sector_value = round(SECTOR_ONLY_VALUE + (SECTOR_FULL_VALUE - SECTOR_ONLY_VALUE) * min(1.0, signal / 0.6), 3)
+        contribs.append({"type": "sector", "label": "Ваша отрасль", "value": sector_value, "impact": "uncertain",
                          "text": f"Событие прямо касается отрасли «{SECTION_NAMES.get(sec, sec)}»",
                          "evidence": ["MAINOKVED_CODE"]})
 

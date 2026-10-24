@@ -158,6 +158,23 @@ class PeriodTests(unittest.TestCase):
         self.assertEqual(counts(events, now)["week"], 4)
 
 
+class RelevanceTests(unittest.TestCase):
+    def test_airport_news_is_not_a_sanctions_signal(self):
+        ev = classify("Аэропорт Кирова вернулся к штатной работе после ограничений на прием рейсов", "")
+        self.assertNotIn("sanctions", {f["factor"] for f in ev["factors"]})
+
+    def test_real_restrictions_still_detected(self):
+        ev = classify("ЕС ввёл ограничения на импорт стали из России", "")
+        self.assertIn("sanctions", {f["factor"] for f in ev["factors"]})
+
+    def test_sector_only_match_is_weaker_than_sector_with_signal(self):
+        uid = _pick(("49",))
+        ctx = build_context(uid)
+        only = rank_events(ctx, [classify("Аэропорт возобновил рейсы после перерыва", "")])[0]["relevance"]
+        with_signal = rank_events(ctx, [classify("Рост пошлин на импорт запчастей ударит по грузоперевозкам", "")])[0]["relevance"]
+        self.assertLess(only, with_signal)
+
+
 class CriticNumberTests(unittest.TestCase):
     def test_report_date_counts_as_source_number(self):
         meta = InsightAgent._meta_text({"title": "Ключевая ставка ЦБ РФ", "date": "2026-09-11"})
