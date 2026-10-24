@@ -97,15 +97,54 @@ function refInfo(id) {
   return { label: id, cls: "data", tip: title };
 }
 
-// Подписи-основания рядом с утверждениями отключены: слишком много шума. Основания остаются в блоке «Источники и доказательства».
-const SHOW_INLINE_REFS = false;
+// ---------------------------------------------------------------- сноски-цитаты (как в AlphaSense)
+// Рядом с утверждением ставятся небольшие номера [1] [2]. При наведении показывается цитата из источника,
+// по клику открывается источник с подсвеченным фрагментом. Полный нумерованный список — в блоке «Источники».
+const SHOW_INLINE_REFS = true;
+const CITE = { map: {}, n: 0 };
+const citeReset = () => { CITE.map = {}; CITE.n = 0; };
+const citeNum = (id) => (CITE.map[id] ||= ++CITE.n);
 
-function refs(ids) {
+const _words = (t) => (String(t || "").toLowerCase().match(/[а-яёa-z0-9]{4,}/g) || []).map((w) => w.slice(0, 6));
+function bestSentence(text, claim) {
+  const sents = String(text || "").split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 20);
+  if (!sents.length) return String(text || "").slice(0, 220);
+  const cw = new Set(_words(claim));
+  let best = sents[0], bs = -1;
+  for (const x of sents) { const sc = _words(x).filter((w) => cw.has(w)).length; if (sc > bs) { bs = sc; best = x; } }
+  return best;
+}
+
+function refs(ids, claim = "") {
   if (!SHOW_INLINE_REFS || !ids || !ids.length) return "";
-  const uniq = [...new Set(ids)];
-  const shown = uniq.slice(0, 3), rest = uniq.slice(3);
-  const chip = (id) => { const r = refInfo(id); return `<button class="ref ref--${r.cls}" data-ev="${esc(id)}" title="${esc(r.tip)}. Нажмите, чтобы открыть источник">${esc(r.label)}</button>`; };
-  return `<span class="refs">${shown.map(chip).join("")}${rest.length ? `<button class="ref ref--more" data-ev="${esc(rest[0])}" title="${esc(rest.map((id) => refInfo(id).tip).join("; "))}">+${rest.length}</button>` : ""}</span>`;
+  const uniq = [...new Set(ids)].slice(0, 4);
+  return `<span class="cites">${uniq.map((id) => {
+    const r = refInfo(id), v = S.insight && S.insight.evidence && S.insight.evidence[id];
+    const quote = v ? short(bestSentence(v.text, claim), 260) : "";
+    return `<sup class="cite cite--${r.cls}" tabindex="0" role="button" data-ev="${esc(id)}" data-claim="${esc(claim)}" data-tt="${esc(r.cls === "news" ? short(r.tip, 90) : r.label)}" data-tq="${esc(quote)}">${citeNum(id)}</sup>`;
+  }).join("")}</span>`;
+}
+
+// всплывающая карточка цитаты
+function initCitePopup() {
+  const pop = document.createElement("div");
+  pop.className = "cite-pop"; pop.hidden = true; pop.setAttribute("role", "tooltip");
+  document.body.appendChild(pop);
+  const show = (el) => {
+    const tt = el.dataset.tt, tq = el.dataset.tq;
+    if (!tt && !tq) return;
+    pop.innerHTML = `<div class="cite-pop__t">${esc(tt || "")}</div>${tq ? `<div class="cite-pop__q">«${esc(tq)}»</div>` : ""}<div class="cite-pop__h">Нажмите, чтобы открыть источник</div>`;
+    pop.hidden = false;
+    const r = el.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+    pop.style.left = `${Math.max(8, Math.min(r.left - 16, innerWidth - pw - 8))}px`;
+    pop.style.top = `${r.bottom + 8 + ph > innerHeight ? Math.max(8, r.top - ph - 8) : r.bottom + 8}px`;
+  };
+  const hide = () => (pop.hidden = true);
+  document.addEventListener("mouseover", (e) => { const c = e.target.closest(".cite"); if (c) show(c); });
+  document.addEventListener("mouseout", (e) => { if (e.target.closest(".cite")) hide(); });
+  document.addEventListener("focusin", (e) => { const c = e.target.closest(".cite"); if (c) show(c); });
+  document.addEventListener("focusout", hide);
+  document.addEventListener("scroll", hide, true);
 }
 
 // Одна понятная строка «почему это про вас» вместо технической цепочки.
@@ -140,11 +179,16 @@ const errorState = (msg) => `<div class="state state--error" role="alert"><h3>Н
 // ---------------------------------------------------------------- init
 async function init() {
   $("#drawerClose").onclick = closeDrawer;
+  initCitePopup();
   $("#drawer").addEventListener("click", (e) => { if (e.target.id === "drawer") closeDrawer(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-ev]");
-    if (b && S.insight) { e.preventDefault(); openEvidence(b.dataset.ev); }
+    if (b && S.insight) { e.preventDefault(); openEvidence(b.dataset.ev, b.dataset.claim); }
+  });
+  document.addEventListener("keydown", (e) => {
+    const c = e.target.closest && e.target.closest(".cite");
+    if (c && (e.key === "Enter" || e.key === " ") && S.insight) { e.preventDefault(); openEvidence(c.dataset.ev, c.dataset.claim); }
   });
 
   try {
@@ -324,16 +368,23 @@ async function runBrief(refresh) {
 
 function briefRefs(d, ev, bk) {
   if (!SHOW_INLINE_REFS) return "";
-  const chips = [
-    ...(ev || []).map((id) => d.events[id] && `<a class="ref ref--news" href="#/event/${esc(d.events[id].id)}" title="${esc(d.events[id].title)}">${esc(short(d.events[id].source_tag || "Новость", 18))}</a>`),
-    ...(bk || []).map((id) => d.bank[id] && `<span class="ref ref--bank" title="${esc(d.bank[id].title + ", " + d.bank[id].date)}">Отчёт банка · ${esc(monthYear(d.bank[id].date))}</span>`),
-  ].filter(Boolean);
-  return chips.length ? `<span class="refs">${chips.join("")}</span>` : "";
+  const c = [
+    ...(ev || []).filter((id) => d.events[id]).map((id) => {
+      const e = d.events[id];
+      return `<a class="cite cite--news" href="#/event/${esc(e.id)}" data-tt="${esc((e.source_tag || "Новость") + ", " + fmtDate(e.published))}" data-tq="${esc(short(e.title, 200))}">${citeNum(id)}</a>`;
+    }),
+    ...(bk || []).filter((id) => d.bank[id]).map((id) => {
+      const b = d.bank[id];
+      return `<sup class="cite cite--bank" tabindex="0" data-tt="${esc(`Отчёт банка · ${monthYear(b.date)}: ${short(b.title, 70)}`)}" data-tq="${esc(short(b.quote, 260))}">${citeNum(id)}</sup>`;
+    }),
+  ];
+  return c.length ? `<span class="cites">${c.join("")}</span>` : "";
 }
 
 function renderBrief(d) {
   const box = $("#briefBox");
   if (!box) return;
+  citeReset();
   if (d.empty) { box.innerHTML = emptyState("Нет событий для сводки", d.message); return; }
   const w = (iso) => fmtDate(iso) + " " + String(iso).slice(11, 16);
   const list = (title, xs, origin) => xs.length ? `<div class="brief__col"><h3>${title}</h3>${xs.map((x) => `<div class="claim">${originTag(origin)} ${esc(x.text)}${briefRefs(d, x.events, x.bank)}${x.severity ? ` <span class="small muted">${esc(SEV[x.severity] || "")}</span>` : ""}</div>`).join("")}</div>` : "";
@@ -354,8 +405,8 @@ function renderBrief(d) {
       ${d.actions.length ? `<div class="brief__actions"><h3>Что сделать</h3>${d.actions.map((a) => `<div class="action"><div>${originTag("ai")} ${esc(a.text)}${briefRefs(d, a.events, a.bank)}</div><span class="owner">${OWNER[a.owner_role] || ""}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("")}</div>` : ""}
       ${d.caveats.length ? `<div class="note">${d.caveats.map(esc).join("<br>")}</div>` : ""}
       <details class="brief__src"><summary>Источники сводки: ${Object.keys(d.events).length} событий, ${Object.keys(d.bank).length} отчётов банка</summary>
-        <ul>${Object.entries(d.events).map(([k, e]) => `<li><span class="ref ref--event">${esc(k)}</span> <a href="#/event/${esc(e.id)}">${esc(e.title)}</a> <span class="muted small">${esc(e.source_tag || "")}, ${esc(w(e.published))}${e.synthetic ? ", демо" : ""}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">первоисточник</a>` : ""}</span></li>`).join("")}
-        ${Object.entries(d.bank).map(([k, b]) => `<li><span class="ref ref--bank">${esc(k)}</span> ${esc(b.title)} <span class="muted small">${esc(b.date)}${b.stale ? ", устарел" : ""}</span></li>`).join("")}</ul>
+        <ul>${Object.entries(d.events).sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([k, e]) => `<li>${CITE.map[k] ? `<sup class="cite cite--news">${CITE.map[k]}</sup> ` : ""}<a href="#/event/${esc(e.id)}">${esc(e.title)}</a> <span class="muted small">${esc(e.source_tag || "")}, ${esc(w(e.published))}${e.synthetic ? ", демо" : ""}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">первоисточник</a>` : ""}</span></li>`).join("")}
+        ${Object.entries(d.bank).sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([k, b]) => `<li>${CITE.map[k] ? `<sup class="cite cite--bank">${CITE.map[k]}</sup> ` : ""}${esc(b.title)} <span class="muted small">${esc(b.date)}${b.stale ? ", устарел" : ""}</span></li>`).join("")}</ul>
       </details>
       <div class="brief__foot"><span class="small muted">Событий в окне: ${d.counts.in_window}, в сводку отобрано ${d.counts.considered}. ${d.dropped_unsupported ? `Отброшено утверждений без источника: ${d.dropped_unsupported}.` : ""}</span><span class="no-print"><a class="btn btn--ghost btn--small" href="#/brief/${esc(d.id)}">Открыть отдельно</a> <button class="btn btn--ghost btn--small" id="briefRe">Пересобрать</button> <button class="btn btn--small" data-pdfb="Сводка за ${esc(PERIOD_LABEL[d.period].toLowerCase())}: ${esc(d.company_id)}">Скачать PDF</button></span></div>
     </div>`;
@@ -564,12 +615,13 @@ function claimList(items, fallbackOrigin) {
   if (!items || !items.length) return `<p class="muted small">Нет данных.</p>`;
   return `<ul class="claims">${items.map((x) => `
     <li class="claim">${originTag(x.origin || fallbackOrigin)}
-      <div><div class="claim__text">${esc(x.text)}${refs(x.evidence)}</div>
+      <div><div class="claim__text">${esc(x.text)}${refs(x.evidence, x.text)}</div>
       ${x.mechanism ? `<div class="claim__sub">Механизм: ${esc(x.mechanism)}${x.horizon ? `. Горизонт: ${esc(x.horizon)}` : ""}</div>` : ""}</div></li>`).join("")}</ul>`;
 }
 
 async function renderInsight(view, d) {
   S.insight = d;
+  citeReset();
   if (d.company_id !== S.companyId) companyUi && companyUi.set(d.company_id);
   const ctx = await getCtx(d.company_id).catch(() => null);
   const ev = d.event;
@@ -615,19 +667,19 @@ async function renderInsight(view, d) {
           ${d.scenarios.length ? `<details class="fold"><summary>Сценарии развития (${d.scenarios.length})</summary><div class="scen">${d.scenarios.map((s) => `<div><b>${esc(s.name)}</b>${esc(s.trigger || "")}${s.effect ? `<div class="muted" style="margin-top:4px">${esc(s.effect)}</div>` : ""}</div>`).join("")}</div></details>` : ""}
         </section>
         <section class="q"><div class="q__head"><span class="q__num">4</span><h2>Что можно сделать</h2></div>
-          ${actionsNoProduct.map((a) => `<div class="action"><div>${originTag(a.origin || "ai")} ${esc(a.text)}${refs(a.evidence)}</div><span class="owner">${OWNER[a.owner_role] || esc(a.owner_role || "")}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("") || `<p class="muted small">Нет действий.</p>`}
+          ${actionsNoProduct.map((a) => `<div class="action"><div>${originTag(a.origin || "ai")} ${esc(a.text)}${refs(a.evidence, a.text)}</div><span class="owner">${OWNER[a.owner_role] || esc(a.owner_role || "")}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("") || `<p class="muted small">Нет действий.</p>`}
           ${products.map((a) => `<div class="product"><div><div class="product__label">Предложение Альфа-Банка</div><div>${esc(a.product)}</div></div><button class="btn btn--small" data-product="${esc(a.product)}">Связаться с менеджером</button></div>`).join("")}
           ${d.open_questions.length ? `<details class="fold"><summary>Что стоит уточнить (${d.open_questions.length})</summary><ul>${d.open_questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ul></details>` : ""}
         </section>
         <section class="q"><div class="q__head"><span class="q__num">5</span><h2>Как это оценивает Альфа-Банк</h2></div>
           ${d.bank_view.items.length ? d.bank_view.items.map((b) => {
             const src = (b.evidence || []).map((id) => d.evidence[id]).find((e) => e && e.type === "bank_research");
-            return `<div class="bank-quote">${esc(b.text)}${refs(b.evidence)}<div class="bank-quote__src">${src ? `${esc(src.title)}, ${esc(src.date)}${src.stale ? " — отчёт устарел" : ""}` : "Центр макроэкономического анализа"}</div></div>`;
+            return `<div class="bank-quote">${esc(b.text)}${refs(b.evidence, b.text)}<div class="bank-quote__src">${src ? `${esc(src.title)}, ${esc(src.date)}${src.stale ? " — отчёт устарел" : ""}` : "Центр макроэкономического анализа"}</div></div>`;
           }).join("") : ""}
           ${d.bank_view.note ? `<div class="note note--warn">${esc(d.bank_view.note)}</div>` : ""}
         </section>
         <section class="q"><details class="fold fold--plain"><summary><b>Источники и доказательства</b> (${evList.length})</summary>
-          <ul class="evidence">${evList.map(([id, v]) => `<li><button data-ev="${esc(id)}"><span class="evidence__id">${esc(refInfo(id).label)}</span><span><span class="evidence__title">${esc(v.title)}</span><br><span class="evidence__meta">${v.cross_source ? `Тот же сюжет: ${esc(v.source || "")}` : evType(v)}${v.date ? `, ${esc(v.date)}` : ""}${v.stale ? ", устарел" : ""}${v.synthetic ? ", демо" : ""}</span></span></button></li>`).join("")}</ul>
+          <ul class="evidence">${evList.slice().sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([id, v]) => `<li><button data-ev="${esc(id)}"><span class="evidence__id">${CITE.map[id] ? `<sup class="cite cite--${refInfo(id).cls}">${CITE.map[id]}</sup> ` : ""}${esc(refInfo(id).label)}</span><span><span class="evidence__title">${esc(v.title)}</span><br><span class="evidence__meta">${v.cross_source ? `Тот же сюжет: ${esc(v.source || "")}` : evType(v)}${v.date ? `, ${esc(v.date)}` : ""}${v.stale ? ", устарел" : ""}${v.synthetic ? ", демо" : ""}</span></span></button></li>`).join("")}</ul>
           <div class="legend">Метки: ${originTag("fact")} подтверждено новостью ${originTag("bank")} аналитика банка ${originTag("ai")} вывод модели</div>
         </details></section>
 
@@ -668,7 +720,7 @@ async function renderInsight(view, d) {
     log.insertAdjacentHTML("beforeend", `<div class="ask__q">${esc(q)}</div><div class="ask__a" id="pending">Ищу ответ в источниках…</div>`);
     try {
       const a = await api(`/api/v2/insights/${d.id}/ask`, { method: "POST", body: { question: q } });
-      $("#pending").outerHTML = `<div class="ask__a">${originTag(a.origin)}<br>${esc(a.answer)}${refs(a.evidence)}</div>`;
+      $("#pending").outerHTML = `<div class="ask__a">${originTag(a.origin)}<br>${esc(a.answer)}${refs(a.evidence, a.answer)}</div>`;
     } catch (e) { $("#pending").outerHTML = `<div class="ask__a">${esc(e.message)}</div>`; }
   };
   $("#askForm").onsubmit = (e) => { e.preventDefault(); const q = $("#askInput").value.trim(); if (q) { $("#askInput").value = ""; doAsk(q); } };
@@ -789,17 +841,23 @@ function graphSvg(ctx, d) {
 }
 
 // ---------------------------------------------------------------- evidence drawer
-async function openEvidence(id) {
+async function openEvidence(id, claim = "") {
   const v = S.insight && S.insight.evidence[id];
   if (!v) return;
+  const hi = (text) => {
+    const t = String(text || "");
+    const b = claim ? bestSentence(t, claim) : "";
+    const k = b ? t.indexOf(b) : -1;
+    return k < 0 ? esc(t) : `${esc(t.slice(0, k))}<mark>${esc(b)}</mark>${esc(t.slice(k + b.length))}`;
+  };
   let body = `<div class="small muted">${esc(id)} · ${evType(v)}${v.date ? ", " + esc(v.date) : ""}</div><h2 id="drawerTitle">${esc(v.title)}</h2>`;
   if (v.stale) body += `<div class="note note--warn">Отчёт опубликован давно — используйте вывод с осторожностью.</div>`;
   if (v.synthetic) body += `<div class="note">Синтетическое демо-событие, не реальная новость.</div>`;
   if (v.type === "bank_research") {
     if (v.view_quotes && v.view_quotes.length) body += `<p><b>Позиция банка в фрагменте:</b></p>${v.view_quotes.map((q) => `<div class="bank-quote">${esc(q)}</div>`).join("")}`;
-    body += `<div class="drawer__text">${esc(v.text)}</div><p class="small muted">Фрагмент отчёта Центра макроэкономического анализа Альфа-Банка (OCR).</p>`;
+    body += `<div class="drawer__text">${hi(v.text)}</div><p class="small muted">Фрагмент отчёта Центра макроэкономического анализа Альфа-Банка (OCR).</p>`;
   } else {
-    body += `<div class="drawer__text">${esc(v.text)}</div>`;
+    body += `<div class="drawer__text">${hi(v.text)}</div>`;
   }
   if (v.field || v.fields) body += `<p class="small muted">Поля данных: ${esc(v.field || (v.fields || []).join(", "))}</p>`;
   if (v.link) body += `<p><a class="btn btn--ghost" href="${esc(v.link)}" target="_blank" rel="noopener">Открыть первоисточник</a></p>`;
