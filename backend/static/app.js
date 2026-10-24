@@ -122,14 +122,6 @@ async function init() {
     return;
   }
   S.roles = S.status.roles;
-  const llm = S.status.llm;
-  const badge = $("#llmBadge");
-  badge.textContent = llm.available ? `AI: ${llm.main_model.split("/").pop()}` : "AI: аналитик на правилах";
-  badge.className = "llm-badge" + (llm.available ? " llm-badge--on" : "");
-  badge.title = llm.available
-    ? `Основная модель ${llm.main_model}, быстрая ${llm.fast_model}. Потрачено сегодня ${llm.spent_today_rub} ₽ из ${llm.daily_budget_rub} ₽`
-    : "Ключ LLM не задан: интерпретации строит детерминированный аналитик на правилах";
-
   S.role = "cfo"; // роль фиксирована: демо-пользователь — CFO
 
   const demo = await api("/api/v2/companies/demo");
