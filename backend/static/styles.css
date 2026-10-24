@@ -1,47 +1,48 @@
-/* Альфа-Бизнес: фирменная палитра (по мотивам публичных скриншотов)
-   Основной красный: #F5323F / #EF3124
-   Тёмный фон: #1F1F1F
-   Светлый фон: #F5F5F7
-   Акцент серый: #6E6E73
-*/
+/* Альфа-Бизнес: фирменный стиль (красный #EF3124, графитово-синий текст, серый фон, крупные скругления,
+   акценты — лайм и фиолетовый из брендбука кейса «Альфа-Будущее»). Шрифт Alfa Sans проприетарный и не
+   поставляется: используется системный стек с близкой геометрией. */
 
 :root {
-  --alfa-red: #F5323F;
-  --alfa-red-dark: #D12424;
-  --alfa-text: #1F1F1F;
-  --alfa-text-muted: #6E6E73;
-  --alfa-bg: #F5F5F7;
+  --alfa-red: #EF3124;
+  --alfa-red-dark: #D52B1E;
+  --alfa-text: #0B1F35;
+  --alfa-text-muted: #6F7A86;
+  --alfa-bg: #F2F3F5;
   --alfa-bg-card: #FFFFFF;
-  --alfa-border: #E5E5E7;
-  --alfa-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  --alfa-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.10);
+  --alfa-border: #E3E5E8;
+  --alfa-shadow: none;
+  --alfa-shadow-lg: 0 8px 28px rgba(11, 31, 53, 0.10);
+  --alfa-lime: #B2F000;
+  --alfa-violet: #7A32E6;
+  --radius: 20px;
+  --radius-sm: 12px;
 
-  /* Семантические цвета разборов (в той же палитре). Имена используются в app.js. */
+  /* Семантические цвета разборов. Имена используются в app.js. */
   --red: var(--alfa-red);
   --red-ink: var(--alfa-red-dark);
-  --red-wash: rgba(245, 50, 63, 0.08);
+  --red-wash: #FFE9E6;
   --ink: var(--alfa-text);
-  --ink-2: #48484C;
+  --ink-2: #3B4A5A;
   --ink-3: var(--alfa-text-muted);
   --line: var(--alfa-border);
   --bg: var(--alfa-bg);
   --surface: var(--alfa-bg-card);
-  --ai: #5856D6;
-  --ai-wash: #EEEEFB;
-  --fact: #555555;
-  --fact-wash: #F0F0F0;
-  --risk: #C77000;
-  --risk-wash: #FFF4E5;
-  --opp: #2E7D32;
-  --opp-wash: #F0F8F0;
+  --ai: var(--alfa-violet);
+  --ai-wash: #F1E9FF;
+  --fact: #3B4A5A;
+  --fact-wash: #EEF0F3;
+  --risk: #B35A00;
+  --risk-wash: #FFF1D6;
+  --opp: #3C6A00;
+  --opp-wash: #EAFBBE;
   --watch: var(--alfa-text-muted);
-  --watch-wash: #F0F0F0;
+  --watch-wash: #EEF0F3;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Display",
+  font-family: "Alfa Sans", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI",
                "Helvetica Neue", Arial, sans-serif;
   background: var(--alfa-bg);
   color: var(--alfa-text);
@@ -396,7 +397,6 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
   border: 1px solid transparent;
   transition: background 0.12s, border-color 0.12s;
 }
-.radar-widget__item:hover { background: rgba(245, 50, 63, 0.06); border-color: rgba(245, 50, 63, 0.3); }
 .radar-widget__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .radar-widget__title { font-weight: 600; font-size: 13px; line-height: 1.4; }
 .radar-widget__why { color: var(--alfa-text-muted); font-size: 12px; margin-top: 2px; }
@@ -914,7 +914,8 @@ html, body { max-width: 100%; }
 
 @media (max-width: 768px) {
   .alfa-header { padding: 8px 12px; gap: 8px; }
-  .alfa-header__left { width: 100%; flex-direction: column; align-items: stretch; gap: 6px; flex-shrink: 1; min-width: 0; }
+  .alfa-header__left { width: 100%; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 6px; flex-shrink: 1; min-width: 0; }
+  .alfa-nav { min-width: 0; max-width: 100%; }
   .alfa-nav { overflow-x: auto; gap: 18px; padding: 2px 0 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .alfa-nav::-webkit-scrollbar { display: none; }
   .alfa-header__right { position: absolute; top: 10px; right: 12px; width: auto; flex: none; }
@@ -992,3 +993,154 @@ html, body { max-width: 100%; }
 .qa__row > div:nth-child(2) { flex: 1; min-width: 0; }
 .qa__title { font-weight: 600; line-height: 1.35; }
 @media (max-width: 768px) { .qa__row { flex-wrap: wrap; } }
+
+/* =====================================================================
+   ДИЗАЙН-СЛОЙ «Альфа»: крупные скругления, плоские карточки, плашки-«пилюли»,
+   чёрные активные табы, красные промо-плитки. Должен идти последним.
+   ===================================================================== */
+body { letter-spacing: -0.005em; }
+h1, h2, h3 { letter-spacing: -0.02em; }
+
+/* шапка */
+.alfa-header { height: 68px; border-bottom: 0; box-shadow: 0 1px 0 rgba(11, 31, 53, 0.06); }
+.alfa-logo__mark { border-radius: 10px; width: 34px; height: 34px; font-size: 19px; }
+.alfa-logo { font-weight: 700; font-size: 17px; }
+.alfa-nav { gap: 6px; }
+.alfa-nav__item { font-size: 15px; font-weight: 500; color: var(--alfa-text); padding: 8px 14px; border-radius: 999px; border-bottom: 0; }
+.alfa-nav__item:hover { background: var(--alfa-bg); color: var(--alfa-text); }
+.alfa-nav__item--muted { opacity: 0.45; }
+.alfa-nav__item--active { background: var(--alfa-text); color: #FFFFFF !important; font-weight: 600; }
+.alfa-nav__item--active:hover { background: var(--alfa-text); }
+.alfa-nav__count { background: var(--alfa-red); }
+.alfa-user { padding: 4px 10px 4px 4px; border-radius: 999px; }
+.alfa-user__avatar { width: 38px; height: 38px; background: var(--alfa-red); }
+.alfa-user__name { font-weight: 600; }
+.llm-badge { border-radius: 999px; background: var(--alfa-bg); color: var(--alfa-text-muted); }
+.llm-badge--on { background: var(--opp-wash); color: var(--opp); }
+
+/* карточки */
+.panel, .acc, .q, .page-head, .company-panel, .item, .brief, .hist__item, .profile-fold, .working { border-radius: var(--radius); box-shadow: none; }
+.page-head { background: transparent; padding: 8px 4px 4px; margin-bottom: 12px; }
+.page-head h1 { font-size: 32px; font-weight: 700; line-height: 1.15; }
+.page-head p { font-size: 15px; margin-top: 8px; max-width: 70ch; }
+.panel__title { color: var(--alfa-text-muted); letter-spacing: 0.06em; }
+.acc { padding: 20px 22px; }
+.acc__label { letter-spacing: 0.04em; }
+.acc__value { font-size: 30px; font-weight: 700; margin-top: 8px; letter-spacing: -0.02em; }
+.quick span { border-radius: 999px; box-shadow: none; background: #FFFFFF; color: var(--alfa-text); font-weight: 500; padding: 12px 18px; }
+
+/* кнопки и поля */
+.btn { border-radius: var(--radius-sm); padding: 13px 20px; font-size: 15px; font-weight: 600; background: var(--alfa-red); }
+.btn:hover:not(:disabled) { background: var(--alfa-red-dark); }
+.btn--small { padding: 9px 16px; font-size: 14px; border-radius: 10px; }
+.btn--ghost { background: var(--alfa-bg); border: 0; color: var(--alfa-text); }
+.btn--ghost:hover:not(:disabled) { background: #E6E8EB; }
+.alfa-input, .check-own textarea, .ask__form input { border-radius: var(--radius-sm); border-color: transparent; background: var(--alfa-bg); padding: 12px 14px; font-size: 15px; }
+.alfa-input:focus, .check-own textarea:focus, .ask__form input:focus { background: #FFFFFF; border-color: var(--alfa-text); box-shadow: none; }
+.company-panel select.alfa-input { height: 46px; }
+
+/* табы / фильтры: серые пилюли, активная — графитовая */
+.filters, .period { gap: 8px; }
+.filter { border: 0; background: #FFFFFF; border-radius: 999px; padding: 9px 16px; font-size: 14px; font-weight: 500; color: var(--alfa-text); }
+.filter:hover { background: #E6E8EB; }
+.filter.is-on { background: var(--alfa-text); color: #FFFFFF; font-weight: 600; border: 0; }
+.period__n { opacity: 0.55; }
+.period__label { color: var(--alfa-text-muted); }
+.feed-summary { font-size: 14px; margin: 4px 0 14px; }
+.feed-summary strong { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+
+/* теги влияния — пилюли в палитре бренда */
+.impact { border-radius: 999px; padding: 5px 12px; font-size: 11px; letter-spacing: 0.04em; }
+.impact--risk { background: var(--red-wash); color: var(--alfa-red-dark); }
+.impact--opportunity { background: var(--opp-wash); color: var(--opp); }
+.impact--mixed { background: var(--risk-wash); color: var(--risk); }
+.impact--watch, .impact--uncertain { background: var(--watch-wash); color: var(--ink-2); }
+.origin { border-radius: 999px; padding: 3px 10px; }
+.origin--fact { background: var(--fact-wash); color: var(--fact); }
+.origin--bank { background: var(--red-wash); color: var(--alfa-red-dark); }
+.origin--ai { background: var(--ai-wash); color: var(--alfa-violet); }
+.chip { border-radius: 999px; background: var(--alfa-bg); color: var(--ink-2); border: 0; }
+.demo-tag { border-radius: 999px; }
+
+/* лента */
+.item { border-left: 0; padding: 20px 22px; gap: 16px; transition: box-shadow 0.15s, transform 0.15s; }
+.item:hover { box-shadow: var(--alfa-shadow-lg); }
+.item__title { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.item__foot { border-top-color: var(--alfa-border); }
+.chain__node { border-radius: 10px; }
+.chain__node--company { background: var(--ai-wash); color: #4A1FA8; }
+.chain__node--out-risk { background: var(--red-wash); color: var(--alfa-red-dark); }
+.chain__node--out-opportunity { background: var(--opp-wash); color: var(--opp); }
+.score { width: 52px; height: 52px; font-size: 16px; font-weight: 700; }
+
+/* красная промо-плитка «Бизнес-радар» на главной */
+.radar-widget { background: var(--alfa-red); border: 0; border-radius: 24px; color: #FFFFFF; box-shadow: none; padding: 24px; }
+.radar-widget h2 { font-size: 24px; font-weight: 700; color: #FFFFFF; }
+.radar-widget__sub { color: rgba(255, 255, 255, 0.88); font-size: 14px; }
+.radar-widget__item { background: #FFFFFF; color: var(--alfa-text); border-radius: 16px; }
+.radar-widget .btn { background: #FFFFFF; color: var(--alfa-red); }
+.radar-widget .btn:hover:not(:disabled) { background: #FFF1F0; }
+
+/* разбор: герой и секции */
+.ins-hero { background: #FFFFFF; border: 0; border-radius: 24px; padding: 28px 30px; }
+.ins-hero h1 { font-size: 28px; font-weight: 700; line-height: 1.25; letter-spacing: -0.02em; margin: 10px 0 16px; }
+.ins-hero__event { letter-spacing: 0.06em; }
+.origin-link { border: 0; background: var(--alfa-bg); border-radius: var(--radius-sm); color: var(--alfa-text); font-weight: 600; padding: 12px 18px; }
+.origin-link:hover { background: var(--alfa-red); color: #FFFFFF; }
+.q { padding: 24px 28px; }
+.q__head { border-bottom: 0; padding-bottom: 0; margin-bottom: 12px; align-items: center; }
+.q__head h2 { font-size: 20px; font-weight: 700; }
+.q__num { border-radius: 50%; background: var(--alfa-text); color: #FFFFFF; width: 28px; height: 28px; font-weight: 700; }
+.bank-quote { border-left-color: var(--alfa-red); border-radius: 4px; }
+.product { border-radius: 16px; background: var(--alfa-bg); border: 0; }
+.note { background: var(--alfa-bg); border: 0; border-radius: 14px; }
+.note--warn { background: var(--risk-wash); }
+.scen > div { border-radius: 14px; }
+.action { border-top-color: var(--alfa-border); }
+.owner { border-radius: 999px; background: var(--alfa-bg); }
+.fold > summary { font-weight: 500; }
+.fold > summary:hover { color: var(--alfa-red); }
+.back { color: var(--alfa-text-muted); font-weight: 500; }
+.exp__fill--neg { background: var(--alfa-red); }
+.exp__fill--pos { background: #6BA800; }
+
+/* сводка */
+.brief { border-left: 0; padding: 24px 26px; }
+.brief__head h2 { font-size: 24px; font-weight: 700; }
+.theme { background: var(--alfa-bg); border-radius: 16px; }
+.brief__mode { border-radius: 999px; }
+
+/* панель компаний */
+.company-panel { padding: 20px; }
+.company-item { border-radius: 14px; padding: 12px 12px; }
+.company-item--active { background: var(--red-wash); box-shadow: inset 3px 0 0 var(--alfa-red); }
+.company-item__id { font-weight: 700; }
+
+/* история и таблицы */
+.hist__item:hover { box-shadow: var(--alfa-shadow-lg); border-color: transparent; }
+.hist__type { border-radius: 999px; }
+table.t th { color: var(--alfa-text-muted); }
+
+/* уведомления */
+.toast { border-radius: 14px; }
+@media (max-width: 768px) {
+  .alfa-header { height: auto; }
+  .page-head h1 { font-size: 26px; }
+  .ins-hero { padding: 20px; }
+  .ins-hero h1 { font-size: 22px; }
+  .q { padding: 18px; }
+  .alfa-nav__item { padding: 7px 12px; font-size: 14px; }
+  .radar-widget { padding: 20px; }
+}
+.report-bar { flex-wrap: wrap; }
+.report-bar .btn { white-space: nowrap; }
+.ask__form input { min-width: 0; flex: 1 1 auto; }
+.ask__form .btn { flex: none; }
+@media (max-width: 768px) { .ask__form { flex-wrap: wrap; } .ask__form input { flex: 1 1 100%; } .ask__form .btn { width: 100%; } }
+.btn--ghost { background: #FFFFFF; }
+.btn--ghost:hover:not(:disabled) { background: #E6E8EB; }
+.panel .btn--ghost, .q .btn--ghost, .brief .btn--ghost { background: var(--alfa-bg); }
+.radar-widget__item:hover { background: #FFFFFF; border-color: transparent; }
+
+.profile-fold__body { grid-template-columns: 1fr; }
+@media (min-width: 900px) { .profile-fold__body .facts-list { columns: 2; column-gap: 32px; } .profile-fold__body .facts-list li { break-inside: avoid; } }

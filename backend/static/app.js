@@ -122,14 +122,6 @@ async function init() {
     return;
   }
   S.roles = S.status.roles;
-  const llm = S.status.llm;
-  const badge = $("#llmBadge");
-  badge.textContent = llm.available ? `AI: ${llm.main_model.split("/").pop()}` : "AI: аналитик на правилах";
-  badge.className = "llm-badge" + (llm.available ? " llm-badge--on" : "");
-  badge.title = llm.available
-    ? `Основная модель ${llm.main_model}, быстрая ${llm.fast_model}. Потрачено сегодня ${llm.spent_today_rub} ₽ из ${llm.daily_budget_rub} ₽`
-    : "Ключ LLM не задан: интерпретации строит детерминированный аналитик на правилах";
-
   S.role = "cfo"; // роль фиксирована: демо-пользователь — CFO
 
   const demo = await api("/api/v2/companies/demo");
@@ -378,18 +370,9 @@ async function renderRadar(view) {
     </div></div>
     <div class="radar-grid">
       <details class="panel profile-fold">
-        <summary><span class="profile-fold__name">${esc(c.id)} · ${esc(short(c.okved, 70))}</span><span class="small muted">Профиль и чувствительность к факторам</span></summary>
+        <summary><span class="profile-fold__name">${esc(c.id)} · ${esc(short(c.okved, 70))}</span><span class="small muted">Профиль компании</span></summary>
         <div class="profile-fold__body">
         <ul class="facts-list">${facts.map(([k, v]) => `<li><span class="k">${k}</span><span>${esc(v || "—")}</span></li>`).join("")}</ul>
-        <div class="exp">
-          <div class="exp__title">Чувствительность к факторам</div>
-          ${ctx.exposures.slice(0, 8).map((e) => {
-            const cls = e.mixed ? "mixed" : e.polarity > 0 ? "pos" : "neg";
-            const tip = e.channels.slice(0, 3).map((ch) => "• " + ch.text + (ch.assumption ? " (допущение)" : "")).join("\n") + (e.basis_text ? "\n" + e.basis_text : "");
-            return `<div class="exp__row" title="${esc(e.direction_text + "\n" + tip)}"><span>${esc(e.short)}</span><span class="exp__bar"><span class="exp__fill exp__fill--${cls}" style="width:${Math.round(e.weight * 100)}%;display:block"></span></span><span class="exp__val">${Math.round(e.weight * 100)}</span></div>`;
-          }).join("")}
-          <div class="small muted" style="margin-top:8px">Красный — рост фактора вредит, зелёный — помогает. Наведите на строку, чтобы увидеть, из каких данных это следует.</div>
-        </div>
         ${ctx.data_quality.length ? `<div class="note">${ctx.data_quality.map(esc).join("<br>")}</div>` : ""}
         </div>
       </details>
