@@ -45,5 +45,5 @@ def search_corpus(q: str, kind: str = "all", limit: int = 15, include_demo: bool
             out["bank"].append({
                 "type": "bank", "id": h["id"], "title": h["title"], "source": "Альфа-Банк, ЦМИ", "date": h["date"],
                 "stale": bool(h.get("stale")), "has_view": bool(h.get("has_view")),
-                "snippet": (h.get("view_quotes") or [snippet(h["text"], toks)])[0], "score": h["score"]})
+                "snippet": (h.get("view_quotes") or [snippet(h["text"], toks)])[0], "text": h["text"][:1400], "score": h["score"]})
     return out

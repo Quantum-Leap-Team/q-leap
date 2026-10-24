@@ -2,6 +2,7 @@
 "use strict";
 
 function store_get(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function loadJSON(k, d) { try { const v = JSON.parse(store_get(k) || "null"); return v ?? d; } catch { return d; } }
 
 const S = {
   companyId: null,
@@ -20,6 +21,11 @@ const S = {
   shown: 20,
   autoBrief: false,
   ownOpen: false,
+  topic: null,
+  preview: null,
+  seenPrev: store_get("qleap.seen"),
+  watch: loadJSON("qleap.watch", []),
+  saved: loadJSON("qleap.saved", {}),
 };
 
 const IMPACT = { risk: "Риск", opportunity: "Возможность", mixed: "Риски и возможности", watch: "Под наблюдением", uncertain: "Под наблюдением" };
@@ -29,6 +35,7 @@ const OWNER = { cfo: "Финдиректор", treasurer: "Казначейст�
 const PERIOD_LABEL = { hour: "Час", day: "День", week: "Неделя", month: "Месяц", all: "Всё время" };
 const PERIOD_GEN = { hour: "последний час", day: "последние сутки", week: "последнюю неделю", month: "последний месяц", all: "всё время" };
 const WEAK_RELEVANCE = 20;
+const FACTOR_LABEL = {};
 const CONF = { high: "Высокая", medium: "Средняя", low: "Низкая" };
 
 // ---------------------------------------------------------------- utils
@@ -180,6 +187,9 @@ const errorState = (msg) => `<div class="state state--error" role="alert"><h3>Н
 async function init() {
   $("#drawerClose").onclick = closeDrawer;
   initCitePopup();
+  const markSeen = () => store.set("qleap.seen", isoNow());
+  window.addEventListener("pagehide", markSeen);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") markSeen(); });
   $("#drawer").addEventListener("click", (e) => { if (e.target.id === "drawer") closeDrawer(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
   document.addEventListener("click", (e) => {
@@ -279,11 +289,13 @@ async function route() {
   const [page, arg] = h.split("/");
   const view = $("#view");
   S.insight = null;
+  view.onclick = null;
   clearTimeout(S.pollTimer);
   try {
     if (page === "radar") { setActive("radar"); await renderRadar(view); }
     else if (page === "event") { setActive("radar"); await runInsight(view, arg); }
     else if (page === "insight") { setActive("radar"); await renderInsight(view, await api(`/api/v2/insights/${encodeURIComponent(arg)}`)); }
+    else if (page === "search") { setActive("search"); await renderSearch(view); }
     else if (page === "history") { setActive("history"); await renderHistory(view); }
     else if (page === "brief") { setActive("radar"); await renderBriefPage(view, arg); }
     else if (page === "quality") { setActive("quality"); await renderQuality(view); }
@@ -343,6 +355,10 @@ async function renderHome(view) {
     <div class="feed">${top.length ? top.map(feedItem).join("") : emptyState(
       `За ${PERIOD_GEN[S.period]} значимых событий нет`, "Расширьте период, чтобы увидеть более ранние события.",
       `<button class="btn" data-setperiod="month">Показать за месяц</button>`)}</div>`;
+  view.onclick = (e) => {
+    const sv = e.target.closest("[data-save]");
+    if (sv) { const x = items.find((z) => z.event.id === sv.dataset.save); if (x) { toggleSaved(x); renderHome(view); } }
+  };
   $("#homeBrief") && ($("#homeBrief").onclick = () => { S.autoBrief = true; location.hash = "#/radar"; });
   view.querySelectorAll("[data-setperiod]").forEach((b) => (b.onclick = () => {
     S.period = b.dataset.setperiod; store.set("qleap.period", S.period); S.feed = null; renderHome(view);
@@ -414,6 +430,90 @@ function renderBrief(d) {
   box.querySelectorAll("[data-pdfb]").forEach((b) => (b.onclick = () => printReport(b.dataset.pdfb)));
 }
 
+// ---------------------------------------------------------------- поиск и вопросы к корпусу
+const hiTerms = (text, q) => {
+  const words = [...new Set(String(q || "").toLowerCase().match(/[а-яёa-z0-9]{3,}/g) || [])].map((w) => w.slice(0, Math.max(4, w.length - 2)));
+  let out = esc(text);
+  if (!words.length) return out;
+  const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})([а-яёa-z0-9]*)`, "gi");
+  return out.replace(re, "<mark>$1$2</mark>");
+};
+
+function answerHtml(r) {
+  const byN = Object.fromEntries(r.sources.map((x) => [x.n, x]));
+  const text = esc(r.answer).replace(/\[(\d+)\]/g, (m, n) => {
+    const x = byN[n];
+    return x ? `<sup class="cite cite--${x.type === "bank" ? "bank" : "news"}" tabindex="0" data-src="${n}" data-tt="${esc(short(x.title, 90))}" data-tq="${esc(short(x.quote, 240))}">${n}</sup>` : "";
+  }).replace(/\n/g, "<br>");
+  return `<div class="panel answer">
+    <div class="answer__head"><span class="origin origin--${r.mode === "llm" ? "ai" : "fact"}">${r.mode === "llm" ? "Ответ AI" : "Найденные фрагменты"}</span>
+      ${r.usage && r.usage.model ? `<span class="small muted">${esc(r.usage.model.split("/").pop())}</span>` : ""}</div>
+    <p class="answer__text">${text}</p>
+    ${(r.caveats || []).length ? `<div class="note">${r.caveats.map(esc).join("<br>")}</div>` : ""}
+    <div class="answer__src"><div class="panel__title">Источники</div>
+      ${r.sources.map((x) => `<div class="src" id="src-${x.n}"><sup class="cite cite--${x.type === "bank" ? "bank" : "news"}">${x.n}</sup>
+        <div><div class="src__title">${x.event_id ? `<a href="#/event/${esc(x.event_id)}">${esc(x.title)}</a>` : esc(x.title)}</div>
+        <div class="small muted">${esc(x.source || "")}${x.date ? ` · ${esc(String(x.date).slice(0, 10))}` : ""}${x.link ? ` · <a href="${esc(x.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}</div>
+        <div class="src__quote">«${esc(short(x.quote, 280))}»</div></div></div>`).join("")}</div></div>`;
+}
+
+async function renderSearch(view) {
+  const mode = S.searchMode || "find";
+  const examples = ["Как ключевая ставка влияет на нашу компанию?", "Какие риски для импортёров из Китая?", "Что банк ожидает по инфляции?"];
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Поиск и вопросы</h1><p>Ищите по новостям и аналитике банка или задайте вопрос о вашей компании: ответ приходит со ссылками на источники.</p></div></div>
+    <div class="toolbar"><div class="seg" role="tablist">
+      <button class="seg__btn ${mode === "find" ? "is-on" : ""}" data-mode="find">Найти</button>
+      <button class="seg__btn ${mode === "ask" ? "is-on" : ""}" data-mode="ask">Спросить про мою компанию</button></div></div>
+    ${mode === "find" ? `
+      <form class="searchbar" id="findForm"><input class="alfa-input" id="findQ" placeholder="Например: ключевая ставка, пошлины на импорт, юань" value="${esc(S.findQ || "")}" aria-label="Запрос" /><button class="btn">Найти</button></form>
+      <div class="filters" role="group" style="margin-bottom:12px">${[["all", "Всё"], ["news", "Новости"], ["bank", "Аналитика банка"]].map(([k, v]) => `<button class="filter ${(S.findKind || "all") === k ? "is-on" : ""}" data-kind="${k}">${v}</button>`).join("")}</div>
+      <div id="findOut"></div>` : `
+      <form class="searchbar" id="askForm2"><textarea class="alfa-input" id="askQ" rows="2" placeholder="Задайте вопрос о влиянии событий на компанию ${esc(S.companyId)}" aria-label="Вопрос">${esc(S.askQ || "")}</textarea><button class="btn">Спросить</button></form>
+      <div class="chips" style="margin-bottom:12px">${examples.map((x) => `<button class="filter" data-example="${esc(x)}">${esc(x)}</button>`).join("")}</div>
+      <div id="askOut"></div>`}`;
+  view.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { S.searchMode = b.dataset.mode; renderSearch(view); }));
+  view.onclick = (e) => {
+    const c = e.target.closest("[data-src]");
+    if (c) { const el = $(`#src-${c.dataset.src}`); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.classList.add("is-flash"); setTimeout(() => el.classList.remove("is-flash"), 1500); } }
+  };
+  if (mode === "find") {
+    const run = async () => {
+      const q = $("#findQ").value.trim(); S.findQ = q;
+      const out = $("#findOut");
+      if (q.length < 2) { out.innerHTML = emptyState("Введите запрос", "Минимум два символа. Поиск идёт по новостям и отчётам Центра макроэкономических исследований банка."); return; }
+      out.innerHTML = skeleton(3);
+      try {
+        const r = await api(`/api/v2/search?q=${encodeURIComponent(q)}&kind=${S.findKind || "all"}&demo=${S.demo}`);
+        const rows = [...r.bank.map((x) => ({ ...x, k: "bank" })), ...r.news.map((x) => ({ ...x, k: "news" }))];
+        if (!rows.length) { out.innerHTML = emptyState("Ничего не найдено", `По запросу «${q}» совпадений нет. Попробуйте другие слова.`); return; }
+        out.innerHTML = `<div class="small muted" style="margin-bottom:8px">Найдено: ${r.news.length} новостей, ${r.bank.length} фрагментов аналитики банка</div>
+          <div class="results">${rows.map((x) => `<article class="panel result result--${x.k}">
+            <div class="result__top"><span class="origin origin--${x.k === "bank" ? "bank" : "fact"}">${x.k === "bank" ? "Аналитика банка" : "Новость"}</span>
+              <span class="small muted">${esc(x.source || "")}${x.date ? ` · ${esc(String(x.date).slice(0, 10))}` : ""}</span>${x.stale ? `<span class="small bad">устарел</span>` : ""}</div>
+            <div class="result__title">${x.k === "news" ? `<a href="#/event/${esc(x.id)}">${hiTerms(x.title, q)}</a>` : hiTerms(x.title, q)}</div>
+            <p class="result__snippet">${hiTerms(x.snippet, q)}</p>
+            ${x.k === "bank" ? `<details class="fold"><summary>Показать фрагмент отчёта</summary><div class="drawer__text">${hiTerms(x.text || x.snippet, q)}</div></details>` : `<div class="result__foot">${x.link ? `<a class="btn btn--text" href="${esc(x.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}<a class="btn btn--small" href="#/event/${esc(x.id)}">Разобрать для компании</a></div>`}
+          </article>`).join("")}</div>`;
+      } catch (e) { out.innerHTML = errorState(e.message); out.querySelector("[data-retry]").onclick = run; }
+    };
+    $("#findForm").onsubmit = (e) => { e.preventDefault(); run(); };
+    view.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { S.findKind = b.dataset.kind; view.querySelectorAll("[data-kind]").forEach((x) => x.classList.toggle("is-on", x === b)); run(); }));
+    if (S.findQ) run();
+  } else {
+    const ask = async () => {
+      const q = $("#askQ").value.trim(); S.askQ = q;
+      const out = $("#askOut");
+      if (q.length < 5) { out.innerHTML = emptyState("Задайте вопрос", "Например: «Как ключевая ставка влияет на нашу компанию?»"); return; }
+      out.innerHTML = `<div class="panel brief--loading"><span class="spinner"></span> Ищу в новостях и отчётах банка и формулирую ответ…</div>`;
+      try { out.innerHTML = answerHtml(await api("/api/v2/assist", { method: "POST", body: { company_id: S.companyId, question: q, role: S.role } })); }
+      catch (e) { out.innerHTML = errorState(e.message); out.querySelector("[data-retry]").onclick = ask; }
+    };
+    $("#askForm2").onsubmit = (e) => { e.preventDefault(); ask(); };
+    view.querySelectorAll("[data-example]").forEach((b) => (b.onclick = () => { $("#askQ").value = b.dataset.example; ask(); }));
+  }
+}
+
 // ---------------------------------------------------------------- history
 async function renderHistory(view) {
   view.innerHTML = skeleton(1, "skeleton-row--s") + skeleton(4);
@@ -444,10 +544,12 @@ async function renderBriefPage(view, id) {
 // ---------------------------------------------------------------- radar
 async function renderRadar(view) {
   view.innerHTML = skeleton(1, "skeleton-row--s") + skeleton(4);
-  const [feed, ctx] = await Promise.all([loadFeed(), getCtx(S.companyId)]);
+  const trendP = api(`/api/v2/trends?company_id=${encodeURIComponent(S.companyId)}&period=${S.period === "all" ? "month" : S.period}&demo=${S.demo}`).then((r) => r.items).catch(() => []);
+  const [feed, ctx, trends] = await Promise.all([loadFeed(), getCtx(S.companyId), trendP]);
   const c = ctx.company;
   const all = feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE);
   const count = (f) => all.filter(f).length;
+  const nNew = count(isNew), nMine = count(matchesWatch), nSaved = Object.keys(S.saved).length;
   const facts = [
     ["Отрасль", `${c.okved_code} ${c.okved}`],
     ["Регион", c.region],
@@ -456,7 +558,8 @@ async function renderRadar(view) {
     ["Продукты банка", c.products.join(", ") || "нет"],
   ];
   const lastAt = S.status && S.status.news_refresh && S.status.news_refresh.last_at;
-  const categories = [["all", "Все"], ["risk", "Риски"], ["opportunity", "Возможности"], ["watch", "Под наблюдением"]];
+  const categories = [["all", "Все"], ["risk", "Риски"], ["opportunity", "Возможности"], ["watch", "Под наблюдением"],
+    ...(S.seenPrev ? [["new", `Новое · ${nNew}`]] : []), ...(S.watch.length ? [["mine", `Мои темы · ${nMine}`]] : []), ["saved", `★ Избранное · ${nSaved}`]];
   view.innerHTML = `
     <div class="page-head">
       <div><h1>Бизнес-радар</h1><p>События, отобранные и упорядоченные под профиль вашей компании.</p></div>
@@ -474,6 +577,7 @@ async function renderRadar(view) {
       </div>
     </details>
     <div class="summary-line" id="sumLine"></div>
+    <div class="topics" id="topicsBox"></div>
     <div class="toolbar">
       <div class="seg" role="group" aria-label="Период">${["hour", "day", "week", "month", "all"].map((k) =>
         `<button class="seg__btn ${S.period === k ? "is-on" : ""}" data-period="${k}">${PERIOD_LABEL[k]}<span class="seg__n">${feed.period_counts[k]}</span></button>`).join("")}</div>
@@ -493,37 +597,88 @@ async function renderRadar(view) {
     </div>
     ${feed.sources.length ? `<details class="sources"><summary>Источники за период: ${feed.sources.length}</summary><p>${feed.sources.map((x) => `${esc(x.name)} ${x.count}`).join(" · ")}</p></details>` : ""}
     <div id="briefBox"></div>
-    <div id="feedBox"></div>`;
+    <div class="radar-split" id="split"><div id="feedBox"></div><aside class="preview" id="previewBox" hidden aria-label="Предпросмотр события"></aside></div>`;
+
+  all.forEach((x) => (x.event.factors || []).forEach((f) => (FACTOR_LABEL[f.factor] = f.label)));
+  trends.forEach((t) => (FACTOR_LABEL[t.factor] = t.label));
+  const wide = window.matchMedia("(min-width: 1280px)");
+  const byId = (id) => all.find((x) => x.event.id === id) || S.saved[id];
+
+  const paintTopics = () => {
+    const list = [...trends];
+    S.watch.forEach((f) => { if (!list.some((t) => t.factor === f)) list.push({ factor: f, label: FACTOR_LABEL[f] || f, count: 0, delta: 0 }); });
+    list.sort((a, b) => (isWatched(b.factor) - isWatched(a.factor)));
+    $("#topicsBox").innerHTML = list.length ? `<span class="topics__label">Темы</span>${list.map((t) => `
+      <button class="topic${S.topic === t.factor ? " is-on" : ""}${isWatched(t.factor) ? " is-watched" : ""}" data-topic="${esc(t.factor)}"
+        title="${esc(t.label)}: ${t.count} упоминаний${t.relevant ? `, связь с вашей компанией ${Math.round(t.relevant * 100)}%` : ""}">
+        ${esc(t.label)} <b>${t.count}</b>${t.delta > 0 ? `<span class="topic__up">▲${t.delta}</span>` : t.delta < 0 ? `<span class="topic__down">▼${-t.delta}</span>` : ""}
+        <span class="topic__star" role="button" tabindex="0" data-watch="${esc(t.factor)}" title="${isWatched(t.factor) ? "Не отслеживать тему" : "Отслеживать тему"}">${isWatched(t.factor) ? "★" : "☆"}</span>
+      </button>`).join("")}${S.topic ? `<button class="btn btn--text" id="topicClear">Сбросить тему</button>` : ""}` : "";
+  };
+
+  const paintPreview = () => {
+    const box = $("#previewBox"), split = $("#split");
+    const x = S.preview && wide.matches ? byId(S.preview) : null;
+    box.hidden = !x; split.classList.toggle("has-preview", !!x);
+    if (x) box.innerHTML = previewHtml(x);
+    const close = $("#previewClose");
+    if (close) close.onclick = () => { S.preview = null; paintFeed(); };
+  };
 
   const paintFeed = () => {
     const q = S.search.trim().toLowerCase();
-    const byCat = all.filter((x) => S.filter === "all" || x.impact === S.filter || (S.filter === "risk" && x.impact === "mixed"));
+    let byCat;
+    if (S.filter === "saved") byCat = Object.values(S.saved).sort((a, b) => String(b.saved_at).localeCompare(String(a.saved_at)));
+    else byCat = all.filter((x) => S.filter === "all" || (S.filter === "new" ? isNew(x) : S.filter === "mine" ? matchesWatch(x)
+      : x.impact === S.filter || (S.filter === "risk" && x.impact === "mixed")));
+    if (S.topic) byCat = byCat.filter((x) => (x.event.factors || []).some((f) => f.factor === S.topic));
     const items = q ? byCat.filter((x) => `${x.event.title} ${x.event.summary || ""} ${x.event.source_tag || ""} ${whyLine(x)}`.toLowerCase().includes(q)) : byCat;
     $("#sumLine").innerHTML = `<span><b>${all.length}</b>значимых</span><span><b>${count((x) => x.impact === "risk" || x.impact === "mixed")}</b>рисков</span>
-      <span><b>${count((x) => x.impact === "opportunity")}</b>возможностей</span>${feed.summary.merged_duplicates ? `<span>${feed.summary.merged_duplicates} повторов объединено</span>` : ""}`;
+      <span><b>${count((x) => x.impact === "opportunity")}</b>возможностей</span>${nNew ? `<span><b>${nNew}</b>новых с прошлого визита</span>` : ""}${feed.summary.merged_duplicates ? `<span>${feed.summary.merged_duplicates} повторов объединено</span>` : ""}`;
     let html;
-    if (!all.length) {
+    if (S.filter === "saved" && !items.length) {
+      html = emptyState("Избранное пусто", "Нажмите ☆ на карточке события, чтобы сохранить его здесь. Избранное хранится в вашем браузере.");
+    } else if (!all.length) {
       html = emptyState(S.period === "all" ? "Событий пока нет" : `За ${PERIOD_GEN[S.period]} значимых событий нет`,
         S.period === "all" ? "Нажмите «Обновить», чтобы загрузить свежие новости." : "Расширьте период, чтобы увидеть более ранние события.",
         S.period === "all" ? "" : `<button class="btn" data-setperiod="month">Показать за месяц</button>`);
     } else if (!items.length) {
       html = q ? emptyState("Ничего не найдено", `По запросу «${S.search.trim()}» событий нет. Попробуйте другое слово.`, `<button class="btn btn--ghost" data-clear-search>Сбросить поиск</button>`)
-        : emptyState("В этой категории событий нет", "Выберите другую категорию.", `<button class="btn btn--ghost" data-filter="all">Показать все</button>`);
+        : emptyState(S.topic ? "По этой теме событий нет" : "В этой категории событий нет", S.topic ? "Сбросьте тему или выберите другой период." : "Выберите другую категорию.",
+          `<button class="btn btn--ghost" data-filter="all" data-reset-topic>Показать все</button>`);
     } else {
       const shown = items.slice(0, S.shown);
       html = `<div class="feed">${shown.map(feedItem).join("")}</div>${items.length > shown.length
         ? `<div class="more"><button class="btn btn--ghost" id="moreBtn">Показать ещё ${Math.min(20, items.length - shown.length)} из ${items.length - shown.length}</button></div>` : ""}`;
     }
     $("#feedBox").innerHTML = html;
-    view.querySelectorAll("#feedBox [data-filter]").forEach((b) => (b.onclick = () => { S.filter = b.dataset.filter; S.shown = 20; renderRadar(view); }));
+    paintTopics(); paintPreview();
+    view.querySelectorAll("#feedBox [data-filter]").forEach((b) => (b.onclick = () => { S.filter = b.dataset.filter; S.topic = null; S.shown = 20; renderRadar(view); }));
     view.querySelectorAll("[data-setperiod]").forEach((b) => (b.onclick = () => { S.period = b.dataset.setperiod; store.set("qleap.period", S.period); S.feed = null; renderRadar(view); }));
     view.querySelectorAll("[data-clear-search]").forEach((b) => (b.onclick = () => { S.search = ""; $("#feedSearch").value = ""; paintFeed(); }));
     const more = $("#moreBtn");
     if (more) more.onclick = () => { S.shown += 20; paintFeed(); };
   };
+
+  // делегирование: избранное, тема, предпросмотр
+  view.onclick = (e) => {
+    const sv = e.target.closest("[data-save]");
+    if (sv) { const x = byId(sv.dataset.save); if (x) { toggleSaved(x); paintFeed(); renderCounts(); } return; }
+    const w = e.target.closest("[data-watch]");
+    if (w) { e.stopPropagation(); const f = w.dataset.watch; S.watch = isWatched(f) ? S.watch.filter((z) => z !== f) : [...S.watch, f]; persistWatch(); renderRadar(view); return; }
+    const tp = e.target.closest("[data-topic]");
+    if (tp) { S.topic = S.topic === tp.dataset.topic ? null : tp.dataset.topic; S.shown = 20; paintFeed(); return; }
+    if (e.target.closest("#topicClear")) { S.topic = null; paintFeed(); return; }
+    const card = e.target.closest("[data-open]");
+    if (card && !e.target.closest("a, button")) {
+      if (wide.matches) { S.preview = card.dataset.open; paintFeed(); }
+      else location.hash = `#/event/${card.dataset.open}`;
+    }
+  };
+  const renderCounts = () => { const b = view.querySelector('.filters [data-filter="saved"]'); if (b) b.textContent = `★ Избранное · ${Object.keys(S.saved).length}`; };
   paintFeed();
 
-  view.querySelectorAll(".filters [data-filter]").forEach((b) => (b.onclick = () => { S.filter = b.dataset.filter; S.shown = 20; renderRadar(view); }));
+  view.querySelectorAll(".filters [data-filter]").forEach((b) => (b.onclick = () => { S.filter = b.dataset.filter; S.topic = null; S.shown = 20; renderRadar(view); }));
   view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => {
     S.period = b.dataset.period; store.set("qleap.period", S.period); S.feed = null; S.shown = 20; renderRadar(view);
   }));
@@ -561,18 +716,47 @@ async function renderRadar(view) {
   };
 }
 
+const isoNow = () => new Date().toISOString().slice(0, 19);
+const isNew = (x) => !!(S.seenPrev && x.event.published && String(x.event.published).slice(0, 19) > S.seenPrev);
+const isWatched = (factor) => S.watch.includes(factor);
+const matchesWatch = (x) => (x.event.factors || []).some((f) => isWatched(f.factor));
+const persistSaved = () => store.set("qleap.saved", JSON.stringify(S.saved));
+const persistWatch = () => store.set("qleap.watch", JSON.stringify(S.watch));
+function toggleSaved(x) {
+  const id = x.event.id;
+  if (S.saved[id]) delete S.saved[id];
+  else S.saved[id] = { relevance: x.relevance, impact: x.impact, why: whyLine(x), reasons: [], saved_at: isoNow(),
+    event: { id, title: x.event.title, summary: x.event.summary, source_tag: x.event.source_tag, link: x.event.link,
+             published: x.event.published, is_synthetic: x.event.is_synthetic, factors: x.event.factors || [] } };
+  persistSaved();
+}
+
 function feedItem(x) {
   const ev = x.event;
   const cls = ["risk", "opportunity", "mixed"].includes(x.impact) ? x.impact : "watch";
   const also = (ev.also_reported_by || []).length;
   const alsoTitle = also ? ` title="Тот же сюжет: ${esc([...new Set(ev.also_reported_by.map((a) => a.source_tag))].join(", "))}"` : "";
-  const chips = (ev.factors || []).slice(0, 3).map((f) => `<span class="chip">${esc(f.label)}</span>`).join("");
-  return `<article class="item item--${cls}">
-    <div class="item__top">${impactTag(x.impact)}${ev.is_synthetic ? "" : `<span${alsoTitle}>${esc(ev.source_tag || "")}${also ? ` +${also}` : ""}</span>`}<span>${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag" title="Синтетическое событие для демонстрации">Демо</span>` : ""}${scoreBadge(x.relevance)}</div>
+  const chips = (ev.factors || []).slice(0, 3).map((f) => `<span class="chip${isWatched(f.factor) ? " chip--watch" : ""}">${isWatched(f.factor) ? "★ " : ""}${esc(f.label)}</span>`).join("");
+  const saved = !!S.saved[ev.id];
+  return `<article class="item item--${cls}${S.preview === ev.id ? " is-selected" : ""}" data-open="${esc(ev.id)}">
+    <div class="item__top">${impactTag(x.impact)}${isNew(x) ? `<span class="new-dot">Новое</span>` : ""}${ev.is_synthetic ? "" : `<span${alsoTitle}>${esc(ev.source_tag || "")}${also ? ` +${also}` : ""}</span>`}<span>${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag" title="Синтетическое событие для демонстрации">Демо</span>` : ""}${scoreBadge(x.relevance)}<button class="star${saved ? " is-on" : ""}" data-save="${esc(ev.id)}" title="${saved ? "Убрать из избранного" : "В избранное"}" aria-label="В избранное" aria-pressed="${saved}">${saved ? "★" : "☆"}</button></div>
     <a class="item__title" href="#/event/${esc(ev.id)}">${esc(ev.title)}</a>
     <div class="item__why">${esc(whyLine(x))}</div>
     <div class="item__foot"><div class="chips">${chips}</div><a class="btn btn--small" href="#/event/${esc(ev.id)}">Разобрать</a></div>
   </article>`;
+}
+
+function previewHtml(x) {
+  const ev = x.event, saved = !!S.saved[ev.id];
+  const sum = String(ev.summary || "").trim();
+  return `<div class="preview__head">${impactTag(x.impact)}${scoreBadge(x.relevance)}<button class="preview__close" id="previewClose" aria-label="Закрыть предпросмотр">×</button></div>
+    <h3 class="preview__title">${esc(ev.title)}</h3>
+    <div class="small muted">${esc(ev.is_synthetic ? "Демо-событие" : ev.source_tag || "")} · ${esc(fmtDate(ev.published))}${ev.link ? ` · <a href="${esc(ev.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}</div>
+    <div class="preview__block"><div class="preview__label">Почему это про вас</div><p>${esc(whyLine(x))}</p></div>
+    ${sum ? `<div class="preview__block"><div class="preview__label">Суть</div><p>${esc(short(sum, 460))}</p></div>` : ""}
+    ${(ev.factors || []).length ? `<div class="chips">${ev.factors.slice(0, 5).map((f) => `<span class="chip${isWatched(f.factor) ? " chip--watch" : ""}">${esc(f.label)}</span>`).join("")}</div>` : ""}
+    <div class="preview__actions"><a class="btn" href="#/event/${esc(ev.id)}">Полный разбор</a>
+      <button class="btn btn--ghost" data-save="${esc(ev.id)}">${saved ? "★ В избранном" : "☆ В избранное"}</button></div>`;
 }
 
 // ---------------------------------------------------------------- insight
