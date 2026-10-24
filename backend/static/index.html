@@ -25,20 +25,6 @@
       </nav>
     </div>
     <div class="alfa-header__right">
-      <div class="company-picker">
-        <button id="companyBtn" class="alfa-input alfa-input--compact company-picker__btn" type="button" aria-haspopup="listbox" aria-expanded="false" title="Компания"></button>
-        <div id="companyPop" class="company-picker__pop" hidden>
-          <h2 class="sidebar__title">Компания</h2>
-          <input id="companySearch" type="text" class="alfa-input" placeholder="Поиск по ID или отрасли..." aria-label="Поиск компании" />
-          <select id="companySize" class="alfa-input" aria-label="Размер компании">
-            <option value="">Любой размер</option>
-            <option value="large" selected>Крупные</option>
-            <option value="medium">Средние</option>
-            <option value="small">Малые</option>
-          </select>
-          <div id="companyList" class="company-list" role="listbox">Загрузка...</div>
-        </div>
-      </div>
       <span id="llmBadge" class="llm-badge" title="Режим AI-компонента"></span>
       <div class="alfa-user">
         <div class="alfa-user__avatar">ИВ</div>
@@ -50,7 +36,22 @@
     </div>
   </header>
 
-  <main id="view" class="app" tabindex="-1"></main>
+  <div class="shell">
+    <details id="companyPanel" class="company-panel" open>
+      <summary class="company-panel__sum"><span class="company-panel__title">Компания</span><span id="companyCur" class="company-panel__cur"></span></summary>
+      <div class="company-panel__body">
+        <input id="companySearch" type="text" class="alfa-input" placeholder="Поиск по ID или отрасли..." aria-label="Поиск компании" />
+        <select id="companySize" class="alfa-input" aria-label="Размер компании">
+          <option value="">Любой размер</option>
+          <option value="large" selected>Крупные</option>
+          <option value="medium">Средние</option>
+          <option value="small">Малые</option>
+        </select>
+        <div id="companyList" class="company-list" role="listbox" aria-label="Компании">Загрузка...</div>
+      </div>
+    </details>
+    <main id="view" class="app" tabindex="-1"></main>
+  </div>
 
   <aside id="drawer" class="drawer" aria-hidden="true">
     <div class="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
