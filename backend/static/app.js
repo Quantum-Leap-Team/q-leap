@@ -544,12 +544,11 @@ async function renderBriefPage(view, id) {
 // ---------------------------------------------------------------- radar
 async function renderRadar(view) {
   view.innerHTML = skeleton(1, "skeleton-row--s") + skeleton(4);
-  const trendP = api(`/api/v2/trends?company_id=${encodeURIComponent(S.companyId)}&period=${S.period === "all" ? "month" : S.period}&demo=${S.demo}`).then((r) => r.items).catch(() => []);
-  const [feed, ctx, trends] = await Promise.all([loadFeed(), getCtx(S.companyId), trendP]);
+  const [feed, ctx] = await Promise.all([loadFeed(), getCtx(S.companyId)]);
   const c = ctx.company;
   const all = feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE);
   const count = (f) => all.filter(f).length;
-  const nNew = count(isNew), nMine = count(matchesWatch), nSaved = Object.keys(S.saved).length;
+  const nNew = count(isNew), nSaved = Object.keys(S.saved).length;
   const facts = [
     ["Отрасль", `${c.okved_code} ${c.okved}`],
     ["Регион", c.region],
@@ -559,7 +558,7 @@ async function renderRadar(view) {
   ];
   const lastAt = S.status && S.status.news_refresh && S.status.news_refresh.last_at;
   const categories = [["all", "Все"], ["risk", "Риски"], ["opportunity", "Возможности"], ["watch", "Под наблюдением"],
-    ...(S.seenPrev ? [["new", `Новое · ${nNew}`]] : []), ...(S.watch.length ? [["mine", `Мои темы · ${nMine}`]] : []), ["saved", `★ Избранное · ${nSaved}`]];
+    ...(S.seenPrev ? [["new", `Новое · ${nNew}`]] : []), ["saved", `★ Избранное · ${nSaved}`]];
   view.innerHTML = `
     <div class="page-head">
       <div><h1>Бизнес-радар</h1><p>События, отобранные и упорядоченные под профиль вашей компании.</p></div>
@@ -577,7 +576,6 @@ async function renderRadar(view) {
       </div>
     </details>
     <div class="summary-line" id="sumLine"></div>
-    <div class="topics" id="topicsBox"></div>
     <div class="toolbar">
       <div class="seg" role="group" aria-label="Период">${["hour", "day", "week", "month", "all"].map((k) =>
         `<button class="seg__btn ${S.period === k ? "is-on" : ""}" data-period="${k}">${PERIOD_LABEL[k]}<span class="seg__n">${feed.period_counts[k]}</span></button>`).join("")}</div>
@@ -599,22 +597,8 @@ async function renderRadar(view) {
     <div id="briefBox"></div>
     <div class="radar-split" id="split"><div id="feedBox"></div><aside class="preview" id="previewBox" hidden aria-label="Предпросмотр события"></aside></div>`;
 
-  all.forEach((x) => (x.event.factors || []).forEach((f) => (FACTOR_LABEL[f.factor] = f.label)));
-  trends.forEach((t) => (FACTOR_LABEL[t.factor] = t.label));
   const wide = window.matchMedia("(min-width: 1280px)");
   const byId = (id) => all.find((x) => x.event.id === id) || S.saved[id];
-
-  const paintTopics = () => {
-    const list = [...trends];
-    S.watch.forEach((f) => { if (!list.some((t) => t.factor === f)) list.push({ factor: f, label: FACTOR_LABEL[f] || f, count: 0, delta: 0 }); });
-    list.sort((a, b) => (isWatched(b.factor) - isWatched(a.factor)));
-    $("#topicsBox").innerHTML = list.length ? `<span class="topics__label">Темы</span>${list.map((t) => `
-      <button class="topic${S.topic === t.factor ? " is-on" : ""}${isWatched(t.factor) ? " is-watched" : ""}" data-topic="${esc(t.factor)}"
-        title="${esc(t.label)}: ${t.count} упоминаний${t.relevant ? `, связь с вашей компанией ${Math.round(t.relevant * 100)}%` : ""}">
-        ${esc(t.label)} <b>${t.count}</b>${t.delta > 0 ? `<span class="topic__up">▲${t.delta}</span>` : t.delta < 0 ? `<span class="topic__down">▼${-t.delta}</span>` : ""}
-        <span class="topic__star" role="button" tabindex="0" data-watch="${esc(t.factor)}" title="${isWatched(t.factor) ? "Не отслеживать тему" : "Отслеживать тему"}">${isWatched(t.factor) ? "★" : "☆"}</span>
-      </button>`).join("")}${S.topic ? `<button class="btn btn--text" id="topicClear">Сбросить тему</button>` : ""}` : "";
-  };
 
   const paintPreview = () => {
     const box = $("#previewBox"), split = $("#split");
@@ -629,9 +613,8 @@ async function renderRadar(view) {
     const q = S.search.trim().toLowerCase();
     let byCat;
     if (S.filter === "saved") byCat = Object.values(S.saved).sort((a, b) => String(b.saved_at).localeCompare(String(a.saved_at)));
-    else byCat = all.filter((x) => S.filter === "all" || (S.filter === "new" ? isNew(x) : S.filter === "mine" ? matchesWatch(x)
+    else byCat = all.filter((x) => S.filter === "all" || (S.filter === "new" ? isNew(x)
       : x.impact === S.filter || (S.filter === "risk" && x.impact === "mixed")));
-    if (S.topic) byCat = byCat.filter((x) => (x.event.factors || []).some((f) => f.factor === S.topic));
     const items = q ? byCat.filter((x) => `${x.event.title} ${x.event.summary || ""} ${x.event.source_tag || ""} ${whyLine(x)}`.toLowerCase().includes(q)) : byCat;
     $("#sumLine").innerHTML = `<span><b>${all.length}</b>значимых</span><span><b>${count((x) => x.impact === "risk" || x.impact === "mixed")}</b>рисков</span>
       <span><b>${count((x) => x.impact === "opportunity")}</b>возможностей</span>${nNew ? `<span><b>${nNew}</b>новых с прошлого визита</span>` : ""}${feed.summary.merged_duplicates ? `<span>${feed.summary.merged_duplicates} повторов объединено</span>` : ""}`;
@@ -644,7 +627,7 @@ async function renderRadar(view) {
         S.period === "all" ? "" : `<button class="btn" data-setperiod="month">Показать за месяц</button>`);
     } else if (!items.length) {
       html = q ? emptyState("Ничего не найдено", `По запросу «${S.search.trim()}» событий нет. Попробуйте другое слово.`, `<button class="btn btn--ghost" data-clear-search>Сбросить поиск</button>`)
-        : emptyState(S.topic ? "По этой теме событий нет" : "В этой категории событий нет", S.topic ? "Сбросьте тему или выберите другой период." : "Выберите другую категорию.",
+        : emptyState("В этой категории событий нет", "Выберите другую категорию.",
           `<button class="btn btn--ghost" data-filter="all" data-reset-topic>Показать все</button>`);
     } else {
       const shown = items.slice(0, S.shown);
@@ -652,7 +635,7 @@ async function renderRadar(view) {
         ? `<div class="more"><button class="btn btn--ghost" id="moreBtn">Показать ещё ${Math.min(20, items.length - shown.length)} из ${items.length - shown.length}</button></div>` : ""}`;
     }
     $("#feedBox").innerHTML = html;
-    paintTopics(); paintPreview();
+    paintPreview();
     view.querySelectorAll("#feedBox [data-filter]").forEach((b) => (b.onclick = () => { S.filter = b.dataset.filter; S.topic = null; S.shown = 20; renderRadar(view); }));
     view.querySelectorAll("[data-setperiod]").forEach((b) => (b.onclick = () => { S.period = b.dataset.setperiod; store.set("qleap.period", S.period); S.feed = null; renderRadar(view); }));
     view.querySelectorAll("[data-clear-search]").forEach((b) => (b.onclick = () => { S.search = ""; $("#feedSearch").value = ""; paintFeed(); }));
@@ -664,11 +647,6 @@ async function renderRadar(view) {
   view.onclick = (e) => {
     const sv = e.target.closest("[data-save]");
     if (sv) { const x = byId(sv.dataset.save); if (x) { toggleSaved(x); paintFeed(); renderCounts(); } return; }
-    const w = e.target.closest("[data-watch]");
-    if (w) { e.stopPropagation(); const f = w.dataset.watch; S.watch = isWatched(f) ? S.watch.filter((z) => z !== f) : [...S.watch, f]; persistWatch(); renderRadar(view); return; }
-    const tp = e.target.closest("[data-topic]");
-    if (tp) { S.topic = S.topic === tp.dataset.topic ? null : tp.dataset.topic; S.shown = 20; paintFeed(); return; }
-    if (e.target.closest("#topicClear")) { S.topic = null; paintFeed(); return; }
     const card = e.target.closest("[data-open]");
     if (card && !e.target.closest("a, button")) {
       if (wide.matches) { S.preview = card.dataset.open; paintFeed(); }
