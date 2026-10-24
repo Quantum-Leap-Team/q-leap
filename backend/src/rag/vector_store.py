@@ -28,11 +28,18 @@ import time
 from pathlib import Path
 from typing import Any
 
-import faiss
 import numpy as np
 import pandas as pd
 
 from .embeddings import EMBED_DIM, MODEL_NAME, embed_texts
+
+
+def _faiss():
+    """Ленивый импорт FAISS. На macOS FAISS и PyTorch приносят каждый свою копию OpenMP;
+    если FAISS загрузить первым, кодирование эмбеддингов падает с segmentation fault.
+    Поэтому FAISS подключается только после того, как модель эмбеддингов уже работает."""
+    import faiss
+    return faiss
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 CMI_DIR = PROJECT_ROOT / "data" / "cmi_text"
@@ -224,6 +231,7 @@ def build_index(
     if arr.shape[1] != EMBED_DIM:
         print(f"[ERROR] Размерность {arr.shape[1]} != {EMBED_DIM}")
         return {}
+    faiss = _faiss()
     index = faiss.IndexFlatIP(
         EMBED_DIM
     )  # inner product = cosine, т.к. L2-нормализованы
@@ -261,7 +269,7 @@ class VectorStore:
     """Лениво загружаемый FAISS-индекс + чанки для поиска."""
 
     def __init__(self):
-        self._index: faiss.Index | None = None
+        self._index = None
         self._chunks: list[dict] | None = None
         self._meta: dict | None = None
 
@@ -272,7 +280,14 @@ class VectorStore:
                     f"FAISS-индекс не собран. Запустите: "
                     f"python -m backend.src.rag.vector_store build"
                 )
-            self._index = faiss.read_index(str(FAISS_PATH))
+            embed_texts(["прогрев"], show_progress=False)  # сначала PyTorch, потом FAISS (см. _faiss)
+            self._index = _faiss().read_index(str(FAISS_PATH))
+            if self._index.d != EMBED_DIM:
+                raise RuntimeError(
+                    f"FAISS-индекс собран под размерность {self._index.d}, а текущая модель "
+                    f"{MODEL_NAME} даёт {EMBED_DIM}. Пересоберите индекс: "
+                    f"python -m backend.src.rag.vector_store build --max-companies 120"
+                )
             self._chunks = []
             with CHUNKS_PATH.open(encoding="utf-8") as f:
                 for line in f:

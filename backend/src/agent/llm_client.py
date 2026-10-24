@@ -40,7 +40,17 @@ API_BASE_URLS = [
     "https://changellenge.up.railway.app/v1",  # резервный (требует VPN из РФ)
 ]
 
+_BASE_FROM_ENV = os.environ.get("ALPHA_API_BASE_URL", "").strip()
+if _BASE_FROM_ENV and _BASE_FROM_ENV not in API_BASE_URLS:
+    API_BASE_URLS.insert(0, _BASE_FROM_ENV)
+
 DEFAULT_MODEL = "z-ai/glm-5.3-flash"
+
+# Уровень рассуждений для reasoning-моделей (low | medium | high; пусто — не передавать).
+REASONING_EFFORT = os.environ.get("QLEAP_REASONING_EFFORT", "low").strip()
+# Запас токенов на скрытые рассуждения по провайдеру модели.
+REASONING_HEADROOM = {"z-ai": 3000, "deepseek": 3000, "moonshotai": 3000, "qwen": 2000, "google": 2000}
+_NO_REASONING_PARAM: set = set()
 
 # Если переменная не задана или содержит неизвестное имя — fallback на DEFAULT_MODEL.
 _DEFAULT_MODEL_FROM_ENV = os.environ.get("ALPHA_MODEL", "").strip()
@@ -89,13 +99,32 @@ class LLMClient:
         system: Optional[str] = None,
         max_tokens: int = 800,
         temperature: float = 0.4,
+        model: Optional[str] = None,
+        allow_mock_fallback: bool = True,
     ) -> dict:
         """Однотурновый chat completion. Возвращает dict с ключами:
         content, usage, model, cached, mock, elapsed_sec, cost_rub_est.
+
+        allow_mock_fallback=False — при сбое шлюза вернуть {"error": ...}
+        вместо заглушки (новый агент сам переключается на детерминированный
+        аналитик и честно показывает это пользователю).
         """
         if self.mock_mode:
+            if not allow_mock_fallback:
+                return {"error": "LLM не настроен (нет ALPHA_API_KEY)", "mock": True, "content": "",
+                        "usage": {}, "model": model or self.model, "cached": False,
+                        "elapsed_sec": 0.0, "cost_rub_est": 0.0}
             return self._mock_response(prompt, system)
 
+        prev_model = self.model
+        if model:
+            self.model = model
+        try:
+            return self._chat_real(prompt, system, max_tokens, temperature, allow_mock_fallback)
+        finally:
+            self.model = prev_model
+
+    def _chat_real(self, prompt, system, max_tokens, temperature, allow_mock_fallback):
         # Кеш.
         cache_key = self._cache_key(prompt, system, max_tokens, temperature)
         if self.use_cache:
@@ -110,12 +139,19 @@ class LLMClient:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
 
+        # «Рассуждающие» модели (GLM-5.3, DeepSeek, Kimi) тратят max_tokens на скрытые
+        # рассуждения: при малом лимите ответ приходит пустым. Поэтому:
+        #  1) просим низкий уровень рассуждений (если шлюз не принимает параметр — повторяем без него);
+        #  2) даём запас лимита сверх длины ожидаемого ответа.
+        budget = max_tokens + REASONING_HEADROOM.get(self.model.split("/")[0], 0)
         payload = {
             "model": self.model,
             "messages": messages,
-            "max_tokens": max_tokens,
+            "max_tokens": budget,
             "temperature": temperature,
         }
+        if REASONING_EFFORT and self.model not in _NO_REASONING_PARAM:
+            payload["reasoning"] = {"effort": REASONING_EFFORT}
 
         last_err = None
         for base in API_BASE_URLS:
@@ -129,16 +165,26 @@ class LLMClient:
                         "Authorization": f"Bearer {self.api_key}",
                         "Content-Type": "application/json",
                     },
-                    timeout=90,
+                    timeout=120,
                 )
                 elapsed = time.time() - t0
+                if r.status_code in (400, 422) and "reasoning" in payload:
+                    # Шлюз не понимает параметр reasoning — запоминаем и повторяем без него.
+                    _NO_REASONING_PARAM.add(self.model)
+                    payload.pop("reasoning", None)
+                    r = requests.post(url, json=payload, timeout=120, headers={
+                        "Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"})
+                    elapsed = time.time() - t0
                 if r.status_code != 200:
                     last_err = f"{r.status_code}: {r.text[:200]}"
                     continue
                 data = r.json()
-                content = (
-                    data.get("choices", [{}])[0].get("message", {}).get("content", "")
-                ).strip()
+                choice = data.get("choices", [{}])[0]
+                content = (choice.get("message", {}).get("content") or "").strip()
+                if not content and choice.get("finish_reason") == "length":
+                    last_err = ("ответ пуст: лимит токенов израсходован на рассуждения модели "
+                                f"(max_tokens={budget})")
+                    break
                 usage = data.get("usage", {})
                 result = {
                     "content": content,
@@ -157,7 +203,11 @@ class LLMClient:
                 last_err = str(exc)
                 continue
 
-        # Все шлюзы упали — fallback на mock, чтобы пайплайн не падал.
+        # Все шлюзы упали.
+        if not allow_mock_fallback:
+            return {"error": f"Шлюз LLM недоступен: {last_err}", "mock": False, "content": "",
+                    "usage": {}, "model": self.model, "cached": False,
+                    "elapsed_sec": 0.0, "cost_rub_est": 0.0}
         print(f"[LLMClient] Все шлюзы недоступны ({last_err}). Переключаюсь на mock.")
         return self._mock_response(prompt, system, fallback_reason=last_err)
 

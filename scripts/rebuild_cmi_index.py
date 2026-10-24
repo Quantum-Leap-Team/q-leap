@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-OUT = Path("/home/z/my-project/data/cmi_text")
+OUT = Path(__file__).resolve().parent.parent / "data" / "cmi_text"
 entries = []
 for jf in sorted(OUT.glob("*.json")):
     if jf.name == "_index.json":

@@ -1,12 +1,12 @@
 {
-  "build_time_sec": 48.6,
-  "total_chunks": 323,
-  "embedding_dim": 384,
-  "embedding_model": "paraphrase-multilingual-MiniLM-L12-v2",
+  "build_time_sec": 61.5,
+  "total_chunks": 233,
+  "embedding_dim": 1024,
+  "embedding_model": "BAAI/bge-m3",
   "by_type": {
     "cmi_report": 203,
-    "company_profile": 120
+    "company_profile": 30
   },
-  "chunks_path": "/home/user/qleap/data/vector_index/chunks.jsonl",
-  "faiss_path": "/home/user/qleap/data/vector_index/faiss.index"
+  "chunks_path": "/Users/eva/q-leap/data/vector_index/chunks.jsonl",
+  "faiss_path": "/Users/eva/q-leap/data/vector_index/faiss.index"
 }

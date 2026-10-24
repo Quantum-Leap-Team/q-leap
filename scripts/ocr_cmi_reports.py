@@ -11,8 +11,8 @@ OCR 9 PDF-отчётов ЦМИ (Приложение 2 кейса Альфа-Х
      - data/cmi_text/_index.json      — сводный индекс всех отчётов
 
 Запуск:
-  python /home/z/my-project/scripts/ocr_cmi_reports.py
-  python /home/z/my-project/scripts/ocr_cmi_reports.py --dpi 300 --only Бонд_Бриф
+  python scripts/ocr_cmi_reports.py
+  python scripts/ocr_cmi_reports.py --dpi 300 --only Бонд_Бриф
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from PIL import Image
 # Конфигурация
 # --------------------------------------------------------------------------- #
 
-PROJECT_ROOT = Path("/home/z/my-project")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 UPLOAD_DIR = PROJECT_ROOT / "upload"
 OUTPUT_DIR = PROJECT_ROOT / "data" / "cmi_text"
 TESSDATA_DIR = PROJECT_ROOT / "tessdata"

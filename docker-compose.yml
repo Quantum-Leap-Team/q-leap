@@ -15,6 +15,7 @@ services:
     volumes:
       - ./data:/app/data
       - llm_cache:/app/data/llm_cache
+      - hf_cache:/root/.cache/huggingface   # модель эмбеддингов (bge-m3 ~2.3 ГБ) скачивается один раз
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 30s
@@ -24,3 +25,4 @@ services:
 
 volumes:
   llm_cache:
+  hf_cache:

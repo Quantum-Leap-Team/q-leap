@@ -21,7 +21,7 @@ Enriched-профиль содержит:
   - Деривированные рисковые метрики (NEGATIVEMARK, FTS_FLAG, FACTORING)
 
 Запуск:
-  python /home/z/my-project/scripts/build_company_profiles.py
+  python scripts/build_company_profiles.py
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ import pandas as pd
 # Конфигурация
 # --------------------------------------------------------------------------- #
 
-PROJECT_ROOT = Path("/home/z/my-project")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 UPLOAD_DIR = PROJECT_ROOT / "upload"
 OUT_DIR = PROJECT_ROOT / "data" / "enriched"
 DB_PATH = PROJECT_ROOT / "data" / "alpha_hack.db"
@@ -91,7 +91,8 @@ ALFA_PRODUCT_CATALOG = {
     "CL_PRODUCT_DEP_MARK": "Депозиты",
     "CL_PRODUCT_ZPP_MARK": "Зарплатный проект",
     "FACTORING_MARK":     "Факторинг",
-    "FTS_FLAG":           "ВЭД (валютно-обменные операции)",
+    # FTS_FLAG — признак наличия компании в базе ФТС (ВЭД), а не продукт банка;
+    # учитывается как экспозиция в backend/src/core/context.py.
 }
 
 

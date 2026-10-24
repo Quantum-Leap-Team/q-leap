@@ -1,0 +1,372 @@
+"""
+API v2: персональная лента, агентные инсайты, уточняющие вопросы, обратная связь,
+метрики качества и прозрачность (инструменты агента, аудит).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from collections import Counter
+from datetime import datetime
+from typing import Optional
+
+import pandas as pd
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from ...agent.insight_agent import INSIGHTS_DIR, InsightAgent, ask, load_insight
+from ...agent.llm import AgentLLM
+from ...agent.tools import AUDIT_FILE, REGISTRY
+from ...core.context import build_context, fmt_rub
+from ...core.data import DATA_DIR, RUNTIME_DIR, clean, get_store
+from ...core.news_service import REFRESH_STATUS, add_user_event, all_events, get_event, refresh_rss
+from ...core.ranking import rank_events, score_event
+from ...core.research import get_research
+from ...core.taxonomy import FACTORS, ROLE_LENSES, SECTION_NAMES, okved_section
+
+router = APIRouter()
+FEEDBACK_FILE = RUNTIME_DIR / "feedback" / "feedback.jsonl"
+UID_RE = re.compile(r"^U_\d{1,9}$")
+
+DEMO_TARGETS = [
+    ("Импорт из Китая", lambda r: "КИТАЙ" in str(r.get("FTS_COUNTRY_NAME") or "")),
+    ("Фарма-дистрибуция", lambda r: str(r.get("MAINOKVED_CODE") or "").startswith(("46.46", "21"))),
+    ("Металлургия / сырьё", lambda r: str(r.get("MAINOKVED_CODE") or "").startswith(("24", "07", "06", "19"))),
+    ("Девелопмент / стройка", lambda r: str(r.get("MAINOKVED_CODE") or "").startswith(("41", "42", "68"))),
+    ("Ритейл", lambda r: str(r.get("MAINOKVED_CODE") or "").startswith("47")),
+    ("Транспорт и логистика", lambda r: str(r.get("MAINOKVED_CODE") or "").startswith(("49", "50", "52"))),
+    ("Производство", lambda r: str(r.get("MAINOKVED_CODE") or "")[:2] in {f"{i:02d}" for i in range(10, 34)}),
+]
+
+
+def _check_uid(uid: str) -> None:
+    if not UID_RE.match(uid or ""):
+        raise HTTPException(400, "Некорректный идентификатор компании")
+    if not get_store().has(uid):
+        raise HTTPException(404, f"Компания {uid} не найдена")
+
+
+def _role(role: Optional[str]) -> str:
+    return role if role in ROLE_LENSES else "cfo"
+
+
+def _company_item(r: pd.Series) -> dict:
+    code = clean(r.get("MAINOKVED_CODE"))
+    return {
+        "id": r["SYNTHETIC_U"],
+        "okved": clean(r.get("MAINOKVED_NAME")),
+        "okved_code": code,
+        "section_name": SECTION_NAMES.get(okved_section(code) or "", None),
+        "region": clean(r.get("REGION")),
+        "revenue": clean(r.get("REVENUE_COMPANY")),
+        "revenue_fmt": fmt_rub(clean(r.get("REVENUE_COMPANY"))),
+        "group_revenue_fmt": fmt_rub(clean(r.get("group_revenue"))),
+        "group_size": int(r.get("group_size") or 1),
+        "is_large_business": bool(r.get("is_large_business")),
+        "cl_type": clean(r.get("CL_TYPE")),
+        "fts": bool(str(r.get("FTS_COUNTRY_NAME") or "").strip() not in ("", "None", "nan")),
+    }
+
+
+# --------------------------------------------------------------------------- #
+@router.get("/status")
+def status():
+    store = get_store()
+    df = store.profiles
+    research = get_research()
+    return {
+        "llm": AgentLLM().status(),
+        "profiles_source": store.source.split("/")[-1],
+        "companies": int(len(df)),
+        "large_business": int(df["is_large_business"].sum()),
+        "graph_source": store.graph_source,
+        "research_chunks": len(research.chunks),
+        "research_mode": research.mode,
+        "events": len(all_events()),
+        "real_events": len(all_events(include_demo=False)),
+        "news_refresh": REFRESH_STATUS,
+        "roles": {k: v["label"] for k, v in ROLE_LENSES.items()},
+    }
+
+
+@router.get("/companies")
+def companies(segment: str = Query("large", description="large | all"),
+              q: Optional[str] = None, limit: int = Query(40, ge=1, le=200)):
+    df = get_store().profiles
+    if segment == "large":
+        df = df[df["is_large_business"]]
+    if q:
+        ql = q.lower()
+        mask = (df["SYNTHETIC_U"].str.lower().str.contains(ql, regex=False)
+                | df["MAINOKVED_NAME"].fillna("").str.lower().str.contains(ql, regex=False)
+                | df["REGION"].fillna("").str.lower().str.contains(ql, regex=False))
+        df = df[mask]
+    df = df.sort_values("group_revenue", ascending=False)
+    return {"total": int(len(df)), "items": [_company_item(r) for _, r in df.head(limit).iterrows()]}
+
+
+@router.get("/companies/demo")
+def demo_companies():
+    """Разнообразные крупные компании для демонстрации: лента у каждой своя."""
+    df = get_store().profiles
+    pool = df[df["is_large_business"]].sort_values("group_revenue", ascending=False)
+    if len(pool) < 5:
+        pool = df.sort_values("REVENUE_COMPANY", ascending=False).head(400)
+    picks, used = [], set()
+    for label, cond in DEMO_TARGETS:
+        for _, r in pool.iterrows():
+            if r["SYNTHETIC_U"] in used or not cond(r):
+                continue
+            item = _company_item(r)
+            item["demo_label"] = label
+            picks.append(item)
+            used.add(r["SYNTHETIC_U"])
+            break
+    return {"items": picks}
+
+
+@router.get("/companies/{uid}/context")
+def company_context(uid: str, role: Optional[str] = None):
+    _check_uid(uid)
+    return build_context(uid, role=_role(role))
+
+
+@router.get("/feed")
+def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=1, le=100),
+         include_noise: bool = False, demo: bool = Query(True, description="Включать синтетические демо-события")):
+    _check_uid(company_id)
+    t0 = time.time()
+    role = _role(role)
+    ctx = build_context(company_id, role=role)
+    events = all_events(include_demo=demo)
+    ranked = rank_events(ctx, events, include_noise=include_noise)
+    noise = sum(1 for e in events if e.get("is_noise"))
+    top = ranked[:limit]
+    impacts = Counter(x["impact"] for x in top[:10] if x["relevance"] >= 45)
+    return {
+        "company": ctx["company"],
+        "role": role,
+        "role_label": ROLE_LENSES[role]["label"],
+        "exposures": ctx["exposures"][:8],
+        "summary": {
+            "total_events": len(events),
+            "filtered_noise": noise,
+            "merged_duplicates": sum(1 for e in events if e.get("duplicate_of")),
+            "relevant": sum(1 for x in ranked if x["relevance"] >= 45),
+            "risks": impacts.get("risk", 0),
+            "opportunities": impacts.get("opportunity", 0),
+            "mixed": impacts.get("mixed", 0),
+        },
+        "items": [{**{k: v for k, v in x.items() if k != "event"},
+                   "event": {k: x["event"].get(k) for k in
+                             ("id", "title", "summary", "source_tag", "link", "published", "kind",
+                              "is_synthetic", "category", "factors", "sectors", "importance", "numbers",
+                              "also_reported_by")}}
+                  for x in top],
+        "elapsed_ms": int((time.time() - t0) * 1000),
+    }
+
+
+class EventIn(BaseModel):
+    text: str = Field(..., min_length=10, max_length=4000, description="Текст новости или ссылка на статью")
+    title: Optional[str] = Field(None, max_length=300)
+    company_id: Optional[str] = None
+    role: Optional[str] = None
+
+
+@router.post("/events")
+def create_event(body: EventIn):
+    try:
+        card = add_user_event(body.text, body.title)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, f"Не удалось загрузить новость: {exc}")
+    out = {"event": card}
+    if body.company_id:
+        _check_uid(body.company_id)
+        ctx = build_context(body.company_id, role=_role(body.role))
+        out["score"] = score_event(ctx, card)
+    return out
+
+
+class InsightIn(BaseModel):
+    company_id: str
+    event_id: str
+    role: Optional[str] = "cfo"
+    offline: bool = Field(False, description="Принудительно без LLM (детерминированный аналитик)")
+
+
+@router.post("/insights")
+def create_insight(body: InsightIn):
+    _check_uid(body.company_id)
+    if get_event(body.event_id) is None:
+        raise HTTPException(404, "Событие не найдено")
+    agent = InsightAgent(llm=AgentLLM(force_offline=body.offline))
+    return agent.run(body.company_id, body.event_id, role=_role(body.role))
+
+
+@router.get("/insights/{iid}")
+def get_insight(iid: str):
+    res = load_insight(iid)
+    if res is None:
+        raise HTTPException(404, "Инсайт не найден")
+    return res
+
+
+class AskIn(BaseModel):
+    question: str = Field(..., min_length=2, max_length=500)
+
+
+@router.post("/insights/{iid}/ask")
+def ask_insight(iid: str, body: AskIn):
+    res = load_insight(iid)
+    if res is None:
+        raise HTTPException(404, "Инсайт не найден")
+    return ask(res, body.question)
+
+
+class FeedbackIn(BaseModel):
+    insight_id: Optional[str] = None
+    company_id: Optional[str] = None
+    event_id: Optional[str] = None
+    rating: int = Field(..., ge=-1, le=1)
+    section: Optional[str] = Field(None, max_length=50)
+    comment: Optional[str] = Field(None, max_length=1000)
+    role: Optional[str] = None
+
+
+@router.post("/feedback")
+def feedback(body: FeedbackIn):
+    FEEDBACK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    rec = {"ts": datetime.now().isoformat(timespec="seconds"), **body.model_dump()}
+    with FEEDBACK_FILE.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return {"ok": True}
+
+
+@router.get("/metrics")
+def metrics():
+    """Метрики качества контента, персонализации и AI-компонентов (критерий 08)."""
+    ins = []
+    if INSIGHTS_DIR.exists():
+        for p in sorted(INSIGHTS_DIR.glob("ins_*.json"))[-500:]:
+            try:
+                ins.append(json.loads(p.read_text(encoding="utf-8")))
+            except Exception:
+                continue
+    fb = []
+    if FEEDBACK_FILE.exists():
+        fb = [json.loads(line) for line in FEEDBACK_FILE.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def avg(xs):
+        xs = [x for x in xs if x is not None]
+        return round(sum(xs) / len(xs), 3) if xs else None
+
+    issues = Counter(i["code"] for r in ins for i in r.get("checks", {}).get("issues", []))
+    return {
+        "insights": len(ins),
+        "content_quality": {
+            "grounding_ratio_avg": avg([r["confidence"].get("grounding_ratio") for r in ins]),
+            "bank_view_coverage": avg([1.0 if r["bank_view"].get("available") else 0.0 for r in ins]),
+            "confidence_high_share": avg([1.0 if r["confidence"]["level"] == "high" else 0.0 for r in ins]),
+            "critic_issues": dict(issues.most_common()),
+            "self_correction_rate": avg([1.0 if r["checks"]["iterations"] > 1 else 0.0 for r in ins]),
+        },
+        "ai_components": {
+            "llm_share": avg([1.0 if r["mode"] == "llm" else 0.0 for r in ins]),
+            "latency_sec_avg": avg([r["usage"]["elapsed_sec"] for r in ins]),
+            "cost_rub_avg": avg([r["usage"]["cost_rub"] for r in ins]),
+            "cost_rub_total": round(sum(r["usage"]["cost_rub"] for r in ins), 3),
+        },
+        "personalization": {
+            "relevance_avg": avg([r["relevance"]["relevance"] for r in ins]),
+            "distinct_companies": len({r["company_id"] for r in ins}),
+            "roles": dict(Counter(r["role"] for r in ins)),
+        },
+        "feedback": {
+            "total": len(fb),
+            "positive_share": avg([1.0 if f["rating"] > 0 else 0.0 for f in fb]),
+            "by_section": dict(Counter(f.get("section") or "общая" for f in fb if f["rating"] < 0)),
+        },
+    }
+
+
+@router.post("/news/refresh")
+def news_refresh():
+    """Обновить RSS-кеш (источники с разрешённым автоматическим сбором)."""
+    try:
+        res = refresh_rss()
+        REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"),
+                              last_fetched=res.get("fetched"), last_error=None)
+        return {**res, "events": len(all_events()), "real_events": len(all_events(include_demo=False))}
+    except Exception as exc:
+        raise HTTPException(502, f"Не удалось обновить RSS: {exc}")
+
+
+@router.get("/research/reports")
+def research_reports():
+    return {"mode": get_research().mode, "items": get_research().reports()}
+
+
+@router.get("/research/chunk")
+def research_chunk(id: str):
+    ch = get_research().get(id)
+    if ch is None:
+        raise HTTPException(404, "Фрагмент не найден")
+    return ch
+
+
+@router.get("/model/provenance")
+def model_provenance():
+    """Откуда факторы, отраслевые веса и фильтр шума — и как они проверены."""
+    from ...core.taxonomy import sensitivity_source
+    root = DATA_DIR
+    def _j(path):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+    fe = _j(root / "model" / "factor_evidence.json") or []
+    noise = _j(root / "eval" / "noise_report.json")
+    hold = (noise or {}).get("splits", {}).get("holdout", {}).get("Гибрид: правила + LLM для неочевидных") \
+        or (noise or {}).get("splits", {}).get("holdout", {}).get("Правила")
+    return {
+        "factors": {
+            "total": len(FACTORS),
+            "by_basis": dict(Counter(r["basis"] for r in fe)),
+            "items": [{"factor": r["factor"], "label": r["label"], "basis": r["basis"],
+                       "reports": len(r["reports"]), "bank_view_chunks": r["bank_view_chunks"]} for r in fe],
+        },
+        "sensitivity": sensitivity_source(),
+        "noise": {
+            "method": "Правила (шаблоны служебных публикаций + отсутствие признаков влияния); "
+                      "неочевидные случаи — LLM gemma, если задан ключ",
+            "evaluated": noise is not None,
+            "gold": (noise or {}).get("gold"),
+            "labelled": (noise or {}).get("labelled"),
+            "holdout": hold,
+        },
+    }
+
+
+@router.get("/factors")
+def factors():
+    return FACTORS
+
+
+@router.get("/agent/tools")
+def agent_tools():
+    return {"tools": REGISTRY.describe(),
+            "policy": "Только read-only инструменты из allowlist; вызовы журналируются; "
+                      "в LLM передаются обезличенные идентификаторы и агрегаты"}
+
+
+@router.get("/agent/audit")
+def agent_audit(limit: int = Query(50, ge=1, le=500)):
+    if not AUDIT_FILE.exists():
+        return {"items": []}
+    lines = AUDIT_FILE.read_text(encoding="utf-8").splitlines()[-limit:]
+    return {"items": [json.loads(x) for x in reversed(lines) if x.strip()]}

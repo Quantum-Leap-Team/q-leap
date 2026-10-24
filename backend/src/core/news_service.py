@@ -1,0 +1,198 @@
+"""
+Единый источник событий: RSS-кеш + демо-события + события, введённые
+пользователем. Все события проходят через классификатор events.classify,
+результат кешируется в памяти по id события.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Optional
+
+from .data import DATA_DIR, get_store
+from .events import classify, event_id
+
+RSS_CACHE = DATA_DIR / "news_cache" / "all_news.json"
+DEMO_EVENTS = DATA_DIR / "demo_news" / "events_demo.json"
+# Снимок RSS в репозитории: лента работает «из коробки», даже без доступа к сети.
+RSS_SNAPSHOT = DATA_DIR / "news_snapshot" / "all_news_snapshot.json"
+# Накопительный архив всех скачанных новостей: лента показывает последние дни, а не одну выгрузку.
+RSS_ARCHIVE = DATA_DIR / "news_archive" / "news_archive.jsonl"
+MARKET_EVENTS = DATA_DIR / "news_cache" / "market_events.json"
+FEED_DAYS = int(os.environ.get("QLEAP_FEED_DAYS", "30"))
+FEED_MAX = int(os.environ.get("QLEAP_FEED_MAX", "600"))
+
+
+def _rss_path() -> Path:
+    if RSS_ARCHIVE.exists():
+        return RSS_ARCHIVE
+    return RSS_CACHE if RSS_CACHE.exists() else RSS_SNAPSHOT
+
+
+def _read_rss(path: Path) -> list[dict]:
+    if path.suffix == ".jsonl":
+        rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    else:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    dated = sorted(rows, key=lambda x: x.get("published") or "", reverse=True)
+    if dated and dated[0].get("published"):
+        newest = dated[0]["published"][:10]
+        try:
+            cutoff = (datetime.fromisoformat(newest) - timedelta(days=FEED_DAYS)).date().isoformat()
+            dated = [x for x in dated if (x.get("published") or newest)[:10] >= cutoff]
+        except ValueError:
+            pass
+    return dated[:FEED_MAX]
+
+_lock = threading.Lock()
+_cache: dict[str, dict] = {}
+_user_events: dict[str, dict] = {}
+_mtimes: dict[str, float] = {}
+
+
+def _regions() -> list[str]:
+    try:
+        df = get_store().profiles
+        return sorted({r for r in df["REGION"].dropna().unique().tolist() if isinstance(r, str)})
+    except Exception:
+        return []
+
+
+def _load_raw() -> list[dict]:
+    items: list[dict] = []
+    rss = _rss_path()
+    if rss.exists():
+        for x in _read_rss(rss):
+            items.append({"title": x.get("title", ""), "summary": x.get("summary", ""),
+                          "source": x.get("source_id", ""), "source_tag": x.get("source_tag", ""),
+                          "link": x.get("link", ""), "published": x.get("published"), "kind": "rss"})
+    if MARKET_EVENTS.exists():
+        for x in json.loads(MARKET_EVENTS.read_text(encoding="utf-8")):
+            items.append({"title": x["title"], "summary": x.get("summary", ""), "source": x.get("source_id", ""),
+                          "source_tag": x.get("source_tag", ""), "link": x.get("link", ""),
+                          "published": x.get("published"), "kind": "market"})
+    if DEMO_EVENTS.exists():
+        for x in json.loads(DEMO_EVENTS.read_text(encoding="utf-8")).get("items", []):
+            items.append({"title": x["title"], "summary": x.get("summary", ""), "source": "demo",
+                          "source_tag": "Демо-событие", "link": "", "published": x.get("published"),
+                          "kind": "demo"})
+    return items
+
+
+def _stale() -> bool:
+    for p in (_rss_path(), DEMO_EVENTS, MARKET_EVENTS):
+        m = p.stat().st_mtime if p.exists() else 0.0
+        if _mtimes.get(str(p)) != m:
+            return True
+    return False
+
+
+def all_events(include_demo: bool = True) -> list[dict]:
+    events = _all_events()
+    return events if include_demo else [e for e in events if e.get("kind") != "demo"]
+
+
+def _all_events() -> list[dict]:
+    with _lock:
+        if not _cache or _stale():
+            regions = _regions()
+            _cache.clear()
+            for raw in _load_raw():
+                card = classify(raw["title"], raw["summary"], source=raw["source"],
+                                source_tag=raw["source_tag"], link=raw["link"],
+                                published=raw["published"], kind=raw["kind"], regions=regions)
+                _cache[card["id"]] = card
+            for p in (_rss_path(), DEMO_EVENTS, MARKET_EVENTS):
+                _mtimes[str(p)] = p.stat().st_mtime if p.exists() else 0.0
+            from .noise_llm import apply_cached
+            apply_cached(list(_cache.values()))
+            from .dedup import cluster
+            cluster(list(_cache.values()))
+        return list(_cache.values()) + list(_user_events.values())
+
+
+def refine_noise_with_llm() -> int:
+    """Доклассификация неочевидных новостей LLM (вызывается в фоне при старте и после обновления RSS)."""
+    from .noise_llm import refine_cards
+    with _lock:
+        cards = list(_cache.values())
+    return refine_cards(cards)
+
+
+def get_event(eid: str) -> Optional[dict]:
+    all_events()
+    return _cache.get(eid) or _user_events.get(eid)
+
+
+def add_user_event(text: str, title: Optional[str] = None) -> dict:
+    """Новость по запросу пользователя: текст или ссылка на статью (проверка на новых событиях)."""
+    from .article import fetch_article, is_url
+    text = (text or "").strip()
+    link, source_tag, published = "", "Введено пользователем", None
+    if is_url(text):
+        art = fetch_article(text)
+        link, source_tag, published = art["link"], art["source_tag"], art["published"]
+        title, text = title or art["title"], art["text"]
+    title = (title or text.split(".")[0])[:200]
+    card = classify(title, text if text != title else "", source="user", source_tag=source_tag,
+                    link=link, published=published or datetime.now().isoformat(timespec="seconds"),
+                    kind="user", regions=_regions())
+    card["id"] = event_id(title, link or text)
+    if card.get("noise_ambiguous"):
+        try:
+            from .noise_llm import refine_cards
+            refine_cards([card])
+        except Exception as exc:
+            print(f"[news] LLM-проверка шума недоступна: {exc}")
+    with _lock:
+        _user_events[card["id"]] = card
+    return card
+
+
+def refresh_rss() -> dict:
+    """Скачать свежие RSS (официальные фиды, где автоматический сбор разрешён)."""
+    from ..news.market_events import fetch_market_events
+    from ..news.rss_parser import fetch_all_feeds
+    items = fetch_all_feeds()
+    try:
+        market = fetch_market_events()
+    except Exception as exc:
+        print(f"[news] рыночные события недоступны: {exc}")
+        market = []
+    with _lock:
+        _cache.clear()
+    all_events()
+    return {"fetched": len(items), "market_events": len(market), "llm_reclassified": refine_noise_with_llm()}
+
+
+# ---------------------------------------------------------------------------
+# Автоматическое обновление ленты
+# ---------------------------------------------------------------------------
+REFRESH_STATUS: dict = {"enabled": False, "interval_min": None, "last_at": None,
+                        "last_fetched": None, "last_error": None}
+
+
+def _refresh_loop(interval_min: float) -> None:
+    while True:
+        try:
+            res = refresh_rss()
+            REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"),
+                                  last_fetched=res.get("fetched"), last_error=None)
+        except Exception as exc:
+            REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"),
+                                  last_error=str(exc)[:200])
+        time.sleep(interval_min * 60)
+
+
+def start_auto_refresh() -> None:
+    """Фоновое обновление RSS раз в QLEAP_RSS_REFRESH_MIN минут (0 — выключено)."""
+    interval = float(os.environ.get("QLEAP_RSS_REFRESH_MIN", "30"))
+    if interval <= 0 or REFRESH_STATUS["enabled"]:
+        return
+    REFRESH_STATUS.update(enabled=True, interval_min=interval)
+    threading.Thread(target=_refresh_loop, args=(interval,), daemon=True).start()

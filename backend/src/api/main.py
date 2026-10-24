@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .routes import companies, insights, news, cmi, llm
+from .routes import companies, insights, news, cmi, llm, v2
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 STATIC_DIR = PROJECT_ROOT / "backend" / "static"
@@ -43,11 +43,11 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# CORS — фронтенд может быть на другом порту в dev-режиме.
+# CORS — фронтенд обслуживается тем же хостом; для dev можно расширить через env.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],   # в проде сузить
-    allow_credentials=True,
+    allow_origins=[o for o in os.environ.get("CORS_ORIGINS", "http://localhost:8000").split(",") if o],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -58,11 +58,32 @@ app.include_router(insights.router, prefix="/api/insights", tags=["insights"])
 app.include_router(news.router, prefix="/api/news", tags=["news"])
 app.include_router(cmi.router, prefix="/api/cmi-reports", tags=["cmi"])
 app.include_router(llm.router, prefix="/api/llm", tags=["llm"])
+app.include_router(v2.router, prefix="/api/v2", tags=["v2: персональная лента и агент"])
 
 
 # --------------------------------------------------------------------------- #
 # Health + статика
 # --------------------------------------------------------------------------- #
+
+@app.on_event("startup")
+def _warmup():
+    """Прогрев: профили, граф, индекс аналитики и классификация событий — до первого запроса."""
+    try:
+        from ..core.data import get_store
+        from ..core.news_service import all_events
+        from ..core.research import get_research
+        get_store()
+        all_events()
+        # Модель эмбеддингов грузится в фоне: сервис сразу отвечает (BM25),
+        # а гибридный поиск включается, как только модель готова.
+        import threading
+        threading.Thread(target=get_research()._ensure_dense, daemon=True).start()
+        from ..core.news_service import refine_noise_with_llm, start_auto_refresh
+        threading.Thread(target=refine_noise_with_llm, daemon=True).start()
+        start_auto_refresh()  # первый сбор RSS сразу, затем по расписанию
+    except Exception as exc:  # сервис должен подняться даже при неполных данных
+        print(f"[startup] прогрев не завершён: {exc}")
+
 
 @app.get("/health", tags=["meta"])
 def health():
