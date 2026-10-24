@@ -78,7 +78,9 @@ def _warmup():
         # а гибридный поиск включается, как только модель готова.
         import threading
         threading.Thread(target=get_research()._ensure_dense, daemon=True).start()
+        from ..core import semantic
         from ..core.news_service import start_auto_refresh
+        semantic.warm_async(lambda: [e for e in all_events() if not e.get("duplicate_of")])
         start_auto_refresh()  # первый сбор RSS сразу, затем по расписанию
     except Exception as exc:  # сервис должен подняться даже при неполных данных
         print(f"[startup] прогрев не завершён: {exc}")
