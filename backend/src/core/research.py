@@ -214,7 +214,10 @@ class ResearchIndex:
             cache = CACHE_DIR / f"research_{h}.npy"
             if cache.exists():
                 self._dense = np.load(cache)
-            else:
+                if not np.isfinite(self._dense).all():  # битый кеш — пересчитаем
+                    cache.unlink()
+                    self._dense = None
+            if self._dense is None:
                 self._dense = np.array(embed_texts(texts, batch_size=16, show_progress=False), dtype=np.float32)
                 CACHE_DIR.mkdir(parents=True, exist_ok=True)
                 np.save(cache, self._dense)
@@ -240,7 +243,10 @@ class ResearchIndex:
         if use_dense and self._ensure_dense():
             try:
                 qv = np.array(self._embed([query], show_progress=False), dtype=np.float32)[0]
-                dense_scores = self._dense @ qv
+                with np.errstate(all="ignore"):  # на macOS (Accelerate) numpy шумит предупреждениями при корректном результате
+                    dense_scores = self._dense @ qv
+                if not np.isfinite(dense_scores).all():
+                    raise ValueError("в эмбеддингах есть NaN/inf")
                 rankings.append(np.argsort(-dense_scores))
             except Exception as exc:  # модель недоступна — работаем на BM25
                 print(f"[research] dense-поиск отключён: {exc}")
