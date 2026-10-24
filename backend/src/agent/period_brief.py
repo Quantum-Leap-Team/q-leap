@@ -95,11 +95,28 @@ def _evidence(ctx: dict, ranked: list[dict]) -> tuple[dict, dict, list[dict]]:
             seen.add(h["id"])
             bank[f"B{len(bank) + 1}"] = {
                 "id": h["id"], "title": h.get("title"), "date": h.get("date"), "stale": bool(h.get("stale")),
-                "quote": (h.get("view_quotes") or [h["text"][:300]])[0], "factors": h.get("factors", []),
+                "quote": tidy_quote((h.get("view_quotes") or [h["text"][:300]])[0]), "factors": h.get("factors", []),
             }
     exposures = [{"key": f"X{i}", "factor": e["factor"], "short": e["short"], "weight": e["weight"],
                   "direction": e["direction_text"]} for i, e in enumerate(ctx["exposures"][:6], 1)]
     return events, bank, exposures
+
+
+def tidy_quote(q: str) -> str:
+    """Цитата из OCR-отчёта начинается и обрывается посреди предложения — подрезаем до целых предложений."""
+    q = re.sub(r"\s+", " ", q or "").strip()
+    q = re.sub(r"^[А-ЯЁA-Z]\s+(?=[А-ЯЁ])", "", q)  # одиночная буква-артефакт OCR перед предложением
+    parts = re.split(r"(?<=[.!?])\s+", q)
+    if len(parts) > 1 and not re.match(r"[«\"A-ZА-ЯЁ0-9]", parts[0]):
+        parts = parts[1:]  # обрывок предложения в начале
+    if not re.search(r"[.!?»\"]$", parts[-1]):
+        if len(parts) > 1:
+            parts = parts[:-1]  # обрывок в конце
+        else:
+            cut = max(parts[0].rfind(c) for c in ",;:")
+            parts = [parts[0][:cut].rstrip() + "…"] if cut > 40 else parts
+    out = " ".join(parts).strip()
+    return out if len(out) > 40 else q
 
 
 def _prompt(ctx: dict, role: str, period: str, events: dict, bank: dict, exposures: list[dict]) -> str:
@@ -167,6 +184,17 @@ def _validate(data: dict, events: dict, bank: dict) -> Optional[dict]:
     }
 
 
+def _events_word(n: int) -> str:
+    form = "событие" if n % 10 == 1 and n % 100 != 11 else "события" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "событий"
+    return f"{n} {form}"
+
+
+def _first_clause(why: str) -> str:
+    """Для сводки на правилах: короткая причина без технических скобок («ОКВЭД 46.51, «…»»)."""
+    why = re.sub(r"\s*\([^)]*\)", "", why or "").strip().rstrip(".")
+    return why.split("; ")[0][:160]
+
+
 def _rules_brief(ranked: list[dict], events: dict, bank: dict) -> dict:
     """Сводка без LLM: группировка по главному фактору, тексты — из объяснений ранжирования."""
     groups: "OrderedDict[str, list[str]]" = OrderedDict()
@@ -179,8 +207,8 @@ def _rules_brief(ranked: list[dict], events: dict, bank: dict) -> dict:
         impacts = {events[k]["impact"] for k in ks}
         impact = "mixed" if {"risk", "opportunity"} <= impacts else lead["impact"]
         bk = [b for b, v in bank.items() if f in v["factors"]][:1]
-        themes.append({"title": f"{label}: {len(ks)} {'событие' if len(ks) == 1 else 'событий'}", "impact": impact,
-                       "text": f"{lead['title']}. {lead['why']}.", "events": ks[:4], "bank": bk})
+        themes.append({"title": f"{label}: {_events_word(len(ks))}", "impact": impact,
+                       "text": f"{lead['title']}. {_first_clause(lead['why'])}.", "events": ks[:4], "bank": bk})
         (risks if lead["impact"] == "risk" else opps if lead["impact"] == "opportunity" else []).append(
             {"text": lead["why"], "severity": "medium", "events": ks[:2]})
     return {

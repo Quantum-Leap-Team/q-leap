@@ -911,3 +911,48 @@ table.t tr:last-child td { border-bottom: none; }
   .origin-link::after { content: " (" attr(href) ")"; font-size: 11px; color: #666; word-break: break-all; }
   details > summary { list-style: none; }
 }
+
+/* ---------- АДАПТИВ: финальные правки (должны идти после всех правил) ---------- */
+html, body { max-width: 100%; }
+.app, .radar-grid > *, .ins-grid > *, .home-grid > *, .item > * { min-width: 0; }
+.item__title, .claim__text, .brief h2, .theme p { overflow-wrap: anywhere; }
+
+@media (max-width: 1200px) {
+  .radar-grid .profile-card { order: 2; }       /* сначала лента, потом профиль */
+  .radar-grid > section { order: 1; }
+}
+
+@media (max-width: 768px) {
+  .alfa-header { padding: 8px 12px; gap: 8px; }
+  .alfa-header__left { width: 100%; flex-direction: column; align-items: stretch; gap: 6px; flex-shrink: 1; min-width: 0; }
+  .alfa-nav { overflow-x: auto; gap: 18px; padding: 2px 0 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .alfa-nav::-webkit-scrollbar { display: none; }
+  .alfa-header__right { width: 100%; gap: 8px; justify-content: space-between; }
+  .company-picker { flex: 1 1 auto; max-width: none; }
+  .alfa-user { padding: 0; }
+  .alfa-user__info { display: none; }
+  .company-picker__pop { position: fixed; left: 8px; right: 8px; bottom: 8px; top: auto; width: auto; max-height: 78vh; z-index: 200; }
+  .page-head h1 { font-size: 22px; }
+  .item { grid-template-columns: 1fr; gap: 8px; padding: 14px; }
+  .item .score { width: 40px; height: 40px; font-size: 13px; }
+  .item__top { flex-direction: column; gap: 6px; }
+  .item__foot { flex-direction: column; align-items: stretch; }
+  .item__foot .btn { text-align: center; }
+  .period__brief { margin-left: 0; width: 100%; }
+  .brief__head { flex-direction: column; }
+  .brief__foot { flex-direction: column; align-items: stretch; }
+  .brief__cols { grid-template-columns: 1fr; }
+  .report-bar { flex-wrap: wrap; }
+  .feed-summary { gap: 10px 16px; flex-wrap: wrap; }
+  .q { padding: 16px; }
+  .ins-hero { padding: 16px; }
+  .ins-hero h1 { font-size: 18px; }
+  .action { grid-template-columns: 1fr; gap: 6px; }
+  .product { flex-direction: column; align-items: stretch; gap: 10px; }
+  table.t { display: block; overflow-x: auto; }
+  table.t th, table.t td { min-width: 110px; }
+  .scen { grid-template-columns: 1fr; }
+  .chain { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .chain__arrow { display: none; }
+  .chain__node { max-width: 100%; }
+}

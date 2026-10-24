@@ -37,6 +37,7 @@ from typing import Any, Optional
 from ..core.data import RUNTIME_DIR
 from ..core.taxonomy import FACTORS, ROLE_LENSES
 from .llm import AgentLLM, sanitize_external
+from .period_brief import tidy_quote
 from .playbook import play, scenarios
 from .tools import REGISTRY
 
@@ -235,7 +236,8 @@ class InsightAgent:
                                  "field": "payments"}
         for i, b in enumerate(st.get("bank", []), 1):
             E[f"B{i}"] = {"type": "bank_research", "title": b["title"], "date": b["date"], "stale": b["stale"],
-                          "text": b["text"], "chunk_id": b["id"], "view_quotes": b.get("view_quotes", [])}
+                          "text": b["text"], "chunk_id": b["id"],
+                          "view_quotes": [tidy_quote(q) for q in b.get("view_quotes", [])]}
         for i, r in enumerate(st.get("related", []), 1):
             e2 = r["event"]
             demo_mark = "[ДЕМО-СОБЫТИЕ, НЕ РЕАЛЬНАЯ НОВОСТЬ] " if e2.get("is_synthetic") else ""
@@ -726,6 +728,23 @@ def save_insight(res: dict) -> None:
                                                          encoding="utf-8")
     except Exception:
         pass
+
+
+def find_insight(company_id: str, event_id: str, role: str, max_age_h: float = 24.0) -> Optional[dict]:
+    """Тот же разбор (компания + событие + роль) за последние сутки — не пересчитываем и не плодим дубли в истории."""
+    if not INSIGHTS_DIR.exists():
+        return None
+    now = datetime.now().timestamp()
+    for p in sorted(INSIGHTS_DIR.glob("ins_*.json"), key=lambda x: x.stat().st_mtime, reverse=True)[:300]:
+        if now - p.stat().st_mtime > max_age_h * 3600:
+            break
+        try:
+            d = load_insight(p.stem)
+        except Exception:
+            continue
+        if d and d.get("company_id") == company_id and d.get("event_id") == event_id and d.get("role") == role:
+            return d
+    return None
 
 
 def load_insight(iid: str) -> Optional[dict]:
