@@ -1141,3 +1141,6 @@ table.t th { color: var(--alfa-text-muted); }
 .btn--ghost:hover:not(:disabled) { background: #E6E8EB; }
 .panel .btn--ghost, .q .btn--ghost, .brief .btn--ghost { background: var(--alfa-bg); }
 .radar-widget__item:hover { background: #FFFFFF; border-color: transparent; }
+
+.profile-fold__body { grid-template-columns: 1fr; }
+@media (min-width: 900px) { .profile-fold__body .facts-list { columns: 2; column-gap: 32px; } .profile-fold__body .facts-list li { break-inside: avoid; } }
