@@ -81,12 +81,28 @@ function scoreBadge(v) {
 const impactTag = (i) => `<span class="impact impact--${esc(i)}">${IMPACT[i] || "Под наблюдением"}</span>`;
 const originTag = (o) => `<span class="origin origin--${esc(o)}">${ORIGIN[o] || o}</span>`;
 
+// Ссылки на основания вывода: вместо кодов (N1, F:okved, X:construction) — понятные подписи.
+const MONTHS = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+const monthYear = (d) => { const m = String(d || "").match(/^(\d{4})-(\d{2})/); return m ? `${MONTHS[+m[2] - 1]} ${m[1]}` : ""; };
+function refInfo(id) {
+  const v = S.insight && S.insight.evidence && S.insight.evidence[id];
+  const t = v && v.type;
+  const title = v ? v.title : id;
+  if (t === "news") return { label: "Новость", cls: "news", tip: title };
+  if (t === "related_news") return { label: "Связанная новость", cls: "news", tip: title };
+  if (t === "bank_research") return { label: monthYear(v.date) ? `Отчёт банка · ${monthYear(v.date)}` : "Отчёт банка", cls: "bank", tip: title };
+  if (t === "exposure") return { label: short(String(title).replace(/^Экспозиция:\s*/, ""), 26), cls: "data", tip: `Фактор влияния на компанию: ${String(title).replace(/^Экспозиция:\s*/, "")}` };
+  if (t === "counterparty") return { label: short(title, 26), cls: "data", tip: title };
+  if (t === "company") return { label: short(title, 26), cls: "data", tip: `Данные о компании: ${title}` };
+  return { label: id, cls: "data", tip: title };
+}
+
 function refs(ids) {
   if (!ids || !ids.length) return "";
-  return `<span class="refs">${ids.map((id) => {
-    const cls = id.startsWith("B") || id.startsWith("Q") ? "ref ref--bank" : id.startsWith("N") || id.startsWith("R") ? "ref ref--news" : "ref";
-    return `<button class="${cls}" data-ev="${esc(id)}" title="Открыть источник">${esc(id)}</button>`;
-  }).join("")}</span>`;
+  const uniq = [...new Set(ids)];
+  const shown = uniq.slice(0, 3), rest = uniq.slice(3);
+  const chip = (id) => { const r = refInfo(id); return `<button class="ref ref--${r.cls}" data-ev="${esc(id)}" title="${esc(r.tip)}. Нажмите, чтобы открыть источник">${esc(r.label)}</button>`; };
+  return `<span class="refs">${shown.map(chip).join("")}${rest.length ? `<button class="ref ref--more" data-ev="${esc(rest[0])}" title="${esc(rest.map((id) => refInfo(id).tip).join("; "))}">+${rest.length}</button>` : ""}</span>`;
 }
 
 // Одна понятная строка «почему это про вас» вместо технической цепочки.
@@ -304,8 +320,8 @@ async function runBrief(refresh) {
 
 function briefRefs(d, ev, bk) {
   const chips = [
-    ...(ev || []).map((id) => d.events[id] && `<a class="ref ref--event" href="#/event/${esc(d.events[id].id)}" title="${esc(d.events[id].title)}">${esc(id)}</a>`),
-    ...(bk || []).map((id) => d.bank[id] && `<span class="ref ref--bank" title="${esc(d.bank[id].title + ", " + d.bank[id].date)}">${esc(id)}</span>`),
+    ...(ev || []).map((id) => d.events[id] && `<a class="ref ref--news" href="#/event/${esc(d.events[id].id)}" title="${esc(d.events[id].title)}">${esc(short(d.events[id].source_tag || "Новость", 18))}</a>`),
+    ...(bk || []).map((id) => d.bank[id] && `<span class="ref ref--bank" title="${esc(d.bank[id].title + ", " + d.bank[id].date)}">Отчёт банка · ${esc(monthYear(d.bank[id].date))}</span>`),
   ].filter(Boolean);
   return chips.length ? `<span class="refs">${chips.join("")}</span>` : "";
 }
@@ -605,8 +621,8 @@ async function renderInsight(view, d) {
           ${d.bank_view.note ? `<div class="note note--warn">${esc(d.bank_view.note)}</div>` : ""}
         </section>
         <section class="q"><details class="fold fold--plain"><summary><b>Источники и доказательства</b> (${evList.length})</summary>
-          <ul class="evidence">${evList.map(([id, v]) => `<li><button data-ev="${esc(id)}"><span class="evidence__id">${esc(id)}</span><span><span class="evidence__title">${esc(v.title)}</span><br><span class="evidence__meta">${v.cross_source ? `Тот же сюжет: ${esc(v.source || "")}` : evType(v)}${v.date ? `, ${esc(v.date)}` : ""}${v.stale ? ", устарел" : ""}${v.synthetic ? ", демо" : ""}</span></span></button></li>`).join("")}</ul>
-          <div class="legend">Метки утверждений: ${originTag("fact")} подтверждено новостью ${originTag("bank")} аналитика банка ${originTag("ai")} вывод модели</div>
+          <ul class="evidence">${evList.map(([id, v]) => `<li><button data-ev="${esc(id)}"><span class="evidence__id">${esc(refInfo(id).label)}</span><span><span class="evidence__title">${esc(v.title)}</span><br><span class="evidence__meta">${v.cross_source ? `Тот же сюжет: ${esc(v.source || "")}` : evType(v)}${v.date ? `, ${esc(v.date)}` : ""}${v.stale ? ", устарел" : ""}${v.synthetic ? ", демо" : ""}</span></span></button></li>`).join("")}</ul>
+          <div class="legend">Подписи рядом с утверждениями показывают основания вывода: новость, данные вашей компании или отчёт банка. Нажмите на подпись, чтобы открыть источник. Метки: ${originTag("fact")} подтверждено новостью ${originTag("bank")} аналитика банка ${originTag("ai")} вывод модели</div>
         </details></section>
 
         <section class="q ask"><div class="q__head"><h2>Уточнить</h2></div>
