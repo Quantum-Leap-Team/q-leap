@@ -140,30 +140,43 @@ async function init() {
   route();
 }
 
+let companyUi = null;
+
 function initCompanyPicker(demoItems) {
-  const btn = $("#companyBtn"), pop = $("#companyPop"), list = $("#companyList");
+  const panel = $("#companyPanel"), cur = $("#companyCur"), list = $("#companyList");
   const search = $("#companySearch"), size = $("#companySize");
+  const desktop = window.matchMedia("(min-width: 1201px)");
   const sizeLabel = { large: "крупный", medium: "средний", small: "малый" };
-  const meta = (x) => `${esc(short(x.demo_label || x.okved || "?", 48))} · ${esc(sizeLabel[x.size_band] || x.size_band || "")} · ${esc(x.region || "")}`;
-  const setBtn = (label) => { btn.textContent = `${S.companyId}${label ? " · " + short(label, 28) : ""} ▾`; };
+  const meta = (x) => `${esc(short(x.demo_label || x.okved || "?", 60))} · ${esc(sizeLabel[x.size_band] || x.size_band || "")} · ${esc(x.region || "")}`;
   const known = {};
   demoItems.forEach((x) => (known[x.id] = x));
-  setBtn((known[S.companyId] || {}).demo_label);
-  if (!known[S.companyId]) api(`/api/v2/companies?q=${encodeURIComponent(S.companyId)}&limit=1`).then((r) => { if (r.items[0]) setBtn(r.items[0].okved); }).catch(() => {});
+  const label = (id) => (known[id] || {}).demo_label || (known[id] || {}).okved || "";
+  const paint = () => {
+    cur.textContent = `${S.companyId}${label(S.companyId) ? " · " + short(label(S.companyId), 26) : ""}`;
+    list.querySelectorAll(".company-item").forEach((el) => el.classList.toggle("company-item--active", el.dataset.uid === S.companyId));
+  };
+  const toggle = $("#companyToggle");
+  const setOpen = (v) => { panel.classList.toggle("is-open", v); toggle.setAttribute("aria-expanded", String(v)); };
+  const sync = () => setOpen(desktop.matches);  // на широком экране панель всегда раскрыта, на узком — сворачивается
+  sync(); desktop.addEventListener("change", sync);
+  toggle.onclick = () => { if (!desktop.matches) setOpen(!panel.classList.contains("is-open")); };
+  if (!known[S.companyId]) api(`/api/v2/companies?q=${encodeURIComponent(S.companyId)}&limit=1`).then((r) => { if (r.items[0]) { known[S.companyId] = r.items[0]; paint(); } }).catch(() => {});
 
   const pick = (id) => {
     S.companyId = id; store.set("qleap.company", id); S.feed = null;
-    setBtn((known[id] || {}).demo_label || (known[id] || {}).okved);
-    close(); route();
+    paint();
+    if (!desktop.matches) setOpen(false);
+    route();
   };
   const render = (items) => {
-    list.innerHTML = items.map((x) => `<div class="company-item${x.id === S.companyId ? " company-item--active" : ""}" role="option" tabindex="0" data-uid="${esc(x.id)}">
+    list.innerHTML = items.map((x) => `<div class="company-item" role="option" tabindex="0" data-uid="${esc(x.id)}">
       <div class="company-item__id">${esc(x.id)}${x.demo_label ? ` <span class="demo-tag">Демо</span>` : ""}</div>
       <div class="company-item__meta">${meta(x)}</div></div>`).join("") || `<div class="company-item__meta">Ничего не найдено</div>`;
     list.querySelectorAll(".company-item").forEach((el) => {
       el.onclick = () => pick(el.dataset.uid);
       el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(el.dataset.uid); } };
     });
+    paint();
   };
   let seq = 0;
   const load = async () => {
@@ -180,13 +193,11 @@ function initCompanyPicker(demoItems) {
       render([...demos, ...r.items.filter((x) => !ids.has(x.id))]);
     } catch (e) { if (my === seq) list.innerHTML = `<div class="company-item__meta">Ошибка: ${esc(e.message)}</div>`; }
   };
-  const open = () => { pop.hidden = false; btn.setAttribute("aria-expanded", "true"); load(); search.focus(); };
-  const close = () => { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); };
-  btn.onclick = () => (pop.hidden ? open() : close());
-  document.addEventListener("click", (e) => { if (!pop.hidden && !e.target.closest(".company-picker")) close(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { close(); btn.focus(); } });
   let t; search.oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
   size.onchange = load;
+  companyUi = { set(id) { S.companyId = id; store.set("qleap.company", id); paint(); } };
+  paint();
+  load();
 }
 
 function setActive(name) {
@@ -339,7 +350,7 @@ async function renderHistory(view) {
 
 async function renderBriefPage(view, id) {
   const d = await api(`/api/v2/briefs/${encodeURIComponent(id)}`);
-  if (d.company_id !== S.companyId) { S.companyId = d.company_id; $("#companyBtn").textContent = `${d.company_id} ▾`; store.set("qleap.company", d.company_id); }
+  if (d.company_id !== S.companyId) companyUi && companyUi.set(d.company_id);
   view.innerHTML = `${reportBar(d.id, `Сводка за ${PERIOD_LABEL[d.period].toLowerCase()}: ${d.company_id}`)}<div id="briefBox"></div>`;
   renderBrief(d);
   view.querySelectorAll("[data-pdf]").forEach((b) => (b.onclick = () => printReport(b.dataset.pdf)));
@@ -363,11 +374,12 @@ async function renderRadar(view) {
   view.innerHTML = `
     <div class="page-head"><div>
       <h1>Бизнес-радар</h1>
-      <p>События отобраны и упорядочены под профиль компании и интересы финансового директора. Смените компанию вверху — лента перестроится.</p>
+      <p>События отобраны и упорядочены под профиль компании и интересы финансового директора. Выберите компанию слева — лента перестроится.</p>
     </div></div>
     <div class="radar-grid">
-      <aside class="panel profile-card">
-        <div class="profile-card__name">${esc(c.id)} · ${esc(short(c.okved, 60))}</div>
+      <details class="panel profile-fold">
+        <summary><span class="profile-fold__name">${esc(c.id)} · ${esc(short(c.okved, 70))}</span><span class="small muted">Профиль и чувствительность к факторам</span></summary>
+        <div class="profile-fold__body">
         <ul class="facts-list">${facts.map(([k, v]) => `<li><span class="k">${k}</span><span>${esc(v || "—")}</span></li>`).join("")}</ul>
         <div class="exp">
           <div class="exp__title">Чувствительность к факторам</div>
@@ -379,7 +391,8 @@ async function renderRadar(view) {
           <div class="small muted" style="margin-top:8px">Красный — рост фактора вредит, зелёный — помогает. Наведите на строку, чтобы увидеть, из каких данных это следует.</div>
         </div>
         ${ctx.data_quality.length ? `<div class="note">${ctx.data_quality.map(esc).join("<br>")}</div>` : ""}
-      </aside>
+        </div>
+      </details>
       <section>
         <div class="feed-summary">
           <span><strong>${feed.summary.relevant}</strong>значимых событий</span>
@@ -502,7 +515,7 @@ function claimList(items, fallbackOrigin) {
 
 async function renderInsight(view, d) {
   S.insight = d;
-  if (d.company_id !== S.companyId) { S.companyId = d.company_id; $("#companyBtn").textContent = `${d.company_id} ▾`; store.set("qleap.company", d.company_id); }
+  if (d.company_id !== S.companyId) companyUi && companyUi.set(d.company_id);
   const ctx = await getCtx(d.company_id).catch(() => null);
   const ev = d.event;
   const topReason = (d.relevance.reasons || []).find((r) => r.type === "factor");

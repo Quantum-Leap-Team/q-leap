@@ -403,7 +403,7 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
 .radar-widget .btn { margin-top: 14px; width: 100%; }
 
 /* ---------- RADAR / FEED ---------- */
-.radar-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
+.radar-grid { display: flex; flex-direction: column; gap: 12px; }
 .profile-card { position: sticky; top: 80px; max-height: calc(100vh - 96px); overflow-y: auto; }
 .profile-card__name { font-size: 16px; font-weight: 600; margin-bottom: 12px; color: var(--alfa-red); }
 
@@ -826,16 +826,6 @@ table.t tr:last-child td { border-bottom: none; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-/* ---------- COMPANY PICKER (поиск + размер + список) ---------- */
-.company-picker { position: relative; flex: 0 1 320px; min-width: 0; }
-.company-picker__btn { text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.company-picker__pop {
-  position: absolute; right: 0; top: calc(100% + 8px); z-index: 50;
-  width: min(380px, 92vw); max-height: 80vh; display: flex; flex-direction: column;
-  background: #FFFFFF; border: 1px solid var(--alfa-border); border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16); padding: 16px;
-}
-.company-picker__pop[hidden] { display: none; }
 .sidebar__title { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--alfa-text-muted); }
 .company-list { overflow-y: auto; flex: 1; min-height: 120px; }
 .company-item { padding: 10px 8px; border-radius: 8px; cursor: pointer; }
@@ -927,11 +917,9 @@ html, body { max-width: 100%; }
   .alfa-header__left { width: 100%; flex-direction: column; align-items: stretch; gap: 6px; flex-shrink: 1; min-width: 0; }
   .alfa-nav { overflow-x: auto; gap: 18px; padding: 2px 0 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .alfa-nav::-webkit-scrollbar { display: none; }
-  .alfa-header__right { width: 100%; gap: 8px; justify-content: space-between; }
-  .company-picker { flex: 1 1 auto; max-width: none; }
+  .alfa-header__right { position: absolute; top: 10px; right: 12px; width: auto; flex: none; }
   .alfa-user { padding: 0; }
   .alfa-user__info { display: none; }
-  .company-picker__pop { position: fixed; left: 8px; right: 8px; bottom: 8px; top: auto; width: auto; max-height: 78vh; z-index: 200; }
   .page-head h1 { font-size: 22px; }
   .item { grid-template-columns: 1fr; gap: 8px; padding: 14px; }
   .item .score { width: 40px; height: 40px; font-size: 13px; }
@@ -956,3 +944,45 @@ html, body { max-width: 100%; }
   .chain__arrow { display: none; }
   .chain__node { max-width: 100%; }
 }
+
+/* ---------- ЛЕВАЯ ПАНЕЛЬ КОМПАНИИ ---------- */
+.shell { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; max-width: 1760px; margin: 0 auto; padding: 16px 16px 0; align-items: start; }
+.shell > .app { padding: 0; margin: 0; max-width: none; min-height: calc(100vh - 96px); }
+.company-panel { position: sticky; top: 80px; background: var(--alfa-bg-card); border-radius: 12px; box-shadow: var(--alfa-shadow); padding: 18px; }
+.company-panel__sum { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; width: 100%; margin-bottom: 12px; cursor: default; pointer-events: none; }
+.company-panel__title { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--alfa-text-muted); }
+.company-panel__cur { display: none; font-size: 13px; color: var(--alfa-red); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.company-panel__body { display: flex; flex-direction: column; max-height: calc(100vh - 96px - 76px); min-height: 0; }
+.company-panel .alfa-input { margin-bottom: 8px; flex: none; }
+.company-panel select.alfa-input { height: 40px; }
+.company-list { flex: 1 1 auto; min-height: 140px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; margin: 4px -8px 0; padding: 0 8px; }
+@media (max-width: 1200px) {
+  .shell { grid-template-columns: 1fr; padding: 8px; gap: 8px; }
+  .company-panel { position: static; padding: 12px 14px; }
+  .company-panel__sum { cursor: pointer; pointer-events: auto; margin-bottom: 0; }
+  .company-panel.is-open .company-panel__sum { margin-bottom: 12px; }
+  .company-panel__cur { display: inline; flex: 1; text-align: right; }
+  .company-panel__sum::after { content: "▾"; color: var(--alfa-text-muted); }
+  .company-panel:not(.is-open) .company-panel__body { display: none; }
+  .company-panel__body { max-height: 60vh; }
+  .shell > .app { min-height: 0; }
+}
+@media print { .company-panel { display: none !important; } .shell { display: block; padding: 0; } }
+.company-item { padding: 10px 8px; border-radius: 8px; cursor: pointer; }
+.company-item:hover, .company-item:focus { background: var(--alfa-bg); outline: none; }
+.company-item--active { background: #FDEBEC; }
+.company-item__id { color: var(--alfa-red); font-weight: 600; font-size: 15px; }
+.company-item__meta { color: var(--alfa-text-muted); font-size: 13px; line-height: 1.35; margin-top: 2px; }
+
+/* профиль компании на радаре — сворачиваемый блок над лентой (сама компания выбирается слева) */
+.profile-fold { padding: 0; }
+.profile-fold > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 14px 20px; }
+.profile-fold > summary::-webkit-details-marker { display: none; }
+.profile-fold > summary::after { content: "▾"; color: var(--alfa-text-muted); }
+.profile-fold[open] > summary::after { content: "▴"; }
+.profile-fold__name { font-size: 16px; font-weight: 600; color: var(--alfa-red); flex: 1 1 auto; min-width: 0; }
+.profile-fold__body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 32px; padding: 0 20px 18px; }
+.profile-fold__body .exp { margin-top: 0; padding-top: 0; border-top: 0; }
+.profile-fold__body .note { grid-column: 1 / -1; }
+@media (max-width: 900px) { .profile-fold__body { grid-template-columns: 1fr; } }
+
