@@ -1,0 +1,32 @@
+# PyTorch CPU-only
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# Основные
+requests==2.32.3
+pandas==2.2.3
+numpy==2.1.3
+pyarrow==26.0.0
+python-dotenv==1.0.1
+
+# OCR
+PyMuPDF==1.26.7
+pytesseract==0.3.13
+Pillow==11.0.0
+
+# RAG / ML
+sentence-transformers==6.2.0
+faiss-cpu==1.15.1
+transformers==5.20.2
+torch==2.14.1+cpu
+
+# Agent
+langgraph==0.2.62
+
+# News
+feedparser==6.0.14
+beautifulsoup4==4.14.3
+
+# API
+fastapi==0.128.0
+uvicorn==0.44.0
+pydantic==2.10.4

@@ -1,0 +1,176 @@
+version: "3"
+
+# Taskfile — кросс-платформенная альтернатива Makefile (https://taskfile.dev).
+# Установка: https://taskfile.dev/installation/
+#   macOS:    brew install go-task/tap/go-task
+#   Linux:    sh -c "$(curl --location https://taskfile.dev/install.sh)"
+#   Windows:  scoop install task
+#
+# Использование:
+#   task --list              # показать все команды
+#   task up                  # запустить docker compose
+#   task smoke               # smoke-тесты
+#   task e2e-real            # e2e с реальным LLM (нужен ALPHA_API_KEY в .env)
+#   task index -- MAX_COMPANIES=500   # передать переменную
+
+vars:
+  PYTHON: python
+  PIP: "{{.PYTHON}} -m pip"
+  PORT: "8000"
+  HOST: "127.0.0.1"
+  COMPANY: U_92
+  EVENT: "ЦБ РФ сохранил ключевую ставку на уровне 14%"
+
+# Загружаем .env (если есть) — ALPHA_API_KEY и т.п.
+dotenv:
+  - .env
+
+tasks:
+  default:
+    desc: Показать список команд (alias для --list)
+    cmds:
+      - task --list
+
+  # ============================================================
+  # Docker / запуск
+  # ============================================================
+
+  build:
+    desc: Собрать Docker-образ
+    cmds:
+      - docker compose build
+
+  up:
+    desc: Запустить через docker compose (detached)
+    cmds:
+      - docker compose up -d --build
+
+  down:
+    desc: Остановить контейнеры
+    cmds:
+      - docker compose down
+
+  logs:
+    desc: Логи контейнера (tail -f)
+    cmds:
+      - docker compose logs -f backend
+
+  ps:
+    desc: Статус контейнеров
+    cmds:
+      - docker compose ps
+
+  health:
+    desc: Проверить /health запущенного сервиса
+    cmds:
+      - curl -fsS http://{{.HOST}}:{{.PORT}}/health | {{.PYTHON}} -m json.tool
+
+  # ============================================================
+  # Локальная разработка (без Docker)
+  # ============================================================
+
+  install:
+    desc: Установить Python-зависимости локально
+    cmds:
+      - "{{.PIP}} install -r backend/requirements.txt"
+
+  dev:
+    desc: Запустить backend локально (uvicorn --reload)
+    cmds:
+      - uvicorn backend.src.api.main:app --reload --port {{.PORT}}
+
+  # ============================================================
+  # Preprocessing (пересборка данных с нуля)
+  # ============================================================
+
+  ocr:
+    desc: OCR 9 PDF ЦМИ (~5 мин на CPU)
+    cmds:
+      - "{{.PYTHON}} scripts/ocr_cmi_reports.py"
+
+  profiles:
+    desc: Enriched-профили компаний (~15 сек)
+    cmds:
+      - "{{.PYTHON}} scripts/build_company_profiles.py"
+
+  index:
+    desc: FAISS-индекс (передайте MAX_COMPANIES=500 для отладочного размера)
+    cmds:
+      - "{{.PYTHON}} -m backend.src.rag.vector_store build"
+    preconditions:
+      - sh: test -f data/enriched/company_profiles.parquet
+        msg: "Сначала запустите 'task profiles'"
+
+  news:
+    desc: Скачать свежие RSS-новости
+    cmds:
+      - "{{.PYTHON}} -m backend.src.news.rss_parser --fetch"
+
+  # ============================================================
+  # Тесты
+  # ============================================================
+
+  smoke:
+    desc: Smoke-тесты данных (без LLM)
+    cmds:
+      - "{{.PYTHON}} scripts/test_pipeline.py --no-llm"
+
+  check-imports:
+    desc: Проверить что все импорты покрываются requirements.txt
+    cmds:
+      - "{{.PYTHON}} scripts/check_imports.py"
+
+  e2e:
+    desc: End-to-end тест пайплайна (mock LLM, без запроса к API)
+    cmds:
+      - >-
+        {{.PYTHON}} scripts/run_insight_pipeline.py
+        --company {{.COMPANY}}
+        "--event" "{{.EVENT}}"
+        --seed 42
+
+  e2e-real:
+    desc: End-to-end тест с реальным LLM (нужен ALPHA_API_KEY в .env)
+    cmds:
+      - >-
+        {{.PYTHON}} scripts/run_insight_pipeline.py
+        --company {{.COMPANY}}
+        "--event" "{{.EVENT}}"
+        --api-key "$ALPHA_API_KEY"
+
+  # ============================================================
+  # Cleanup
+  # ============================================================
+
+  clean:
+    desc: Удалить кеши (LLM cache, news cache, __pycache__)
+    cmds:
+      - rm -f data/llm_cache/*.json
+      - rm -f data/news_cache/*.json
+      - find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+
+  clean-all:
+    desc: Полная очистка + удаление FAISS-индекса и parquet
+    cmds:
+      - task: clean
+      - rm -f data/vector_index/*
+      - rm -f data/enriched/*.parquet
+      - 'echo "Запустите: task ocr profiles index news"'
+
+  # ============================================================
+  # Демо / показ жюри
+  # ============================================================
+
+  demo:
+    desc: Полный demo-сценарий — запустить backend + проверить + показать URL
+    cmds:
+      - task: up
+      - 'echo "Жду 10 сек пока стартует..."'
+      - sleep 10
+      - task: health
+      - 'echo "UI: http://{{.HOST}}:{{.PORT}}/"'
+
+  demo-stop:
+    desc: Остановить demo
+    cmds:
+      - task: down

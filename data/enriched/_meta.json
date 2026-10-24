@@ -1,0 +1,44 @@
+{
+  "build_time_sec": 15.2,
+  "total_companies": 85525,
+  "by_cl_type": {
+    "CLIENT": 41968,
+    "PROSPECT": 36699,
+    "CLOSE_CLIENT": 6858
+  },
+  "by_size_band": {
+    "micro": 47115,
+    "small": 28708,
+    "medium": 6353,
+    "large": 3349
+  },
+  "by_sector_top10": {
+    "G. Торговля оптовая и розничная": 15627,
+    "L. Операции с недвижимостью": 9618,
+    "F. Строительство": 7811,
+    "M. Профессиональная, научная и техническая": 6822,
+    "I. Гостиницы и общепит": 5398,
+    "J. Информация и связь": 4864,
+    "C. Обрабатывающие производства": 3886,
+    "H. Транспортировка и хранение": 3433,
+    "N. Административная деятельность": 2646,
+    "K. Финансовая и страховая": 1394
+  },
+  "with_links_count": 4519,
+  "with_payments_count": 61439,
+  "alpha_products_distribution": {
+    "CL_PRODUCT_RKO_MARK": 39663,
+    "CL_PRODUCT_GAR_MARK": 2788,
+    "CL_PRODUCT_LOA_MARK": 4945,
+    "CL_PRODUCT_LEA_MARK": 15011,
+    "CL_PRODUCT_DEP_MARK": 4283,
+    "CL_PRODUCT_ZPP_MARK": 26484,
+    "FACTORING_MARK": 213,
+    "FTS_FLAG": 8364
+  },
+  "outputs": {
+    "profiles_parquet": "data/enriched/company_profiles.parquet",
+    "profiles_json_sample": "data/enriched/company_profiles.json",
+    "payments_parquet": "data/enriched/payment_stats.parquet"
+  }
+}
