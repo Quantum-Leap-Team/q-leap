@@ -20,16 +20,21 @@ ENV UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never
 
-COPY backend/requirements.txt /app/backend/requirements.txt
+COPY backend/requirements* /app/backend/
 
+# Если есть lock-файл с хешами (task lock) — ставим строго по нему, иначе по пинам.
 RUN --mount=type=cache,target=/root/.cache/uv \
+    REQ=/app/backend/requirements.txt; \
+    if [ -f /app/backend/requirements.lock ]; then REQ=/app/backend/requirements.lock; fi; \
     uv pip install \
     --system \
     --extra-index-url https://download.pytorch.org/whl/cpu \
     --index-strategy unsafe-best-match \
-    -r /app/backend/requirements.txt
+    -r "$REQ"
 
 COPY backend /app/backend
+COPY tests /app/tests
+COPY scripts /app/scripts
 
 # Локаль + Tesseract + Python I/O кодировка.
 ENV LANG=ru_RU.UTF-8

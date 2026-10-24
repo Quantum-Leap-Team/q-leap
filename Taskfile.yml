@@ -102,9 +102,10 @@ tasks:
         msg: "Сначала запустите 'task profiles'"
 
   news:
-    desc: Скачать свежие RSS-новости
+    desc: Скачать свежие RSS-новости (и дописать новые в архив для разметки)
     cmds:
       - "{{.PYTHON}} -m backend.src.news.rss_parser --fetch"
+      - "{{.PYTHON}} scripts/noise_dataset.py build"
 
   # ============================================================
   # Тесты
@@ -114,6 +115,65 @@ tasks:
     desc: Smoke-тесты данных (без LLM)
     cmds:
       - "{{.PYTHON}} scripts/test_pipeline.py --no-llm"
+
+  test:
+    desc: Юнит-тесты ядра (без LLM и сети)
+    cmds:
+      - "{{.PYTHON}} -m unittest discover -s tests -t . -v"
+
+  eval:
+    desc: Офлайн-оценка качества (персонализация, ранжирование, агент) → data/runtime/eval_report.md
+    cmds:
+      - "{{.PYTHON}} scripts/eval_quality.py"
+
+  eval-llm:
+    desc: Оценка качества с реальным LLM (тратит дневной бюджет)
+    cmds:
+      - "{{.PYTHON}} scripts/eval_quality.py --llm --companies 4 --events 1"
+
+  factors:
+    desc: Сверить факторы с отчётами ЦМИ → data/model/factor_evidence.md
+    cmds:
+      - "{{.PYTHON}} scripts/factor_evidence.py"
+
+  calibrate:
+    desc: LLM-разметка отраслевых весов (glm, 3 прогона, ~2–3 ₽) → data/model/sensitivity_review.csv
+    cmds:
+      - "{{.PYTHON}} scripts/calibrate_sensitivity.py label --runs 3"
+
+  calibrate-apply:
+    desc: Применить решения эксперта из sensitivity_review.csv и показать отчёт о согласии
+    cmds:
+      - "{{.PYTHON}} scripts/calibrate_sensitivity.py apply"
+      - "{{.PYTHON}} scripts/calibrate_sensitivity.py report"
+
+  sources:
+    desc: Проверить доступность источников новостей, полного текста и API рыночных данных
+    cmds:
+      - "{{.PYTHON}} scripts/check_sources.py"
+
+  noise-build:
+    desc: Обновить датасет разметки шума из архива RSS → data/eval/noise_labels.csv
+    cmds:
+      - "{{.PYTHON}} scripts/noise_dataset.py build"
+
+  noise-llm:
+    desc: Разметить датасет шума быстрой LLM (gemma) для сравнения с правилами
+    cmds:
+      - "{{.PYTHON}} scripts/noise_dataset.py llm"
+
+  noise-eval:
+    desc: Метрики фильтра шума по ручной разметке → data/eval/noise_report.md
+    cmds:
+      - "{{.PYTHON}} scripts/noise_dataset.py eval"
+
+  lock:
+    desc: Сгенерировать lock-файл зависимостей с хешами (нужен uv и доступ к PyPI)
+    cmds:
+      - >-
+        uv pip compile backend/requirements.txt --python-version 3.12
+        --python-platform x86_64-unknown-linux-gnu --index-strategy unsafe-best-match
+        --generate-hashes -o backend/requirements.lock
 
   check-imports:
     desc: Проверить что все импорты покрываются requirements.txt
@@ -168,7 +228,7 @@ tasks:
       - 'echo "Жду 10 сек пока стартует..."'
       - sleep 10
       - task: health
-      - 'echo "UI: http://{{.HOST}}:{{.PORT}}/"'
+      - 'echo "UI: http://{{.HOST}}:{{.PORT}}/  (Бизнес-радар: /#/radar, качество AI: /#/quality)"'
 
   demo-stop:
     desc: Остановить demo
