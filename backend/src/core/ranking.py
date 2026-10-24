@@ -148,7 +148,7 @@ def score_event(ctx: dict, event: dict, now: Optional[datetime] = None) -> dict:
     }
 
 
-def rank_events(ctx: dict, events: list[dict], *, include_noise: bool = False,
+def rank_events(ctx: dict, events: list[dict], *,
                 min_relevance: int = 0, now: Optional[datetime] = None) -> list[dict]:
     if now is None:
         dates = [parse_date(e.get("published")) for e in events]
@@ -156,8 +156,6 @@ def rank_events(ctx: dict, events: list[dict], *, include_noise: bool = False,
         now = max(dates) if dates else datetime.now()
     out = []
     for ev in events:
-        if ev.get("is_noise") and not include_noise:
-            continue
         if ev.get("duplicate_of"):  # тот же сюжет из другого источника — уже в карточке-«голове»
             continue
         s = score_event(ctx, ev, now=now)

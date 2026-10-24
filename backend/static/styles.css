@@ -873,3 +873,5 @@ table.t tr:last-child td { border-bottom: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .brief .claim { display: block; }
 .ref--event { background: none; color: var(--fact); }
+.weak { margin-top: 16px; }
+.weak summary { cursor: pointer; font-weight: 500; color: var(--alfa-text-muted); }

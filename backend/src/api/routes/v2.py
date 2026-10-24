@@ -28,6 +28,8 @@ from ...core.ranking import rank_events, score_event
 from ...core.research import get_research
 from ...core.taxonomy import FACTORS, ROLE_LENSES, SECTION_NAMES, okved_section
 
+WEAK_RELEVANCE = 20  # ниже — слабая связь с профилем компании: показываем свёрнуто, не отбрасываем
+
 router = APIRouter()
 FEEDBACK_FILE = RUNTIME_DIR / "feedback" / "feedback.jsonl"
 UID_RE = re.compile(r"^U_\d{1,9}$")
@@ -141,7 +143,7 @@ def company_context(uid: str, role: Optional[str] = None):
 
 @router.get("/feed")
 def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=1, le=100),
-         include_noise: bool = False, demo: bool = Query(True, description="Включать синтетические демо-события"),
+         demo: bool = Query(True, description="Включать синтетические демо-события"),
          period: str = Query(DEFAULT_PERIOD, description="hour | day | week | month | all")):
     _check_uid(company_id)
     t0 = time.time()
@@ -151,9 +153,8 @@ def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=
     all_ev = all_events(include_demo=demo)
     now = now_utc()
     events = in_window(all_ev, period, now)
-    ranked = rank_events(ctx, events, include_noise=include_noise, now=now if period != "all" else None)
-    src = Counter(x["event"].get("source_tag") or "—" for x in ranked if not x["event"].get("is_noise"))
-    noise = sum(1 for e in events if e.get("is_noise"))
+    ranked = rank_events(ctx, events, now=now if period != "all" else None)
+    src = Counter(x["event"].get("source_tag") or "—" for x in ranked if x["relevance"] >= WEAK_RELEVANCE)
     top = ranked[:limit]
     impacts = Counter(x["impact"] for x in top[:10] if x["relevance"] >= 45)
     return {
@@ -167,7 +168,7 @@ def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=
         "refresh": REFRESH_STATUS,
         "summary": {
             "total_events": len(events),
-            "filtered_noise": noise,
+            "weak": sum(1 for x in ranked if x["relevance"] < WEAK_RELEVANCE),
             "merged_duplicates": sum(1 for e in events if e.get("duplicate_of")),
             "relevant": sum(1 for x in ranked if x["relevance"] >= 45),
             "risks": impacts.get("risk", 0),
@@ -357,7 +358,7 @@ def research_chunk(id: str):
 
 @router.get("/model/provenance")
 def model_provenance():
-    """Откуда факторы, отраслевые веса и фильтр шума — и как они проверены."""
+    """Откуда факторы и отраслевые веса — и как они проверены."""
     from ...core.taxonomy import sensitivity_source
     root = DATA_DIR
     def _j(path):
@@ -366,9 +367,6 @@ def model_provenance():
         except Exception:
             return None
     fe = _j(root / "model" / "factor_evidence.json") or []
-    noise = _j(root / "eval" / "noise_report.json")
-    hold = (noise or {}).get("splits", {}).get("holdout", {}).get("Гибрид: правила + LLM для неочевидных") \
-        or (noise or {}).get("splits", {}).get("holdout", {}).get("Правила")
     return {
         "factors": {
             "total": len(FACTORS),
@@ -377,13 +375,9 @@ def model_provenance():
                        "reports": len(r["reports"]), "bank_view_chunks": r["bank_view_chunks"]} for r in fe],
         },
         "sensitivity": sensitivity_source(),
-        "noise": {
-            "method": "Правила (шаблоны служебных публикаций + отсутствие признаков влияния); "
-                      "неочевидные случаи — LLM gemma, если задан ключ",
-            "evaluated": noise is not None,
-            "gold": (noise or {}).get("gold"),
-            "labelled": (noise or {}).get("labelled"),
-            "holdout": hold,
+        "relevance": {
+            "method": "Ничего не отсеивается: каждое событие получает оценку связи с профилем компании "
+                      "(факторы, отрасль, контрагенты, регион), слабосвязанные показываются свёрнуто.",
         },
     }
 

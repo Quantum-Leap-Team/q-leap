@@ -109,19 +109,9 @@ def _all_events() -> list[dict]:
                 _cache[card["id"]] = card
             for p in (_rss_path(), DEMO_EVENTS, MARKET_EVENTS):
                 _mtimes[str(p)] = p.stat().st_mtime if p.exists() else 0.0
-            from .noise_llm import apply_cached
-            apply_cached(list(_cache.values()))
             from .dedup import cluster
             cluster(list(_cache.values()))
         return list(_cache.values()) + list(_user_events.values())
-
-
-def refine_noise_with_llm() -> int:
-    """Доклассификация неочевидных новостей LLM (вызывается в фоне при старте и после обновления RSS)."""
-    from .noise_llm import refine_cards
-    with _lock:
-        cards = list(_cache.values())
-    return refine_cards(cards)
 
 
 def get_event(eid: str) -> Optional[dict]:
@@ -143,12 +133,6 @@ def add_user_event(text: str, title: Optional[str] = None) -> dict:
                     link=link, published=published or datetime.now().isoformat(timespec="seconds"),
                     kind="user", regions=_regions())
     card["id"] = event_id(title, link or text)
-    if card.get("noise_ambiguous"):
-        try:
-            from .noise_llm import refine_cards
-            refine_cards([card])
-        except Exception as exc:
-            print(f"[news] LLM-проверка шума недоступна: {exc}")
     with _lock:
         _user_events[card["id"]] = card
     return card
@@ -167,7 +151,7 @@ def refresh_rss() -> dict:
     with _lock:
         _cache.clear()
     all_events()
-    return {"fetched": len(items), "market_events": len(market), "llm_reclassified": refine_noise_with_llm()}
+    return {"fetched": len(items), "market_events": len(market)}
 
 
 # ---------------------------------------------------------------------------

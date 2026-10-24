@@ -22,6 +22,7 @@ const ORIGIN = { fact: "Факт", bank: "Альфа-Банк", ai: "Вывод 
 const OWNER = { cfo: "Финдиректор", treasurer: "Казначейство", ceo: "Гендиректор", accountant: "Главбух", owner: "Собственник" };
 const PERIOD_LABEL = { hour: "Час", day: "День", week: "Неделя", month: "Месяц", all: "Всё время" };
 const PERIOD_GEN = { hour: "последний час", day: "последние сутки", week: "последнюю неделю", month: "последний месяц", all: "всё время" };
+const WEAK_RELEVANCE = 20;
 const CONF = { high: "Высокая", medium: "Средняя", low: "Низкая" };
 
 // ---------------------------------------------------------------- utils
@@ -211,7 +212,7 @@ async function route() {
 async function loadFeed() {
   const key = S.companyId + S.role + S.demo + S.period;
   if (!S.feed || S.feed._key !== key) {
-    S.feed = await api(`/api/v2/feed?company_id=${encodeURIComponent(S.companyId)}&role=${S.role}&limit=30&demo=${S.demo}&period=${S.period}`);
+    S.feed = await api(`/api/v2/feed?company_id=${encodeURIComponent(S.companyId)}&role=${S.role}&limit=80&demo=${S.demo}&period=${S.period}`);
     S.feed._key = key;
     const n = S.feed.items.filter((x) => x.relevance >= 60).length;
     $("#radarCount").textContent = n || "";
@@ -248,7 +249,7 @@ async function renderHome(view) {
       </section>
       <aside class="radar-widget" aria-label="Бизнес-радар">
         <h2>Бизнес-радар</h2>
-        <div class="radar-widget__sub">Что важно для вашего бизнеса сегодня. Проанализировано ${feed.summary.total_events} событий, ${feed.summary.filtered_noise} отсеяно фильтром как служебные.</div>
+        <div class="radar-widget__sub">Что важно для вашего бизнеса сегодня. Проанализировано событий: ${feed.summary.total_events}, все оценены по связи с вашей компанией.</div>
         ${top.map((x) => `
           <a class="radar-widget__item" href="#/event/${esc(x.event.id)}">
             <div class="radar-widget__row">${impactTag(x.impact)}<span class="small muted">${x.relevance}/100</span></div>
@@ -318,7 +319,9 @@ async function renderRadar(view) {
   view.innerHTML = `<div class="skeleton">Строим персональную ленту…</div>`;
   const [feed, ctx] = await Promise.all([loadFeed(), getCtx(S.companyId)]);
   const c = ctx.company;
-  const items = feed.items.filter((x) => S.filter === "all" || x.impact === S.filter || (S.filter === "risk" && x.impact === "mixed"));
+  const visible = feed.items.filter((x) => S.filter === "all" || x.impact === S.filter || (S.filter === "risk" && x.impact === "mixed"));
+  const items = visible.filter((x) => x.relevance >= WEAK_RELEVANCE);
+  const weakItems = visible.filter((x) => x.relevance < WEAK_RELEVANCE);
   const facts = [
     ["Отрасль", `${c.okved_code} ${c.okved}`],
     ["Регион", c.region],
@@ -352,7 +355,7 @@ async function renderRadar(view) {
           <span><strong>${feed.summary.risks}</strong>рисков</span>
           <span><strong>${feed.summary.opportunities}</strong>возможностей</span>
           ${feed.summary.merged_duplicates ? `<span class="muted">${feed.summary.merged_duplicates} повторов объединено</span>` : ""}
-          <span class="muted" title="Служебные публикации отсеяны правилами, неочевидные случаи проверяет LLM. Качество фильтра — на странице «Качество и контроль AI».">${feed.summary.filtered_noise} из ${feed.summary.total_events} отсеяно как шум</span>
+          <span class="muted" title="Ничего не отбрасывается: события с низкой связью с профилем компании показаны свёрнуто под лентой.">${feed.summary.weak} со слабой связью — свёрнуты ниже</span>
         </div>
         <div class="period" role="group" aria-label="Период">
           <span class="period__label">Период</span>
@@ -369,6 +372,7 @@ async function renderRadar(view) {
         </div>
         ${S.status && S.status.news_refresh && S.status.news_refresh.last_at ? `<div class="small muted" style="margin:-6px 0 12px">Последнее обновление ленты: ${esc(fmtDate(S.status.news_refresh.last_at))} ${esc(String(S.status.news_refresh.last_at).slice(11, 16))}${S.status.news_refresh.enabled ? `, автоматически раз в ${S.status.news_refresh.interval_min} мин` : ""}</div>` : ""}
         <div class="feed">${items.length ? items.map(feedItem).join("") : `<div class="panel">${S.period === "all" ? "В этой категории пока нет событий. Выберите «Все»." : `За ${esc(PERIOD_GEN[S.period])} подходящих событий нет. Выберите более длинный период или категорию «Все».`}</div>`}</div>
+        ${weakItems.length ? `<details class="weak"><summary>Слабая связь с вашей компанией: ${weakItems.length}</summary><p class="small muted">Эти события не отброшены, но мало связаны с профилем компании (отрасль, продукты, контрагенты, регион).</p><div class="feed">${weakItems.map(feedItem).join("")}</div></details>` : ""}
         <div class="panel check-own">
           <div class="panel__title">Проверить свою новость</div>
           <p class="small muted" style="margin:0 0 10px">Вставьте ссылку на статью или текст любой новости — сервис оценит, как она касается компании, и подготовит разбор.</p>
@@ -706,19 +710,12 @@ async function renderQuality(view) {
 function provenanceHtml(p) {
   const BASIS = { cmi: "обсуждается в отчётах ЦМИ", cmi_partial: "мало позиций банка", team: "только модель команды" };
   const b = p.factors.by_basis || {};
-  const h = p.noise.holdout;
-  const noiseLine = !p.noise.evaluated
-    ? "Качество фильтра ещё не измерено: нужна ручная разметка новостей (data/eval/noise_labels.csv)."
-    : p.noise.gold !== "label"
-      ? "Есть только черновая оценка по разметке ассистента — она не независима и в отчёт не идёт."
-      : h ? `На отложенных новостях (${h.n} шт.): полнота важных новостей ${Math.round(h.recall_signal * 100)}%, убрано шума ${Math.round(h.noise_removed * 100)}%.`
-        : `Размечено ${p.noise.labelled} новостей, отложенной выборки пока нет.`;
   return `<div class="panel" style="margin-top:16px"><div class="panel__title">Откуда модель и как она проверена</div>
     <table class="t">
       <tr><th>Что</th><th>Происхождение</th><th>Проверка</th></tr>
       <tr><td>${p.factors.total} факторов влияния</td><td>Список команды, сверен с отчётами ЦМИ</td><td>${Object.entries(b).map(([k, v]) => `${v} — ${BASIS[k] || k}`).join("; ") || "сверка не запускалась"}</td></tr>
       <tr><td>Отраслевые веса</td><td>${esc(p.sensitivity)}</td><td>Разметка разрешённой LLM в нескольких прогонах и ручное утверждение расхождений</td></tr>
-      <tr><td>Фильтр шума</td><td>${esc(p.noise.method)}</td><td>${esc(noiseLine)}</td></tr>
+      <tr><td>Отбор событий</td><td>${esc(p.relevance.method)}</td><td>Качество ранжирования — золотые пары в <code>scripts/eval_quality.py</code></td></tr>
     </table></div>`;
 }
 

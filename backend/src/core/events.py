@@ -5,7 +5,7 @@
   * факторы влияния с направлением (−1…+1) и силой — через каналы taxonomy.py;
   * затронутые отрасли (разделы ОКВЭД) и регионы;
   * ключевые факты и числа (для проверки цифр в ответе агента);
-  * признак шума (служебные публикации) — их нет в персональной ленте.
+  * ничего не отбрасывается: значимость для компании определяет ранжирование (ranking.py).
 
 Правила работают мгновенно и бесплатно на любой новой новости, поэтому
 лента устойчиво строится на ранее не показанных событиях (критерий 05).
@@ -20,7 +20,7 @@ import re
 from datetime import datetime
 from typing import Iterable, Optional
 
-from .taxonomy import FACTOR_PATTERNS, FACTORS, NOISE_PATTERNS, OKVED_KEYWORDS, SECTION_KEYWORDS
+from .taxonomy import FACTOR_PATTERNS, FACTORS, OKVED_KEYWORDS, SECTION_KEYWORDS
 
 UP = r"повыс|повышени|рост|вырос|растут|растёт|увелич|подорож|ужесточ|ускор|расшир|введ|ввод|продл|максимум|превыс|подскоч|взлет|взлёт"
 DOWN = r"сниз|снижен|упал|упад|падени|подешевеют|сократ|замедл|подешев|смягч|отмен|обнул|льгот|минимум|охлажд|ослабл\w* санкц|сняти"
@@ -110,8 +110,6 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
     text = f"{title}. {summary}".strip()
     low = text.lower()
 
-    noise_hit = next((p for p in NOISE_PATTERNS if re.search(p, text, re.IGNORECASE)), None)
-
     factors: dict[str, dict] = {}
     for pattern, factor in FACTOR_PATTERNS:
         for m in re.finditer(pattern, text, re.IGNORECASE):
@@ -159,21 +157,9 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
             found_regions.append(reg)
 
     flist = sorted(factors.values(), key=lambda f: -f["strength"])
-    is_noise = bool(noise_hit)
-    if not flist and not sectors and not okved_prefixes:
-        is_noise = True
-        noise_hit = noise_hit or "нет признаков влияния на бизнес"
-
-    # Неочевидные случаи: правила противоречат друг другу или уверенности мало.
-    # Их можно доклассифицировать дешёвой LLM (core/noise_llm.py).
-    title_factor = any(f["in_title"] for f in flist)
-    if is_noise:
-        ambiguous = (bool(noise_hit) and title_factor) or not noise_hit or \
-            noise_hit == "нет признаков влияния на бизнес"
-    else:
-        ambiguous = not title_factor and not okved_prefixes
     base = max([f["strength"] for f in flist], default=0.0)
-    importance = 0.0 if is_noise else round(min(1.0, 0.35 + 0.5 * base + 0.05 * len(flist)), 2)
+    has_signal = bool(flist or sectors or okved_prefixes)
+    importance = round(min(1.0, 0.35 + 0.5 * base + 0.05 * len(flist)), 2) if has_signal else 0.2
 
     category = "macro"
     fset = {f["factor"] for f in flist}
@@ -197,9 +183,6 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
         "published": published,
         "kind": kind,
         "is_synthetic": kind == "demo",
-        "is_noise": is_noise,
-        "noise_reason": noise_hit if is_noise else None,
-        "noise_ambiguous": ambiguous,
         "noise_source": "rules",
         "category": category,
         "factors": flist,

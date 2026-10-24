@@ -78,8 +78,7 @@ def _warmup():
         # а гибридный поиск включается, как только модель готова.
         import threading
         threading.Thread(target=get_research()._ensure_dense, daemon=True).start()
-        from ..core.news_service import refine_noise_with_llm, start_auto_refresh
-        threading.Thread(target=refine_noise_with_llm, daemon=True).start()
+        from ..core.news_service import start_auto_refresh
         start_auto_refresh()  # первый сбор RSS сразу, затем по расписанию
     except Exception as exc:  # сервис должен подняться даже при неполных данных
         print(f"[startup] прогрев не завершён: {exc}")
