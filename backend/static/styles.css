@@ -403,7 +403,7 @@ button, select, input, textarea { font-family: inherit; color: inherit; }
 .radar-widget .btn { margin-top: 14px; width: 100%; }
 
 /* ---------- RADAR / FEED ---------- */
-.radar-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
+.radar-grid { display: flex; flex-direction: column; gap: 12px; }
 .profile-card { position: sticky; top: 80px; max-height: calc(100vh - 96px); overflow-y: auto; }
 .profile-card__name { font-size: 16px; font-weight: 600; margin-bottom: 12px; color: var(--alfa-red); }
 
@@ -973,3 +973,21 @@ html, body { max-width: 100%; }
 .company-item--active { background: #FDEBEC; }
 .company-item__id { color: var(--alfa-red); font-weight: 600; font-size: 15px; }
 .company-item__meta { color: var(--alfa-text-muted); font-size: 13px; line-height: 1.35; margin-top: 2px; }
+
+/* профиль компании на радаре — сворачиваемый блок над лентой (сама компания выбирается слева) */
+.profile-fold { padding: 0; }
+.profile-fold > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 14px 20px; }
+.profile-fold > summary::-webkit-details-marker { display: none; }
+.profile-fold > summary::after { content: "▾"; color: var(--alfa-text-muted); }
+.profile-fold[open] > summary::after { content: "▴"; }
+.profile-fold__name { font-size: 16px; font-weight: 600; color: var(--alfa-red); flex: 1 1 auto; min-width: 0; }
+.profile-fold__body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 32px; padding: 0 20px 18px; }
+.profile-fold__body .exp { margin-top: 0; padding-top: 0; border-top: 0; }
+.profile-fold__body .note { grid-column: 1 / -1; }
+@media (max-width: 900px) { .profile-fold__body { grid-template-columns: 1fr; } }
+
+/* панель компании: высота и прокрутка списка не зависят от flex внутри <details> (Safari) */
+.company-panel { display: block; overflow: hidden; }
+.company-panel__body { display: block; }
+.company-list { overflow-y: auto; overscroll-behavior: contain; max-height: calc(100vh - 330px); min-height: 160px; flex: none; }
+@media (max-width: 1200px) { .company-list { max-height: 50vh; } }
