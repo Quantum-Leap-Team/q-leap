@@ -37,9 +37,9 @@
   </header>
 
   <div class="shell">
-    <details id="companyPanel" class="company-panel" open>
-      <summary class="company-panel__sum"><span class="company-panel__title">Компания</span><span id="companyCur" class="company-panel__cur"></span></summary>
-      <div class="company-panel__body">
+    <section id="companyPanel" class="company-panel is-open" aria-label="Выбор компании">
+      <button class="company-panel__sum" id="companyToggle" type="button" aria-expanded="true" aria-controls="companyBody"><span class="company-panel__title">Компания</span><span id="companyCur" class="company-panel__cur"></span></button>
+      <div class="company-panel__body" id="companyBody">
         <input id="companySearch" type="text" class="alfa-input" placeholder="Поиск по ID или отрасли..." aria-label="Поиск компании" />
         <select id="companySize" class="alfa-input" aria-label="Размер компании">
           <option value="">Любой размер</option>
@@ -49,7 +49,7 @@
         </select>
         <div id="companyList" class="company-list" role="listbox" aria-label="Компании">Загрузка...</div>
       </div>
-    </details>
+    </section>
     <main id="view" class="app" tabindex="-1"></main>
   </div>
 

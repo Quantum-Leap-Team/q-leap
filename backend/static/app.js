@@ -155,14 +155,17 @@ function initCompanyPicker(demoItems) {
     cur.textContent = `${S.companyId}${label(S.companyId) ? " · " + short(label(S.companyId), 26) : ""}`;
     list.querySelectorAll(".company-item").forEach((el) => el.classList.toggle("company-item--active", el.dataset.uid === S.companyId));
   };
-  const sync = () => { panel.open = desktop.matches; };  // на широком экране панель всегда раскрыта
+  const toggle = $("#companyToggle");
+  const setOpen = (v) => { panel.classList.toggle("is-open", v); toggle.setAttribute("aria-expanded", String(v)); };
+  const sync = () => setOpen(desktop.matches);  // на широком экране панель всегда раскрыта, на узком — сворачивается
   sync(); desktop.addEventListener("change", sync);
+  toggle.onclick = () => { if (!desktop.matches) setOpen(!panel.classList.contains("is-open")); };
   if (!known[S.companyId]) api(`/api/v2/companies?q=${encodeURIComponent(S.companyId)}&limit=1`).then((r) => { if (r.items[0]) { known[S.companyId] = r.items[0]; paint(); } }).catch(() => {});
 
   const pick = (id) => {
     S.companyId = id; store.set("qleap.company", id); S.feed = null;
     paint();
-    if (!desktop.matches) panel.open = false;
+    if (!desktop.matches) setOpen(false);
     route();
   };
   const render = (items) => {
