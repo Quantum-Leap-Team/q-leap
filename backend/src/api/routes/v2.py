@@ -27,7 +27,10 @@ from ...core.news_service import REFRESH_STATUS, add_user_event, all_events, get
 from ...agent.period_brief import build_period_brief, list_briefs, load_brief
 from ...core.periods import DEFAULT_PERIOD, PERIODS, counts as period_counts, in_window, normalize as norm_period, now_utc
 from ...core.ranking import rank_events, score_event
+from ...core.search import search_corpus
 from ...core.semantic import mode as semantic_mode
+from ...core.trends import factor_trends
+from ...agent.assist import answer as assist_answer
 from ...core.research import get_research
 from ...core.taxonomy import FACTORS, ROLE_LENSES, SECTION_NAMES, okved_section
 
@@ -187,6 +190,35 @@ def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=
                   for x in top],
         "elapsed_ms": int((time.time() - t0) * 1000),
     }
+
+
+@router.get("/trends")
+def trends(company_id: str, period: str = Query("week"), demo: bool = False):
+    _check_uid(company_id)
+    ctx = build_context(company_id)
+    return {"period": period, "items": factor_trends(all_events(include_demo=demo), period, ctx["exposures"])}
+
+
+@router.get("/search")
+def search(q: str = Query(..., min_length=2, max_length=200), kind: str = Query("all", pattern="^(all|news|bank)$"),
+           demo: bool = False):
+    return search_corpus(q, kind=kind, include_demo=demo)
+
+
+class AssistIn(BaseModel):
+    company_id: str
+    question: str = Field(..., min_length=5, max_length=400)
+    role: Optional[str] = None
+    period: str = "month"
+
+
+@router.post("/assist")
+def assist(body: AssistIn):
+    _check_uid(body.company_id)
+    try:
+        return assist_answer(body.company_id, body.question, role=_role(body.role), period=body.period)
+    except Exception as exc:
+        raise HTTPException(500, f"Не удалось ответить на вопрос: {exc}")
 
 
 class BriefIn(BaseModel):
