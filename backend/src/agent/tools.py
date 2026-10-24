@@ -140,7 +140,7 @@ def find_related_events(event: dict, context: dict, k: int = 3) -> list[dict]:
     # Синтетические демо-события никогда не подмешиваются к реальным новостям.
     allow_demo = event.get("kind") == "demo"
     for ev in all_events(include_demo=allow_demo):
-        if ev["id"] == event["id"] or ev.get("is_noise") or ev.get("duplicate_of"):
+        if ev["id"] == event["id"] or ev.get("duplicate_of"):
             continue
         common = fset & {f["factor"] for f in ev.get("factors", [])}
         if not common:

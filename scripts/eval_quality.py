@@ -118,7 +118,6 @@ def main() -> int:
     report = {
         "companies": picked,
         "events_total": len(events),
-        "events_noise_filtered": sum(1 for e in events if e.get("is_noise")),
         "personalization": {"top5_overlap": mean(overlaps), "role_overlap": mean(role_ov)},
         "ranking": {"hit@3": hit3, "golden": golden_rows},
         "agent": {
@@ -137,7 +136,7 @@ def main() -> int:
 
     lines = ["# Отчёт об оценке качества Q-Leap", "",
              f"Компаний: {len(picked)}, событий: {report['events_total']} "
-             f"(отсеяно как шум: {report['events_noise_filtered']}). Режим: {'LLM' if args.llm else 'без LLM'}.", "",
+             f"(ничего не отсеивается). Режим: {'LLM' if args.llm else 'без LLM'}.", "",
              "## Персонализация",
              f"- Среднее совпадение топ-5 ленты между компаниями: **{report['personalization']['top5_overlap']}**",
              f"- Совпадение топ-5 у CFO и CEO одной компании: **{report['personalization']['role_overlap']}**", "",

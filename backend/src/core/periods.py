@@ -52,6 +52,6 @@ def in_window(events: list[dict], period: str, now: Optional[datetime] = None) -
 
 
 def counts(events: list[dict], now: Optional[datetime] = None) -> dict[str, int]:
-    """Сколько значимых (не шум, не дубль) событий в каждом окне — для бейджей на фильтре."""
-    base = [e for e in events if not e.get("is_noise") and not e.get("duplicate_of")]
+    """Сколько событий (без повторов одного сюжета) в каждом окне — для бейджей на фильтре."""
+    base = [e for e in events if not e.get("duplicate_of")]
     return {p: len(in_window(base, p, now)) for p in PERIODS} | {"all": len(base)}
