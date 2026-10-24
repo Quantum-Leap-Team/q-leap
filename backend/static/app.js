@@ -121,11 +121,7 @@ async function init() {
     ? `Основная модель ${llm.main_model}, быстрая ${llm.fast_model}. Потрачено сегодня ${llm.spent_today_rub} ₽ из ${llm.daily_budget_rub} ₽`
     : "Ключ LLM не задан: интерпретации строит детерминированный аналитик на правилах";
 
-  const roleSel = $("#roleSelect");
-  roleSel.innerHTML = Object.entries(S.roles).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
-  S.role = store.get("qleap.role") || "cfo";
-  roleSel.value = S.role;
-  roleSel.onchange = () => { S.role = roleSel.value; store.set("qleap.role", S.role); S.feed = null; route(); };
+  S.role = "cfo"; // роль фиксирована: демо-пользователь — CFO
 
   const [demo, large] = await Promise.all([api("/api/v2/companies/demo"), api("/api/v2/companies?segment=large&limit=60")]);
   const demoIds = new Set(demo.items.map((x) => x.id));
@@ -231,7 +227,7 @@ async function renderRadar(view) {
   view.innerHTML = `
     <div class="page-head"><div>
       <h1>Бизнес-радар</h1>
-      <p>События отобраны и упорядочены под профиль компании и вашу роль: ${esc(S.roles[S.role])}. Смените компанию или роль вверху — лента перестроится.</p>
+      <p>События отобраны и упорядочены под профиль компании и интересы финансового директора. Смените компанию вверху — лента перестроится.</p>
     </div></div>
     <div class="radar-grid">
       <aside class="panel profile-card">
@@ -426,7 +422,6 @@ async function renderInsight(view, d) {
         <section class="q ask"><div class="q__head"><h2>Уточнить</h2></div>
           <div class="ask__sugg">
             ${["Какие контрагенты затронуты?", "Покажи первоисточники", "Что банк ожидает по ставке?", "Как это повлияет на ликвидность?"].map((s) => `<button data-q="${esc(s)}">${esc(s)}</button>`).join("")}
-            ${Object.entries(S.roles).filter(([k]) => k !== d.role).slice(0, 2).map(([k, v]) => `<button data-role="${k}">Разбор для: ${esc(v)}</button>`).join("")}
           </div>
           <div class="ask__log" id="askLog"></div>
           <form class="ask__form" id="askForm"><input id="askInput" maxlength="500" placeholder="Задайте вопрос по этому событию" aria-label="Вопрос" /><button class="btn">Спросить</button></form>
@@ -464,10 +459,6 @@ async function renderInsight(view, d) {
   };
   $("#askForm").onsubmit = (e) => { e.preventDefault(); const q = $("#askInput").value.trim(); if (q) { $("#askInput").value = ""; doAsk(q); } };
   view.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => doAsk(b.dataset.q)));
-  view.querySelectorAll("[data-role]").forEach((b) => (b.onclick = () => {
-    S.role = b.dataset.role; $("#roleSelect").value = S.role; store.set("qleap.role", S.role); S.feed = null;
-    location.hash = `#/event/${ev.id}`;
-  }));
   view.querySelectorAll("[data-fb]").forEach((b) => (b.onclick = async () => {
     view.querySelectorAll("[data-fb]").forEach((x) => x.classList.remove("is-on"));
     b.classList.add("is-on");
