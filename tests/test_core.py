@@ -65,11 +65,12 @@ class EventTests(unittest.TestCase):
         ev = classify("Банк России сохранил ключевую ставку на уровне 14%", "Риторика стала жестче.")
         f = next(f for f in ev["factors"] if f["factor"] == "key_rate")
         self.assertGreater(f["direction"], 0)
-        self.assertFalse(ev["is_noise"])
 
-    def test_noise(self):
-        ev = classify("Мирожский монастырь: монета Банка России", "")
-        self.assertTrue(ev["is_noise"])
+    def test_unrelated_news_has_no_factors_and_zero_relevance(self):
+        ev = classify("Мирожский монастырь открылся после реставрации", "")
+        self.assertFalse(ev["factors"])
+        uid = get_store().profiles.index[0]
+        self.assertEqual(rank_events(build_context(uid), [ev])[0]["relevance"], 0)
 
     def test_fx_direction(self):
         ev = classify("Рубль ослаб до 98 за доллар", "")
@@ -100,10 +101,10 @@ class RankingTests(unittest.TestCase):
         pos = next(i for i, x in enumerate(ranked) if "лекарствен" in x["event"]["title"])
         self.assertLess(pos, 5)
 
-    def test_noise_filtered(self):
+    def test_nothing_is_dropped(self):
         uid = get_store().profiles.index[0]
-        ranked = rank_events(build_context(uid), all_events())
-        self.assertFalse(any(x["event"]["is_noise"] for x in ranked))
+        events = [e for e in all_events() if not e.get("duplicate_of")]
+        self.assertEqual(len(rank_events(build_context(uid), events)), len(events))
 
 
 class ResearchTests(unittest.TestCase):
@@ -119,7 +120,7 @@ class ResearchTests(unittest.TestCase):
 class AgentTests(unittest.TestCase):
     def test_offline_insight_structure_and_grounding(self):
         uid = get_store().profiles.index[0]
-        ev = next(e for e in all_events() if "ключевую ставку" in e["title"] and not e["is_noise"])
+        ev = next(e for e in all_events() if "ключевую ставку" in e["title"])
         res = InsightAgent().run(uid, ev["id"], role="cfo")
         for key in ("what_happened", "why_it_matters", "consequences", "actions", "bank_view", "evidence", "trace"):
             self.assertIn(key, res)
@@ -142,44 +143,23 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(extract_json('```json\n{"a": [1, 2,],}\n```'), {"a": [1, 2]})
 
 
+class PeriodTests(unittest.TestCase):
+    def test_windows_from_now(self):
+        from datetime import datetime, timedelta
+        from backend.src.core.periods import counts, in_window
+
+        now = datetime(2026, 10, 24, 12, 0)
+        hours = [0.2, 5, 30, 24 * 6, 24 * 20, 24 * 60]
+        events = [{"id": i, "published": (now - timedelta(hours=h)).isoformat(timespec="seconds")}
+                  for i, h in enumerate(hours)]
+        events.append({"id": 99, "published": None})  # без даты — ни в одно окно
+        self.assertEqual([len(in_window(events, p, now)) for p in ("hour", "day", "week", "month")], [1, 2, 4, 5])
+        self.assertEqual(len(in_window(events, "all", now)), 7)
+        self.assertEqual(counts(events, now)["week"], 4)
+
+
 if __name__ == "__main__":
     unittest.main()
-
-
-class NoiseTests(unittest.TestCase):
-    def test_ambiguous_flag(self):
-        ev = classify("Состоялось заседание Национального финансового совета", "")
-        self.assertIn("noise_ambiguous", ev)
-        clear = classify("Ставка RUONIA", "")
-        self.assertTrue(clear["is_noise"])
-        self.assertFalse(clear["noise_ambiguous"])
-
-    def test_llm_refine_with_fake_model(self):
-        from backend.src.core import noise_llm
-
-        class Fake:
-            available = True
-
-            def json_call(self, node, prompt, system, **kw):
-                n = prompt.count("<news>")
-                return {"items": [{"n": i, "label": "signal", "why": "тест"} for i in range(1, n + 1)]}, {"model": "fake"}
-
-        card = classify("Мониторинг отраслевых финансовых потоков: поступления в сентябре увеличились", "")
-        card["noise_ambiguous"], card["is_noise"], card["id"] = True, True, "ev_test_refine"
-        noise_llm.refine_cards([card], llm=Fake())
-        self.assertFalse(card["is_noise"])
-        self.assertEqual(card["noise_source"], "llm")
-
-    def test_noise_metrics(self):
-        import importlib.util
-        from pathlib import Path
-        spec = importlib.util.spec_from_file_location(
-            "noise_dataset", Path(__file__).resolve().parent.parent / "scripts" / "noise_dataset.py")
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-        r = m._metrics([("signal", "signal"), ("signal", "noise"), ("noise", "noise"), ("noise", "signal")])
-        self.assertEqual((r["tp"], r["fn"], r["tn"], r["fp"]), (1, 1, 1, 1))
-        self.assertEqual(r["recall_signal"], 0.5)
 
 
 class ArticleTests(unittest.TestCase):
@@ -220,20 +200,8 @@ class ArticleTests(unittest.TestCase):
 class SyntheticIsolationTests(unittest.TestCase):
     def test_related_events_exclude_demo_for_real_news(self):
         from backend.src.agent.tools import find_related_events
-        real = next(e for e in all_events() if e.get("kind") == "rss" and not e["is_noise"] and e["factors"])
+        real = next(e for e in all_events() if e.get("kind") == "rss" and e["factors"])
         ctx = build_context(get_store().profiles.index[0])
         rel = find_related_events(real, ctx, k=10)
         self.assertFalse(any(r["event"].get("is_synthetic") for r in rel))
 
-
-def test_period_windows_from_now():
-    from datetime import datetime, timedelta
-    from backend.src.core.periods import counts, in_window
-
-    now = datetime(2026, 10, 24, 12, 0)
-    hours = [0.2, 5, 30, 24 * 6, 24 * 20, 24 * 60]
-    events = [{"id": i, "published": (now - timedelta(hours=h)).isoformat(timespec="seconds")} for i, h in enumerate(hours)]
-    events.append({"id": 99, "published": None})  # без даты — ни в одно окно
-    assert [len(in_window(events, p, now)) for p in ("hour", "day", "week", "month")] == [1, 2, 4, 5]
-    assert len(in_window(events, "all", now)) == 7
-    assert counts(events, now)["week"] == 4

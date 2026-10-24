@@ -15,7 +15,11 @@ from collections import OrderedDict
 from datetime import datetime
 from typing import Optional
 
+import json
+import re
+
 from ..core.context import build_context
+from ..core.data import RUNTIME_DIR
 from ..core.events import parse_date
 from ..core.news_service import all_events
 from ..core.periods import PERIODS, in_window, now_utc, window
@@ -24,6 +28,7 @@ from ..core.research import get_research
 from ..core.taxonomy import FACTORS, ROLE_LENSES
 from .llm import AgentLLM, sanitize_external
 
+BRIEFS_DIR = RUNTIME_DIR / "briefs"
 TOP_EVENTS = 10
 MIN_RELEVANCE = 25
 OWNERS = {"cfo", "treasurer", "ceo", "accountant", "owner"}
@@ -221,8 +226,39 @@ def build_period_brief(company_id: str, role: str, period: str, *, include_demo:
                      "cached": meta.get("cached", False), "elapsed_sec": meta.get("elapsed_sec", 0.0),
                      "error": None if mode == "llm" else meta.get("error")},
            "generated_at": datetime.now().isoformat(timespec="seconds")}
+    out["id"] = "brf_" + hashlib.sha1(f"{key}|{out['generated_at']}".encode()).hexdigest()[:10]
+    save_brief(out)
     with _lock:
         _cache[key] = out
         while len(_cache) > 64:
             _cache.popitem(last=False)
+    return out
+
+
+def save_brief(res: dict) -> None:
+    """Сводки сохраняются на диск, чтобы их можно было открыть из истории."""
+    try:
+        BRIEFS_DIR.mkdir(parents=True, exist_ok=True)
+        (BRIEFS_DIR / f"{res['id']}.json").write_text(json.dumps(res, ensure_ascii=False, default=str), encoding="utf-8")
+    except Exception as exc:
+        print(f"[brief] не удалось сохранить сводку: {exc}")
+
+
+def load_brief(bid: str) -> Optional[dict]:
+    p = BRIEFS_DIR / f"{bid}.json"
+    if re.fullmatch(r"brf_[0-9a-f]{10}", bid) and p.exists():
+        return json.loads(p.read_text(encoding="utf-8"))
+    return None
+
+
+def list_briefs() -> list[dict]:
+    out = []
+    for p in BRIEFS_DIR.glob("brf_*.json") if BRIEFS_DIR.exists() else []:
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        out.append({"type": "brief", "id": d["id"], "company_id": d["company_id"], "created_at": d.get("generated_at"),
+                    "title": d.get("headline"), "period": d.get("period"), "period_label": d.get("period_label"),
+                    "events": len(d.get("events", {})), "mode": d.get("mode")})
     return out

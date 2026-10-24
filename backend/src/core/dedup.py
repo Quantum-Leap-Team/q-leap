@@ -51,7 +51,7 @@ def _rank(card: dict) -> tuple:
 
 
 def cluster(cards: list[dict]) -> None:
-    pool = [c for c in cards if not c.get("is_noise") and c.get("kind") in ("rss", "market")]
+    pool = [c for c in cards if c.get("kind") in ("rss", "market")]
     for c in cards:
         c.pop("duplicate_of", None)
         c["also_reported_by"] = []

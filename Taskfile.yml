@@ -102,10 +102,9 @@ tasks:
         msg: "Сначала запустите 'task profiles'"
 
   news:
-    desc: Скачать свежие RSS-новости (и дописать новые в архив для разметки)
+    desc: Скачать свежие RSS-новости (новые дописываются в архив data/news_archive)
     cmds:
       - "{{.PYTHON}} -m backend.src.news.rss_parser --fetch"
-      - "{{.PYTHON}} scripts/noise_dataset.py build"
 
   # ============================================================
   # Тесты
@@ -151,21 +150,6 @@ tasks:
     desc: Проверить доступность источников новостей, полного текста и API рыночных данных
     cmds:
       - "{{.PYTHON}} scripts/check_sources.py"
-
-  noise-build:
-    desc: Обновить датасет разметки шума из архива RSS → data/eval/noise_labels.csv
-    cmds:
-      - "{{.PYTHON}} scripts/noise_dataset.py build"
-
-  noise-llm:
-    desc: Разметить датасет шума быстрой LLM (gemma) для сравнения с правилами
-    cmds:
-      - "{{.PYTHON}} scripts/noise_dataset.py llm"
-
-  noise-eval:
-    desc: Метрики фильтра шума по ручной разметке → data/eval/noise_report.md
-    cmds:
-      - "{{.PYTHON}} scripts/noise_dataset.py eval"
 
   lock:
     desc: Сгенерировать lock-файл зависимостей с хешами (нужен uv и доступ к PyPI)

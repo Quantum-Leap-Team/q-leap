@@ -873,3 +873,41 @@ table.t tr:last-child td { border-bottom: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .brief .claim { display: block; }
 .ref--event { background: none; color: var(--fact); }
+.weak { margin-top: 16px; }
+.weak summary { cursor: pointer; font-weight: 500; color: var(--alfa-text-muted); }
+
+/* ---------- ОТЧЁТ: панель, ссылка на оригинал, сворачиваемые блоки ---------- */
+.report-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.report-bar__sp { flex: 1; }
+.report-bar .back { margin: 0; }
+.origin-link { display: inline-block; margin-top: 12px; padding: 8px 14px; border-radius: 8px; background: #FFFFFF; border: 1px solid var(--alfa-border); color: var(--alfa-red); font-weight: 500; font-size: 14px; text-decoration: none; }
+.origin-link:hover { border-color: var(--alfa-red); }
+.fold { margin-top: 10px; font-size: 14px; }
+.fold > summary { cursor: pointer; color: var(--alfa-text-muted); padding: 4px 0; }
+.fold > summary:hover { color: var(--alfa-red); }
+.fold[open] > summary { margin-bottom: 8px; }
+.fold--plain { margin-top: 0; }
+.fold--plain > summary { color: var(--alfa-text); }
+.hist { display: grid; gap: 10px; }
+.hist__item { display: block; text-decoration: none; color: inherit; margin: 0; }
+.hist__item:hover { border-color: var(--alfa-red); }
+.hist__row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.hist__title { font-weight: 600; margin-bottom: 4px; line-height: 1.35; }
+.hist__type { font-size: 12px; padding: 3px 8px; border-radius: 10px; background: #F0F0F0; color: #555; }
+.hist__type--brief { background: #EEE8FF; color: #5B3FC4; }
+.print-only { display: none; }
+
+/* ---------- ПЕЧАТЬ / PDF ---------- */
+@media print {
+  .alfa-header, .no-print, .ask, .fb, .toast, .drawer, #drawer, .btn, .filters, .back, .product button { display: none !important; }
+  .print-only { display: flex !important; justify-content: space-between; border-bottom: 2px solid var(--alfa-red); padding-bottom: 8px; margin-bottom: 14px; font-size: 13px; }
+  body, .app { background: #FFFFFF !important; padding: 0 !important; }
+  .q, .panel, .brief, .ins-hero, .theme { box-shadow: none !important; break-inside: avoid; border: 1px solid #E0E0E0; }
+  .ins-grid { display: block !important; }
+  .side { margin-top: 12px; }
+  .graph { display: none; }
+  a { color: inherit; text-decoration: none; }
+  .origin-link { border: 0; padding: 0; }
+  .origin-link::after { content: " (" attr(href) ")"; font-size: 11px; color: #666; word-break: break-all; }
+  details > summary { list-style: none; }
+}
