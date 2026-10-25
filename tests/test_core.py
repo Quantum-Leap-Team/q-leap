@@ -427,10 +427,13 @@ class SnapshotAndLoginTests(unittest.TestCase):
             fake = {"id": "ins_00000snap1", "company_id": uid, "event_id": ev["id"], "role": "cfo", "mode": "llm",
                     "status": "final", "headline": "из снапшота"}
             (Path(tmp) / "ins_00000snap1.json").write_text(json.dumps(fake), encoding="utf-8")
+            cached = v2.find_insight
+            v2.find_insight = lambda *a, **k: None  # разбор, сохранённый прошлым прогоном, не должен подменить снапшот
             try:
                 res = v2.create_insight(v2.InsightIn(company_id=uid, event_id=ev["id"], role="cfo"))
             finally:
                 insight_agent.SNAPSHOT_DIR = old
+                v2.find_insight = cached
         self.assertTrue(res.get("from_snapshot"))
         self.assertEqual(res["headline"], "из снапшота")
 
