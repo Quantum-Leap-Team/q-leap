@@ -209,6 +209,7 @@ const Chat = {
     catch (e) { m = { role: "ai", error: e.message, t: isoNow() }; }
     const cur = loadJSON(key, []); cur.push(m); store.set(key, JSON.stringify(cur.slice(-40)));
     this.busy = false; this.paint();
+    if (location.hash.startsWith("#/chat") && $(".chats")) renderChatPage($("#view"));
   },
 };
 
@@ -218,9 +219,26 @@ function openAsk(question = "", auto = false) {
   else if (question) $("#chatQ").value = question;
 }
 
+// Раздел «Чаты»: слева переписки по компаниям (у каждой компании своя история), справа — сам чат
 async function renderChatPage(view) {
-  view.innerHTML = `<div class="chat chat--page" id="chatPage"></div>`;
   $("#chat").hidden = true; $("#fab").hidden = true;
+  const comps = [...S.me.companies];
+  if (!comps.some((c) => c.id === S.companyId)) comps.unshift({ id: S.companyId, demo_label: `${S.companyId} · демо` });
+  const last = (id) => { const xs = loadJSON(`qleap.chat.${id}`, []); return xs[xs.length - 1]; };
+  const when = (iso) => (iso ? new Date(iso + "Z").toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+  const item = (c) => {
+    const m = last(c.id);
+    const prev = m ? (m.role === "user" ? `Вы: ${m.text}` : m.error ? "Ошибка ответа" : (m.r.answer || "").replace(/\[\d+\]/g, "")) : "Нет сообщений";
+    return `<button class="chats__item ${c.id === S.companyId ? "is-on" : ""}" type="button" data-chatc="${esc(c.id)}">
+      <span class="company__ava">${esc((c.demo_label || c.okved || "U").replace(/[^A-Za-zА-Яа-яЁё]/g, "").slice(0, 1).toUpperCase())}</span>
+      <span class="chats__txt"><span class="chats__top"><b>${esc(short(c.demo_label || c.okved || c.id, 28))}</b><small>${esc(m ? when(m.t) : "")}</small></span>
+      <span class="chats__prev">${esc(short(prev, 70))}</span></span></button>`;
+  };
+  // свежие переписки сверху, компании без сообщений — в прежнем порядке
+  comps.sort((a, b) => String((last(b.id) || {}).t || "").localeCompare(String((last(a.id) || {}).t || "")));
+  view.innerHTML = `<div class="chats"><aside class="chats__list" aria-label="Чаты по компаниям"><div class="chats__head">Чаты</div>${comps.map(item).join("")}</aside>
+    <div class="chat chat--page" id="chatPage"></div></div>`;
+  view.querySelectorAll("[data-chatc]").forEach((b) => (b.onclick = () => { companyUi.set(b.dataset.chatc); renderChatPage(view); }));
   Chat.mount($("#chatPage"), true);
 }
 
@@ -552,7 +570,7 @@ async function route() {
     else if (page === "history") { setActive("history"); await renderHistory(view); }
     else if (page === "brief") { setActive("radar"); await renderBriefPage(view, arg); }
     else if (page === "quality") { setActive("quality"); await renderQuality(view); }
-    else if (page === "chat") { setActive(""); await renderChatPage(view); }
+    else if (page === "chat") { setActive("chat"); await renderChatPage(view); }
     else if (page === "portfolio") { setActive("radar"); await renderPortfolio(view); }
     else { setActive("home"); await renderHome(view); }
   } catch (e) {
