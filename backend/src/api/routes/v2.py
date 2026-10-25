@@ -6,6 +6,8 @@ API v2: персональная лента, агентные инсайты, у
 from __future__ import annotations
 
 import json
+import contextvars
+import functools
 import re
 import threading
 import time
@@ -53,11 +55,31 @@ DEMO_TARGETS = [
 ]
 
 
+# Пользователь — физическое лицо с доступом к нескольким компаниям. По условиям кейса полномочия уже
+# проверены при входе в интернет-банк; здесь — мок профиля и проверка, что компания входит в список пользователя.
+# Интерфейс присылает заголовок X-Qleap-Scope: «mine» — только свои компании, «all» — демо-режим жюри (вся база).
+ACCESS_SCOPE: contextvars.ContextVar[str] = contextvars.ContextVar("qleap_scope", default="all")
+DEMO_USER = {"id": "user-demo", "name": "Иванов Виктор Петрович", "short": "Иванов В. П.", "initials": "ИВ"}
+# Роль по умолчанию в каждой компании: один человек может быть финдиректором в одной компании и собственником в другой
+DEFAULT_ROLES = ["cfo", "owner", "ceo", "cfo", "treasurer", "accountant", "cfo"]
+
+
+@functools.lru_cache(maxsize=1)
+def _user_companies_cached(source: str) -> tuple:
+    return tuple(_pick_demo())
+
+
+def user_companies() -> list[dict]:
+    return [dict(x) for x in _user_companies_cached(get_store().source)]
+
+
 def _check_uid(uid: str) -> None:
     if not UID_RE.match(uid or ""):
         raise HTTPException(400, "Некорректный идентификатор компании")
     if not get_store().has(uid):
         raise HTTPException(404, f"Компания {uid} не найдена")
+    if ACCESS_SCOPE.get() == "mine" and uid not in {x["id"] for x in user_companies()}:
+        raise HTTPException(403, f"У пользователя нет доступа к компании {uid}")
 
 
 def _role(role: Optional[str]) -> str:
@@ -131,6 +153,10 @@ def companies(segment: str = Query("large", description="large | all"),
 @router.get("/companies/demo")
 def demo_companies():
     """Разнообразные крупные компании для демонстрации: лента у каждой своя."""
+    return {"items": user_companies()}
+
+
+def _pick_demo() -> list[dict]:
     df = get_store().profiles
     pool = df[df["is_large_business"]].sort_values("group_revenue", ascending=False)
     if len(pool) < 5:
@@ -145,7 +171,67 @@ def demo_companies():
             picks.append(item)
             used.add(r["SYNTHETIC_U"])
             break
-    return {"items": picks}
+    return picks
+
+
+def _role_info(role: str) -> dict:
+    lens = ROLE_LENSES[role]
+    top = sorted(lens["weights"].items(), key=lambda kv: -kv[1])[:4]
+    return {"label": lens["label"], "focus": lens.get("focus", ""),
+            "factors": [FACTORS[f]["short"] for f, _ in top if f in FACTORS]}
+
+
+@router.get("/me")
+def me():
+    """Профиль пользователя: физлицо, его компании и роль в каждой (мок интернет-банка)."""
+    items = user_companies()
+    for i, x in enumerate(items):
+        x["role"] = DEFAULT_ROLES[i % len(DEFAULT_ROLES)]
+    return {"user": DEMO_USER, "auth": "Полномочия подтверждены при входе в интернет-банк Альфа-Бизнес",
+            "companies": items, "roles": {k: _role_info(k) for k in ROLE_LENSES}}
+
+
+@router.get("/portfolio")
+def portfolio(roles: str = Query("", description="Роли по компаниям: U_1:cfo,U_2:owner"),
+              period: str = Query(DEFAULT_PERIOD), demo: bool = True, limit: int = Query(40, ge=1, le=100)):
+    """Сводная лента по всем компаниям пользователя: одно событие — один раз, с перечнем затронутых компаний."""
+    t0 = time.time()
+    period = norm_period(period)
+    asked = dict(p.split(":", 1) for p in roles.split(",") if ":" in p)
+    comps = me()["companies"]
+    all_ev = all_events(include_demo=demo)
+    now = now_utc()
+    events = in_window(all_ev, period, now)
+    by_event: dict[str, dict] = {}
+    summary = []
+    for c in comps:
+        role = _role(asked.get(c["id"], c["role"]))
+        ranked = rank_events(build_context(c["id"], role=role), events, now=now if period != "all" else None)
+        rel = [x for x in ranked if x["relevance"] >= WEAK_RELEVANCE]
+        risks = sorted((x["relevance"] for x in rel if x["impact"] in ("risk", "mixed")), reverse=True)
+        summary.append({"id": c["id"], "label": c.get("demo_label") or c.get("okved"), "role": role,
+                        "events": len(rel), "risks": len(risks),
+                        "opportunities": sum(1 for x in rel if x["impact"] == "opportunity"),
+                        "risk_index": round(sum(risks[:3]) / len(risks[:3])) if risks else 0})
+        for x in rel:
+            ev = x["event"]
+            g = by_event.setdefault(ev["id"], {"event": {k: ev.get(k) for k in
+                                                          ("id", "title", "summary", "source_tag", "link", "published",
+                                                           "is_synthetic", "factors")}, "companies": []})
+            g["companies"].append({"id": c["id"], "label": summary[-1]["label"], "role": role,
+                                   "relevance": x["relevance"], "impact": x["impact"]})
+    items = []
+    for g in by_event.values():
+        cs = sorted(g["companies"], key=lambda z: -z["relevance"])
+        strong = [z for z in cs if z["relevance"] >= 45]
+        sharp = [z for z in cs if z["relevance"] >= 60]
+        worst = next((z["impact"] for z in cs if z["impact"] in ("risk", "mixed")), cs[0]["impact"])
+        items.append({**g, "companies": cs, "relevance": cs[0]["relevance"], "impact": worst,
+                      "strong": len(strong), "rank": cs[0]["relevance"] + 4 * max(0, len(sharp) - 1)})
+    items.sort(key=lambda z: -z["rank"])
+    return {"period": period, "companies": summary, "total": len(items),
+            "multi": sum(1 for z in items if z["strong"] >= 2), "items": items[:limit],
+            "elapsed_ms": int((time.time() - t0) * 1000)}
 
 
 @router.get("/companies/{uid}/context")
@@ -253,6 +339,7 @@ def get_brief(bid: str):
     res = load_brief(bid)
     if res is None:
         raise HTTPException(404, "Сводка не найдена")
+    _check_uid(res["company_id"])
     return res
 
 
@@ -297,6 +384,9 @@ def history(company_id: Optional[str] = None, limit: int = Query(100, ge=1, le=3
                           "role_label": d.get("role_label"), "mode": d.get("mode")})
     if company_id:
         items = [x for x in items if x["company_id"] == company_id]
+    elif ACCESS_SCOPE.get() == "mine":
+        mine = {x["id"] for x in user_companies()}
+        items = [x for x in items if x["company_id"] in mine]
     items.sort(key=lambda x: x.get("created_at") or "", reverse=True)
     return {"total": len(items), "items": items[:limit]}
 
@@ -368,6 +458,7 @@ def get_insight(iid: str):
     res = load_insight(iid)
     if res is None:
         raise HTTPException(404, "Инсайт не найден")
+    _check_uid(res["company_id"])
     return res
 
 
