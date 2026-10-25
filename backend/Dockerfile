@@ -22,15 +22,19 @@ ENV UV_LINK_MODE=copy \
 
 COPY backend/requirements* /app/backend/
 
-# Если есть lock-файл с хешами (task lock) — ставим строго по нему, иначе по пинам.
+# Зависимости. Если есть lock-файл (scripts/lock.sh) — ставим строго по нему: точные версии и хеши,
+# без дорезолвинга; torch — отдельно, CPU-сборка из индекса PyTorch. Иначе — по пинам requirements.txt.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    REQ=/app/backend/requirements.txt; \
-    if [ -f /app/backend/requirements.lock ]; then REQ=/app/backend/requirements.lock; fi; \
-    uv pip install \
-    --system \
-    --extra-index-url https://download.pytorch.org/whl/cpu \
-    --index-strategy unsafe-best-match \
-    -r "$REQ"
+    if [ -f /app/backend/requirements.lock ]; then \
+      uv pip install --system --no-deps --require-hashes -r /app/backend/requirements.lock && \
+      uv pip install --system --no-deps --index-url https://download.pytorch.org/whl/cpu \
+        "$(grep -E '^torch==' /app/backend/requirements.txt)"; \
+    else \
+      uv pip install --system \
+        --extra-index-url https://download.pytorch.org/whl/cpu \
+        --index-strategy unsafe-best-match \
+        -r /app/backend/requirements.txt; \
+    fi
 
 COPY backend /app/backend
 COPY tests /app/tests
