@@ -30,7 +30,10 @@ def _safe_host(url: str) -> None:
     try:
         for info in socket.getaddrinfo(host, None):
             ip = ipaddress.ip_address(info[4][0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+            if getattr(ip, "ipv4_mapped", None):
+                ip = ip.ipv4_mapped
+            if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                    or ip.is_multicast or ip.is_unspecified):
                 raise ValueError("Ссылка ведёт на внутренний адрес — загрузка запрещена")
     except socket.gaierror:
         raise ValueError(f"Не удалось найти сайт {host}")
@@ -67,11 +70,22 @@ def fetch_article(url: str, timeout: int = 15, max_chars: int = MAX_CHARS) -> di
     url = url.strip()
     if urlparse(url).scheme not in ("http", "https"):
         raise ValueError("Поддерживаются только ссылки http/https")
-    _safe_host(url)
-    r = requests.get(url, timeout=timeout, allow_redirects=True,
-                     headers={"User-Agent": "Mozilla/5.0 (compatible; QLeapNewsBot/1.0; +hackathon prototype)",
-                              "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
-                              "Accept-Language": "ru-RU,ru;q=0.9"})
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; QLeapNewsBot/1.0; +hackathon prototype)",
+               "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+               "Accept-Language": "ru-RU,ru;q=0.9"}
+    # Редиректы проходим вручную: каждый следующий адрес тоже проверяется на внутренние сети (SSRF).
+    for _ in range(5):
+        _safe_host(url)
+        r = requests.get(url, timeout=timeout, allow_redirects=False, headers=headers)
+        if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+            from urllib.parse import urljoin
+            url = urljoin(url, r.headers["location"])
+            if urlparse(url).scheme not in ("http", "https"):
+                raise ValueError("Перенаправление на неподдерживаемый адрес")
+            continue
+        break
+    else:
+        raise ValueError("Слишком много перенаправлений")
     if r.status_code != 200:
         raise ValueError(f"Сайт ответил кодом {r.status_code}")
     if "html" not in r.headers.get("content-type", "html"):

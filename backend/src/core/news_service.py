@@ -135,6 +135,8 @@ def add_user_event(text: str, title: Optional[str] = None) -> dict:
     card["id"] = event_id(title, link or text)
     with _lock:
         _user_events[card["id"]] = card
+        while len(_user_events) > 500:  # память процесса не растёт бесконечно
+            _user_events.pop(next(iter(_user_events)))
     return card
 
 

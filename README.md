@@ -71,7 +71,7 @@ uvicorn backend.src.api.main:app --port 8000
 
 ## Архитектура
 
-Подробно — в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Подробно — в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Аудит безопасности и качества — [docs/AUDIT.md](docs/AUDIT.md).
 
 ```
 RSS (ЦБ, Минфин, деловые СМИ) ─┐                 ┌─ Профили 85K компаний (parquet)

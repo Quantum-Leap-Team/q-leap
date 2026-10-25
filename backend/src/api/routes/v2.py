@@ -181,6 +181,9 @@ def me():
             "role": DEMO_ROLE, "companies": user_companies()}
 
 
+_PF_CACHE: dict[tuple, tuple] = {}
+
+
 @router.get("/portfolio")
 def portfolio(period: str = Query(DEFAULT_PERIOD), demo: bool = True, limit: int = Query(40, ge=1, le=100)):
     """Сводная лента по всем компаниям пользователя: одно событие — один раз, с перечнем затронутых компаний."""
@@ -190,6 +193,11 @@ def portfolio(period: str = Query(DEFAULT_PERIOD), demo: bool = True, limit: int
     all_ev = all_events(include_demo=demo)
     now = now_utc()
     events = in_window(all_ev, period, now)
+    # 7 компаний × ранжирование ≈ 1,5 с: результат кешируем до обновления новостей (и не дольше 5 минут)
+    ckey = (period, demo, limit, len(events), max((e.get("id") or "" for e in events), default=""))
+    hit = _PF_CACHE.get(ckey)
+    if hit and time.time() - hit[0] < 300:
+        return {**hit[1], "elapsed_ms": int((time.time() - t0) * 1000), "cached": True}
     by_event: dict[str, dict] = {}
     summary = []
     for c in comps:
@@ -218,9 +226,14 @@ def portfolio(period: str = Query(DEFAULT_PERIOD), demo: bool = True, limit: int
     items.sort(key=lambda z: -z["rank"])
     # индикатор по портфелю: худшая компания задаёт уровень, как в светофоре риска
     worst = max(summary, key=lambda z: z["risk"]["index"])["risk"] if summary else None
-    return {"period": period, "companies": summary, "total": len(items), "risk": worst,
+    out = {"period": period, "companies": summary, "total": len(items), "risk": worst,
             "multi": sum(1 for z in items if z["strong"] >= 2), "items": items[:limit],
             "elapsed_ms": int((time.time() - t0) * 1000)}
+    if all(c["risk"]["calibrated"] for c in summary):  # пока шкала риска калибруется — не кешируем
+        if len(_PF_CACHE) > 8:
+            _PF_CACHE.clear()
+        _PF_CACHE[ckey] = (time.time(), out)
+    return out
 
 
 @router.get("/companies/{uid}/context")
@@ -277,6 +290,7 @@ def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=
 @router.get("/trends")
 def trends(company_id: str, period: str = Query("week"), demo: bool = False):
     _check_uid(company_id)
+    period = norm_period(period)
     ctx = build_context(company_id)
     return {"period": period, "items": factor_trends(all_events(include_demo=demo), period, ctx["exposures"])}
 
@@ -297,6 +311,8 @@ class AssistIn(BaseModel):
 @router.post("/assist")
 def assist(body: AssistIn):
     _check_uid(body.company_id)
+    if body.period not in PERIODS:
+        raise HTTPException(422, "period: hour | day | week | month")
     try:
         return assist_answer(body.company_id, body.question, role=_role(body.role), period=body.period)
     except Exception as exc:
@@ -339,21 +355,31 @@ def _pdf_response(data: bytes, name: str) -> Response:
         "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"})
 
 
+def _pdf_builder(name: str):
+    try:
+        from ...core import pdf_report
+    except ImportError:
+        raise HTTPException(503, "PDF недоступен: установите зависимости (pip install -r backend/requirements.txt)")
+    return getattr(pdf_report, name)
+
+
 @router.get("/briefs/{bid}/pdf")
 def brief_pdf_file(bid: str):
-    from ...core.pdf_report import brief_pdf
+    brief_pdf = _pdf_builder("brief_pdf")
     res = load_brief(bid)
     if res is None:
         raise HTTPException(404, "Сводка не найдена")
+    _check_uid(res["company_id"])
     return _pdf_response(brief_pdf(res), f"Сводка_{res.get('company_id', '')}_{res.get('period', '')}.pdf")
 
 
 @router.get("/insights/{iid}/pdf")
 def insight_pdf_file(iid: str):
-    from ...core.pdf_report import insight_pdf
+    insight_pdf = _pdf_builder("insight_pdf")
     res = load_insight(iid)
     if res is None:
         raise HTTPException(404, "Инсайт не найден")
+    _check_uid(res["company_id"])
     return _pdf_response(insight_pdf(res), f"Разбор_{res.get('company_id', '')}_{iid[:8]}.pdf")
 
 
@@ -413,13 +439,22 @@ class InsightIn(BaseModel):
     sync: bool = Field(False, description="Дождаться полного разбора с LLM (без быстрого черновика)")
 
 
+_INFLIGHT: dict[tuple, str] = {}           # (компания, событие, роль) → id разбора, который уточняется сейчас
+_INFLIGHT_LOCK = threading.Lock()
+_LLM_SLOTS = threading.BoundedSemaphore(3)  # не больше трёх уточнений LLM одновременно
+
+
 def _finish_insight(company_id: str, event_id: str, role: str, iid: str, draft: dict) -> None:
     """Фоновое уточнение разбора с LLM под тем же id; при сбое остаётся черновик на правилах."""
     try:
-        InsightAgent(llm=AgentLLM()).run(company_id, event_id, role=role, session=iid, status="final")
+        with _LLM_SLOTS:
+            InsightAgent(llm=AgentLLM()).run(company_id, event_id, role=role, session=iid, status="final")
     except Exception as exc:
         print(f"[insight] уточнение LLM не удалось: {exc}")
         save_insight({**draft, "status": "final", "ai_error": str(exc)[:200]})
+    finally:
+        with _INFLIGHT_LOCK:
+            _INFLIGHT.pop((company_id, event_id, role), None)
 
 
 @router.post("/insights")
@@ -436,7 +471,14 @@ def create_insight(body: InsightIn):
         return InsightAgent(llm=AgentLLM(force_offline=body.offline)).run(
             body.company_id, body.event_id, role=role, status="final")
     # Двухэтапный разбор: сразу отдаём проверенный правилами черновик (≈1 с), AI доводит его в фоне.
+    key = (body.company_id, body.event_id, role)
+    with _INFLIGHT_LOCK:
+        busy = _INFLIGHT.get(key)
+    if busy and not body.refresh and load_insight(busy):
+        return load_insight(busy)  # тот же разбор уже уточняется — не запускаем второй (повторный клик, две вкладки)
     iid = "ins_" + uuid.uuid4().hex[:10]
+    with _INFLIGHT_LOCK:
+        _INFLIGHT[key] = iid
     draft = InsightAgent(llm=AgentLLM(force_offline=True)).run(
         body.company_id, body.event_id, role=role, session=iid, fetch_article=False, status="draft")
     threading.Thread(target=_finish_insight, args=(body.company_id, body.event_id, role, iid, draft), daemon=True).start()
@@ -461,6 +503,7 @@ def ask_insight(iid: str, body: AskIn):
     res = load_insight(iid)
     if res is None:
         raise HTTPException(404, "Инсайт не найден")
+    _check_uid(res["company_id"])
     return ask(res, body.question)
 
 
