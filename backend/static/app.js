@@ -60,13 +60,63 @@ async function api(path, opts = {}) {
   return r.json();
 }
 
-function toast(msg, err = false) {
+function toast(msg, err = false, act = null) {
   const t = $("#toast");
   t.textContent = msg;
-  t.className = "toast is-on" + (err ? " toast--err" : "");
+  if (act) {
+    const a = document.createElement("a");
+    a.href = act.href; a.textContent = act.label; a.className = "toast__act";
+    a.onclick = () => (t.className = "toast");
+    t.append(" ", a);
+  }
+  t.className = "toast is-on" + (err ? " toast--err" : "") + (act ? " toast--act" : "");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => (t.className = "toast"), 3200);
+  toast._t = setTimeout(() => (t.className = "toast"), act ? 15000 : 3200);
 }
+
+// Фоновые отчёты: пока AI уточняет разбор, можно листать приложение; о готовности скажем уведомлением.
+const BG = {
+  key: "qleap.pending", timer: null,
+  get() { return loadJSON(this.key, {}); },
+  put(m) { store.set(this.key, JSON.stringify(m)); this.paint(); },
+  add(id, title) {
+    const m = this.get();
+    if (!m[id]) m[id] = { title: title || "", t: Date.now() };
+    this.put(m);
+    this.start();
+  },
+  drop(id) { const m = this.get(); delete m[id]; this.put(m); },
+  paint() {
+    const n = Object.keys(this.get()).length, el = $("#bgPill");
+    if (!el) return;
+    el.hidden = !n;
+    el.textContent = n > 1 ? `AI готовит отчёты: ${n}` : "AI уточняет разбор…";
+  },
+  start() {
+    if (this.timer || !Object.keys(this.get()).length) return;
+    this.timer = setInterval(() => this.tick(), 4000);
+  },
+  async tick() {
+    const m = this.get(), ids = Object.keys(m);
+    if (!ids.length) { clearInterval(this.timer); this.timer = null; return; }
+    for (const id of ids) {
+      if (Date.now() - m[id].t > 240000) { this.drop(id); continue; }
+      let d;
+      try { d = await api(`/api/v2/insights/${encodeURIComponent(id)}`); } catch { continue; }
+      if (d.status === "draft") continue;
+      this.drop(id);
+      const here = location.hash.includes(id);
+      if (here && S.insight && S.insight.id === id && S.insight.status === "draft") {
+        const y = window.scrollY;
+        await renderInsight($("#view"), d);
+        window.scrollTo(0, y);
+        toast(d.mode === "llm" ? "Разбор уточнён AI" : "Разбор готов");
+      } else if (!here) {
+        toast(`Полный разбор готов: ${short(m[id].title || d.headline || "", 60)}`, false, { href: `#/insight/${id}`, label: "Открыть" });
+      }
+    }
+  },
+};
 
 function fmtDate(s) {
   if (!s) return "";
@@ -219,6 +269,7 @@ async function init() {
   initCompanyPicker(demo.items);
 
   window.addEventListener("hashchange", route);
+  BG.paint(); BG.start();
   route();
 }
 
@@ -376,12 +427,14 @@ async function runBrief(refresh) {
   try {
     const data = await api("/api/v2/period-brief", { method: "POST", body: { company_id: S.companyId, role: S.role, period: S.period, demo: S.demo, refresh } });
     S.brief = { key: S.companyId + S.period + S.demo, data };
+    if (!document.body.contains(box)) { toast("Сводка за период готова", false, { href: `#/brief/${data.id}`, label: "Открыть" }); return; }
     renderBrief(data);
   } catch (e) {
+    if (!document.body.contains(box)) { toast(`Не удалось собрать сводку: ${e.message}`, true); return; }
     box.innerHTML = errorState(`Не удалось собрать сводку: ${e.message}`);
     box.querySelector("[data-retry]").onclick = () => runBrief(true);
   }
-  btn.disabled = false;
+  if (document.body.contains(btn)) btn.disabled = false;
 }
 
 function briefRefs(d, ev, bk) {
@@ -777,6 +830,12 @@ async function runInsight(view, eventId) {
   try {
     const res = await api("/api/v2/insights", { method: "POST", body: { company_id: S.companyId, event_id: eventId, role: S.role } });
     clearInterval(timer);
+    if (location.hash !== `#/event/${eventId}`) {
+      // пользователь ушёл на другой экран: разбор доделается в фоне
+      if (res.status === "draft") BG.add(res.id, q ? q.event.title : "");
+      else toast("Разбор готов", false, { href: `#/insight/${res.id}`, label: "Открыть" });
+      return;
+    }
     history.replaceState(null, "", `#/insight/${res.id}`);
     await renderInsight(view, res);
   } catch (e) {
@@ -911,26 +970,7 @@ async function renderInsight(view, d) {
 
 // Пока AI уточняет черновик, раз в 3 секунды проверяем готовность и подменяем разбор без потери позиции прокрутки.
 function pollInsight(view, id, since) {
-  clearTimeout(S.pollTimer);
-  S.pollTimer = setTimeout(async () => {
-    if (!location.hash.includes(id)) return;
-    try {
-      const fresh = await api(`/api/v2/insights/${encodeURIComponent(id)}`);
-      if (fresh.status !== "draft") {
-        const y = window.scrollY;
-        await renderInsight(view, fresh);
-        window.scrollTo(0, y);
-        toast(fresh.mode === "llm" ? "Разбор уточнён AI" : "Разбор готов");
-        return;
-      }
-    } catch { /* повторим */ }
-    if (Date.now() - since > 180000) {
-      const b = $("#draftBanner");
-      if (b) b.innerHTML = "<div>AI не успел уточнить разбор. Показан предварительный разбор на правилах: данные и источники те же.</div>";
-      return;
-    }
-    pollInsight(view, id, since);
-  }, 3000);
+  BG.add(id, (S.insight && S.insight.headline) || "");
 }
 
 function reportBar(kind, id) {
