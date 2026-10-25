@@ -125,9 +125,10 @@ class AgentLLM:
         }
 
     def json_call(self, node: str, prompt: str, system: str, *, fast: bool = False,
-                  max_tokens: int = 1200, temperature: float = 0.2) -> tuple[Optional[Any], dict]:
+                  max_tokens: int = 1200, temperature: float = 0.2,
+                  model: Optional[str] = None) -> tuple[Optional[Any], dict]:
         """Вызов с ожиданием JSON. Возвращает (данные|None, метаданные вызова)."""
-        model = MODEL_FAST if fast else MODEL_MAIN
+        model = model or (MODEL_FAST if fast else MODEL_MAIN)
         meta = {"node": node, "model": model, "ok": False, "cost_rub_est": 0.0,
                 "cached": False, "elapsed_sec": 0.0}
         if not self.available:

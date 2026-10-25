@@ -10,6 +10,8 @@ import io
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from datetime import datetime
+
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -17,7 +19,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Flowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 FONTS = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 RED, INK, MUTED, LINE = colors.HexColor("#EF3124"), colors.HexColor("#0B1F35"), colors.HexColor("#6F7A86"), colors.HexColor("#E3E6EA")
@@ -251,3 +253,197 @@ def brief_pdf(d: dict) -> bytes:
         story.append(Paragraph(_p(cav), st["small"]))
     story += _sources_block(S, cites, st, "Источники сводки")
     return _build(story, f"{d.get('company_id', '')} · {str(d.get('generated_at') or '')[:16].replace('T', ' ')}")
+
+
+_DG = (
+    ("risk", "Риски", "#EF3124"),
+    ("opportunity", "Возможности", "#2B9A3E"),
+    ("mixed", "Риски и возможности", "#F0A000"),
+    ("watch", "Под наблюдением", "#8A96A3"),
+)
+_MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
+
+
+def _ru_day(iso) -> str:
+    s = str(iso or "")[:10]
+    try:
+        y, m, d = s.split("-")
+        return f"{int(d)} {_MONTHS[int(m) - 1]} {y}"
+    except (ValueError, IndexError):
+        return s
+
+
+def _clip(text: str, n: int = 180) -> str:
+    text = " ".join(str(text or "").split())
+    if len(text) <= n:
+        return text
+    cut = text[:n].rsplit(" ", 1)[0]
+    return (cut or text[:n]).rstrip(".,;:") + "…"
+
+
+def _plural(n: int, a: str, b: str, c: str) -> str:
+    m, k = n % 100, n % 10
+    word = c if 10 < m < 20 else a if k == 1 else b if 2 <= k <= 4 else c
+    return f"{n} {word}"
+
+
+class _Donut(Flowable):
+    """Кольцевая диаграмма распределения событий и легенда справа."""
+
+    def __init__(self, slices: list[tuple[str, str, int]]):
+        super().__init__()
+        self.slices = [(lbl, col, n) for lbl, col, n in slices if n > 0]
+        self.width = 174 * mm
+        self.height = 48 * mm
+
+    def draw(self):
+        c = self.canv
+        cx, cy, r = 24 * mm, 24 * mm, 16 * mm
+        total = sum(n for _, _, n in self.slices)
+        c.setLineWidth(7 * mm)
+        c.setLineCap(0)
+        if not total:
+            c.setStrokeColor(LINE)
+            c.circle(cx, cy, r, stroke=1, fill=0)
+        elif len(self.slices) == 1:
+            c.setStrokeColor(colors.HexColor(self.slices[0][1]))
+            c.circle(cx, cy, r, stroke=1, fill=0)
+        else:
+            start, gap = 90.0, 3.0
+            for _, col, n in self.slices:
+                extent = -360.0 * n / total
+                c.setStrokeColor(colors.HexColor(col))
+                c.arc(cx - r, cy - r, cx + r, cy + r, start - gap / 2, extent + gap)
+                start += extent
+        c.setFillColor(INK)
+        c.setFont("Carlito-Bold", 16)
+        c.drawCentredString(cx, cy + 1.2 * mm, str(total))
+        c.setFillColor(MUTED)
+        c.setFont("Carlito", 7.5)
+        c.drawCentredString(cx, cy - 3.2 * mm, "событий" if total != 1 else "событие")
+        y = self.height - 10 * mm
+        shown = self.slices or [("Событий за период нет", "#8A96A3", 0)]
+        for lbl, col, n in shown:
+            c.setFillColor(colors.HexColor(col))
+            c.roundRect(56 * mm, y, 3.4 * mm, 3.4 * mm, 0.7 * mm, stroke=0, fill=1)
+            c.setFillColor(INK)
+            c.setFont("Carlito", 10.5)
+            c.drawString(62 * mm, y + 0.3 * mm, lbl)
+            c.setFont("Carlito-Bold", 11)
+            c.drawRightString(168 * mm, y + 0.2 * mm, str(n))
+            y -= 9 * mm
+
+
+def _stat_boxes(items: list[tuple[str, str, str]], st: dict) -> Table:
+    cells = []
+    for num, label, col in items:
+        cells.append([
+            Paragraph(f"<font color='{col}' size='16'><b>{_p(num)}</b></font>", st["body"]),
+            Paragraph(_p(label), st["small"]),
+        ])
+    t = Table([cells], colWidths=[42.5 * mm] * 4)
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F4F6F8")),
+        ("BOX", (0, 0), (-1, -1), 0, colors.white),
+        ("LINEAFTER", (0, 0), (-2, -1), 3, colors.white),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    return t
+
+
+def _bar_card(title: str, meta: str, color: str, st: dict) -> Table:
+    body = [Paragraph(f"<b>{_p(title)}</b>", st["body"])]
+    if meta:
+        body.append(Paragraph(_p(meta), st["small"]))
+    t = Table([["", body]], colWidths=[2.6 * mm, 168 * mm])
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, 0), colors.HexColor(color)),
+        ("BACKGROUND", (1, 0), (1, 0), colors.HexColor("#F4F6F8")),
+        ("LEFTPADDING", (0, 0), (0, 0), 0),
+        ("RIGHTPADDING", (0, 0), (0, 0), 0),
+        ("LEFTPADDING", (1, 0), (1, 0), 8),
+        ("RIGHTPADDING", (1, 0), (1, 0), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    return t
+
+
+def digest_pdf(d: dict) -> bytes:
+    """Дайджест за день или неделю: кольцевая диаграмма, цифры, главное, сроки и прогнозы банка."""
+    _fonts()
+    st = _styles()
+    c = d.get("counts") or {}
+    company = d.get("company") or {}
+    period = "за день" if d.get("period") == "day" else "за неделю"
+    name = company.get("okved") or company.get("id") or ""
+    parts = [f"{label.lower()} — {c.get(key, 0)}" for key, label, _ in _DG if c.get(key)]
+    if d.get("quiet"):
+        lead = "За период значимых для компании событий не было — менять планы не нужно. Ниже — что остаётся в фокусе."
+        bag: dict[str, int] = {}
+        for t in d.get("top") or []:
+            bag[t.get("impact") or "watch"] = bag.get(t.get("impact") or "watch", 0) + 1
+        slices = [(label, col, bag.get(key, 0)) for key, label, col in _DG]
+    else:
+        text = ", ".join(parts)
+        lead = (text[:1].upper() + text[1:] + ". ") if text else ""
+        if d.get("focus"):
+            lead += f"Фокус для роли «{d.get('role_label', '')}»: {d.get('focus')}."
+        slices = [(label, col, int(c.get(key) or 0)) for key, label, col in _DG]
+    created = datetime.now().strftime("%d.%m.%Y")
+    story = [
+        Paragraph(_p(f"Дайджест {period}"), st["title"]),
+        Paragraph(_p(f"{name} · {company.get('id', '')} · {d.get('role_label', '')} · {created}"), st["meta"]),
+        _Donut(slices),
+        Spacer(1, 2 * mm),
+        Paragraph(_p(lead), st["body"]),
+        Spacer(1, 2 * mm),
+        _stat_boxes([
+            (str(int(c.get("risk") or 0) + int(c.get("mixed") or 0)), "риски", "#EF3124"),
+            (str(int(c.get("opportunity") or 0)), "возможности", "#2B9A3E"),
+            (str(int(c.get("watch") or 0)), "под наблюдением", "#5C6B7A"),
+            (str(len(d.get("dates") or [])), "сроки", "#0B1F35"),
+        ], st),
+    ]
+    colors_by = {k: col for k, _, col in _DG}
+    labels = {k: lab for k, lab, _ in _DG}
+    story.append(Paragraph("Главное", st["h2"]))
+    top = d.get("top") or []
+    if not top:
+        story.append(Paragraph("Событий нет.", st["small"]))
+    for t in top:
+        imp = t.get("impact") or "watch"
+        meta = " · ".join(x for x in [
+            labels.get(imp, ""),
+            f"значимость {t['relevance']}" if t.get("relevance") is not None else "",
+            _ru_day(t.get("published")),
+            "демо" if t.get("demo") else "",
+            _clip(t.get("why") or ""),
+        ] if x)
+        story.append(Spacer(1, 1.5 * mm))
+        story.append(_bar_card(t.get("title") or "", meta, colors_by.get(imp, "#8A96A3"), st))
+    if d.get("dates"):
+        story.append(Paragraph("Сроки", st["h2"]))
+        for x in d["dates"]:
+            story.append(Paragraph(
+                f"<b>{_p(_ru_day(x.get('date')))}</b> — через {_plural(int(x.get('days') or 0), 'день', 'дня', 'дней')}: {_p(x.get('title'))}",
+                st["item"], bulletText="•"))
+    if d.get("stories"):
+        story.append(Paragraph("Сюжеты из нескольких источников", st["h2"]))
+        for x in d["stories"]:
+            src = ", ".join(x.get("sources") or [])
+            story.append(Paragraph(f"<b>{_p(x.get('title'))}</b>" + (f"<br/><font size='9' color='#6F7A86'>{_p(src)}</font>" if src else ""), st["item"], bulletText="•"))
+    if d.get("bank_revisions"):
+        story.append(Paragraph("Альфа-Банк пересмотрел прогнозы", st["h2"]))
+        for x in d["bank_revisions"]:
+            meta = " · ".join(p for p in [x.get("title"), str(x.get("date") or "")[:10]] if p)
+            story.append(Spacer(1, 1.5 * mm))
+            story.append(_bar_card(x.get("topic") or "Прогноз", f"«{x.get('quote') or ''}»" + (f" — {meta}" if meta else ""), "#EF3124", st))
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph("Подготовлено сервисом «Бизнес-радар» Альфа-Бизнес. Не является инвестиционной рекомендацией.", st["small"]))
+    return _build(story, f"{company.get('id', '')} · {created}")

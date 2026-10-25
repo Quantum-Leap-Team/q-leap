@@ -1,0 +1,7 @@
+{
+  "hit@3": 0.7142857142857143,
+  "completeness": 1.0,
+  "grounding": 0.984,
+  "bank_view_coverage": 1.0,
+  "top5_overlap": 0.373
+}

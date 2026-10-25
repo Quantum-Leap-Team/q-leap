@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Альфа-Бизнес · Бизнес-радар</title>
   <link rel="stylesheet" href="/static/styles.css" />
+  <!-- тема до отрисовки, чтобы не мигало: выбор пользователя или системная настройка -->
+  <script>try { var t = localStorage.getItem("qleap.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
 </head>
 <body>
   <div class="layout">
@@ -18,17 +20,23 @@
         <a class="side-nav__item" href="#/home" data-route="home"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Главная</span></a>
         <div class="side-nav__sep"></div>
         <a class="side-nav__item" href="#/radar" data-route="radar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Zm0-5a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm0-4 6-6"/></svg><span>Бизнес-радар</span><span class="badge-new">Новое</span><span id="radarCount" class="side-nav__count"></span></a>
-        <a class="side-nav__item" href="#/search" data-route="search"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Zm5-2 5 5"/></svg><span>Поиск и вопросы</span></a>
+        <a class="side-nav__item" href="#/digest" data-route="digest"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 7l8 6 8-6"/></svg><span>Дайджест</span></a>
+        <a class="side-nav__item" href="#/forecasts" data-route="forecasts"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 16l4-4 3 2 6-7M15 7h3v3"/></svg><span>Прогнозы банка</span></a>
+        <a class="side-nav__item" href="#/actions" data-route="actions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h3l2 2 4-4M4 12h16M4 18h16"/></svg><span>Мои действия</span><span id="actCount" class="side-nav__count side-nav__count--grey"></span></a>
+        <a class="side-nav__item" href="#/calendar" data-route="calendar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg><span>Календарь</span></a>
         <a class="side-nav__item" href="#/chat" data-route="chat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Чаты</span></a>
         <a class="side-nav__item" href="#/history" data-route="history"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Z"/></svg><span>История отчётов</span><span id="bgPill" class="side-nav__bg" hidden></span></a>
-        <div class="side-nav__sep"></div>
-        <a class="side-nav__item side-nav__item--muted" href="#/quality" data-route="quality"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5 9 17 20 6"/></svg><span>Качество AI</span></a>
+        <div class="side-nav__group">Для команды банка</div>
+        <a class="side-nav__item side-nav__item--muted" href="#/sources" data-route="sources"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a14 14 0 0 0-1-14M9 17a9 9 0 0 0-1-9M13 15a4 4 0 0 0 0-5"/></svg><span>Источники новостей</span></a>
+        <a class="side-nav__item side-nav__item--muted" href="#/quality" data-route="quality"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5 9 17 20 6"/></svg><span>Качество и бюджет</span></a>
       </nav>
+      <button class="tour-btn" id="tourBtn" type="button">▶ Тур по сервису</button>
     </aside>
 
     <div class="main">
       <header class="topbar">
         <div class="topbar__sp"></div>
+        <button class="icon-btn" id="themeBtn" type="button" aria-label="Тема оформления" title="Тема: системная"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
         <button class="icon-btn" id="bellBtn" type="button" aria-label="Уведомления"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zm4 4h4"/></svg><span id="bellCount" class="icon-btn__count" hidden></span></button>
         <!-- Выбор компании: как «Мои компании» в интернет-банке -->
         <div class="company" id="companyPanel">
