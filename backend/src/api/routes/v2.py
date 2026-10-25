@@ -325,6 +325,7 @@ class BriefIn(BaseModel):
     period: str = Field("week", description="hour | day | week | month")
     demo: bool = True
     refresh: bool = False
+    sync: bool = Field(False, description="Дождаться AI-синтеза (без быстрого черновика)")
 
 
 @router.post("/period-brief")
@@ -335,7 +336,7 @@ def period_brief(body: BriefIn):
         raise HTTPException(422, "period: hour | day | week | month")
     try:
         return build_period_brief(body.company_id, _role(body.role), body.period,
-                                  include_demo=body.demo, refresh=body.refresh)
+                                  include_demo=body.demo, refresh=body.refresh, two_phase=not body.sync)
     except Exception as exc:
         raise HTTPException(500, f"Не удалось собрать сводку: {exc}")
 
@@ -483,6 +484,39 @@ def create_insight(body: InsightIn):
         body.company_id, body.event_id, role=role, session=iid, fetch_article=False, status="draft")
     threading.Thread(target=_finish_insight, args=(body.company_id, body.event_id, role, iid, draft), daemon=True).start()
     return draft
+
+
+class PrefetchIn(BaseModel):
+    company_id: str
+    event_ids: list[str] = Field(..., max_length=3)
+    role: Optional[str] = "cfo"
+
+
+@router.post("/insights/prefetch")
+def prefetch_insights(body: PrefetchIn):
+    """Заранее готовит разборы главных событий ленты (в фоне): к моменту клика AI-разбор уже готов.
+    Повторно не считает — тот же кеш на сутки и защита от дублей, что у обычного разбора."""
+    _check_uid(body.company_id)
+    if not AgentLLM().available:
+        return {"started": 0}
+    role, todo = _role(body.role), []
+    for eid in body.event_ids[:3]:
+        if get_event(eid) is None or find_insight(body.company_id, eid, role):
+            continue
+        with _INFLIGHT_LOCK:
+            if (body.company_id, eid, role) in _INFLIGHT:
+                continue
+        todo.append(eid)
+
+    def work():
+        for eid in todo:
+            try:
+                create_insight(InsightIn(company_id=body.company_id, event_id=eid, role=role))
+            except Exception as exc:
+                print(f"[prefetch] {eid}: {exc}")
+    if todo:
+        threading.Thread(target=work, daemon=True).start()
+    return {"started": len(todo)}
 
 
 @router.get("/insights/{iid}")

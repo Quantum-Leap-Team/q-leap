@@ -39,24 +39,27 @@ def _safe_host(url: str) -> None:
         raise ValueError(f"Не удалось найти сайт {host}")
 
 
+_ROBOTS: dict[str, object] = {}  # robots.txt по сайту: читаем один раз за процесс
+
+
 def robots_allowed(url: str, ua: str = "QLeapNewsBot") -> bool:
     """Проверка robots.txt. Если файл недоступен — считаем, что ограничений нет."""
     from urllib import robotparser
     import requests
     parts = urlparse(url)
-    rp = robotparser.RobotFileParser()
-    try:
-        r = requests.get(f"{parts.scheme}://{parts.netloc}/robots.txt", timeout=8,
-                         headers={"User-Agent": ua})
-        if r.status_code != 200:
-            return True
-        rp.parse(r.text.splitlines())
-        return rp.can_fetch(ua, url)
-    except Exception:
-        return True
+    site = f"{parts.scheme}://{parts.netloc}"
+    if site not in _ROBOTS:
+        rp = robotparser.RobotFileParser()
+        try:
+            r = requests.get(f"{site}/robots.txt", timeout=4, headers={"User-Agent": ua})
+            rp.parse(r.text.splitlines() if r.status_code == 200 else [])
+        except Exception:
+            rp.parse([])
+        _ROBOTS[site] = rp
+    return _ROBOTS[site].can_fetch(ua, url)
 
 
-def fetch_full_text(url: str, max_chars: int = 12000, timeout: int = 15) -> dict:
+def fetch_full_text(url: str, max_chars: int = 12000, timeout: int = 8) -> dict:
     """Полный текст статьи для анализа. Бросает ValueError, если загрузка запрещена или невозможна."""
     if not robots_allowed(url):
         raise ValueError("robots.txt сайта запрещает автоматическую загрузку этой страницы")
