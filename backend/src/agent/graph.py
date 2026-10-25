@@ -24,7 +24,7 @@ import sys
 import time
 from functools import partial
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 from langgraph.graph import StateGraph, END
 
