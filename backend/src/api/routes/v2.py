@@ -79,7 +79,7 @@ def _company_item(r: pd.Series) -> dict:
         "is_large_business": bool(r.get("is_large_business")),
         "is_group_head": bool(r.get("is_group_head")),
         "large_basis": clean(r.get("large_basis")),
-        "size_band": clean(r.get("size_band")),
+        "size_band": "large" if r.get("is_large_business") else clean(r.get("size_band")),
         "cl_type": clean(r.get("CL_TYPE")),
         "fts": bool(str(r.get("FTS_COUNTRY_NAME") or "").strip() not in ("", "None", "nan")),
     }
@@ -110,10 +110,12 @@ def status():
 @router.get("/companies")
 def companies(segment: str = Query("large", description="large | all"),
               q: Optional[str] = None, size_band: Optional[str] = Query(None, description="large | medium | small"),
-              limit: int = Query(40, ge=1, le=200)):
+              limit: int = Query(40, ge=1, le=200), offset: int = Query(0, ge=0)):
     df = get_store().profiles
-    if size_band and "size_band" in df.columns:
-        df = df[df["size_band"] == size_band]
+    if size_band == "large":
+        df = df[df["is_large_business"]]
+    elif size_band and "size_band" in df.columns:
+        df = df[(df["size_band"] == size_band) & ~df["is_large_business"]]
     elif segment == "large":
         df = df[df["is_large_business"]]
     if q:
@@ -123,7 +125,7 @@ def companies(segment: str = Query("large", description="large | all"),
                 | df["REGION"].fillna("").str.lower().str.contains(ql, regex=False))
         df = df[mask]
     df = df.sort_values(["group_revenue", "is_group_head", "REVENUE_COMPANY"], ascending=False)
-    return {"total": int(len(df)), "items": [_company_item(r) for _, r in df.head(limit).iterrows()]}
+    return {"total": int(len(df)), "offset": offset, "items": [_company_item(r) for _, r in df.iloc[offset:offset + limit].iterrows()]}
 
 
 @router.get("/companies/demo")
