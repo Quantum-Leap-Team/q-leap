@@ -301,31 +301,57 @@ function initCompanyPicker(demoItems) {
     if (!desktop.matches) setOpen(false);
     route();
   };
-  const render = (items) => {
-    list.innerHTML = items.map((x) => `<div class="company-item" role="option" tabindex="0" data-uid="${esc(x.id)}">
+  const PAGE = 60;
+  let shown = [], total = 0, demoIds = new Set(), loading = false, apiN = 0, apiTotal = 0;
+  const itemHtml = (x) => `<div class="company-item" role="option" tabindex="0" data-uid="${esc(x.id)}">
       <div class="company-item__id">${esc(x.id)}${x.demo_label ? ` <span class="demo-tag">Демо</span>` : ""}</div>
-      <div class="company-item__meta">${meta(x)}</div></div>`).join("") || `<div class="company-item__meta">Ничего не найдено</div>`;
-    list.querySelectorAll(".company-item").forEach((el) => {
-      el.onclick = () => pick(el.dataset.uid);
-      el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(el.dataset.uid); } };
-    });
+      <div class="company-item__meta">${meta(x)}</div></div>`;
+  const bind = (root) => root.querySelectorAll(".company-item").forEach((el) => {
+    el.onclick = () => pick(el.dataset.uid);
+    el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(el.dataset.uid); } };
+  });
+  const foot = () => `<div class="company-item__meta company-list__foot" id="companyFoot">${shown.length ? `Показано ${shown.length} из ${total.toLocaleString("ru-RU")}${apiN < apiTotal ? ": прокрутите вниз, чтобы загрузить ещё" : ""}` : "Ничего не найдено"}</div>`;
+  const render = () => {
+    list.innerHTML = shown.map(itemHtml).join("") + foot();
+    bind(list);
     paint();
   };
+  const url = (offset) => `/api/v2/companies?limit=${PAGE}&offset=${offset}&q=${encodeURIComponent(search.value.trim())}${size.value ? `&size_band=${size.value}` : "&segment=all"}`;
   let seq = 0;
   const load = async () => {
     const my = ++seq, q = search.value.trim();
     list.innerHTML = `<div class="company-item__meta">Загрузка...</div>`;
     try {
-      const r = await api(`/api/v2/companies?limit=60&q=${encodeURIComponent(q)}${size.value ? `&size_band=${size.value}` : "&segment=all"}`);
+      const r = await api(url(0));
       if (my !== seq) return;
       r.items.forEach((x) => (known[x.id] = known[x.id] || x));
       const ql = q.toLowerCase();
       const demos = demoItems.filter((x) => (!size.value || x.size_band === size.value) &&
         (!ql || `${x.id} ${x.okved} ${x.demo_label} ${x.region}`.toLowerCase().includes(ql)));
-      const ids = new Set(demos.map((x) => x.id));
-      render([...demos, ...r.items.filter((x) => !ids.has(x.id))]);
+      demoIds = new Set(demos.map((x) => x.id));
+      shown = [...demos, ...r.items.filter((x) => !demoIds.has(x.id))];
+      apiN = r.items.length; apiTotal = r.total;
+      total = apiTotal + demos.filter((x) => !r.items.some((y) => y.id === x.id)).length;
+      render();
+      list.scrollTop = 0;
     } catch (e) { if (my === seq) list.innerHTML = `<div class="company-item__meta">Ошибка: ${esc(e.message)}</div>`; }
   };
+  const more = async () => {
+    if (loading || apiN >= apiTotal) return;
+    loading = true;
+    const my = seq, have = new Set(shown.map((x) => x.id));
+    try {
+      const r = await api(url(apiN));
+      if (my !== seq) return;
+      const add = r.items.filter((x) => !have.has(x.id));
+      add.forEach((x) => (known[x.id] = known[x.id] || x));
+      apiN += r.items.length;
+      shown = shown.concat(add);
+      render();
+    } catch { /* повторим при следующей прокрутке */ }
+    loading = false;
+  };
+  list.addEventListener("scroll", () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 200) more(); });
   let t; search.oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
   size.onchange = load;
   companyUi = { set(id) { S.companyId = id; store.set("qleap.company", id); paint(); } };
