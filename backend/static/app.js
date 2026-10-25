@@ -109,6 +109,7 @@ const NOTES = {
     browserNotify(title, href);
   },
   readAll() { store.set(this.key, JSON.stringify(this.get().map((x) => ({ ...x, unread: false })))); this.paint(); hideToast(); },
+  clear() { store.set(this.key, "[]"); this.paint(); hideToast(); },
   read(href) {
     const xs = this.get();
     if (!xs.some((x) => x.unread && x.href === href)) return;
@@ -155,9 +156,10 @@ function openNotes() {
     ${pending.length ? `<div class="banner"><span class="spinner"></span><div>AI готовит ${pending.length > 1 ? `отчёты: ${pending.length}` : "разбор"}. Можно продолжать работу: сообщим, когда будет готово.</div></div>` : ""}
     ${due.length ? `<div class="panel__title">Сроки по моим действиям</div><ul class="notes">${due.map((x) => { const n = daysTo(x.due);
       return `<li class="${ACTIONS.late(x) ? "is-new" : ""}"><span class="notes__dot"></span><div><div class="notes__t"><a href="#/actions" data-close>${esc(short(x.text, 100))}</a></div><div class="small ${ACTIONS.late(x) ? "bad" : "muted"}">${n < 0 ? `срок прошёл ${-n} ${plural(-n, "день", "дня", "дней")} назад` : n === 0 ? "срок сегодня" : `через ${n} ${plural(n, "день", "дня", "дней")}`}${x.owner ? ` · ${esc(x.owner)}` : ""}</div></div></li>`; }).join("")}</ul><div class="panel__title">Уведомления</div>` : ""}
-    ${xs.length ? `<ul class="notes">${xs.map((x) => `<li class="${x.unread ? "is-new" : ""}"><span class="notes__dot"></span><div><div class="notes__t"><a href="${esc(x.href)}" data-close>${esc(x.title)}</a></div><div class="small muted">${esc(when(x.t))}</div></div></li>`).join("")}</ul>`
+    ${xs.length ? `<p class="notes-clear"><button class="btn btn--text small" id="notesClear" type="button">Очистить уведомления</button></p><ul class="notes">${xs.map((x) => `<li class="${x.unread ? "is-new" : ""}"><span class="notes__dot"></span><div><div class="notes__t"><a href="${esc(x.href)}" data-close>${esc(x.title)}</a></div><div class="small muted">${esc(when(x.t))}</div></div></li>`).join("")}</ul>`
       : `<p class="muted">Пока ничего нет. Когда AI закончит разбор или сводку в фоне, уведомление появится здесь.</p>`}`);
   $("#drawerBody").querySelectorAll("[data-close]").forEach((a) => (a.onclick = closeDrawer));
+  const clr = $("#notesClear"); if (clr) clr.onclick = () => { NOTES.clear(); openNotes(); toast("Уведомления очищены"); };
   const on = $("#notifOn"); if (on) on.onclick = async () => { const r = await Notification.requestPermission(); toast(r === "granted" ? "Уведомления в браузере включены" : "Браузер не разрешил уведомления"); openNotes(); };
   const tst = $("#notifTest"); if (tst) tst.onclick = () => { try { new Notification("Бизнес-радар", { body: "Тестовое уведомление: всё работает" }); } catch { toast("Браузер не показал уведомление", true); } };
   NOTES.readAll();
