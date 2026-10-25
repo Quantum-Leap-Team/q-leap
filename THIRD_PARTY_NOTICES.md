@@ -188,19 +188,7 @@ Docker-образ основан на `python:3.12-slim` (Debian Bookworm).
 
 ---
 
-## 8. Используется только при разработке (не в prod)
-
-Эти инструменты использовались при разработке, но не входят в финальное
-решение (по ответу организаторов от 20.10 12:56: «Модели из списка могут
-использоваться только в решении... Для разработки вы можете использовать
-доступные и привычные вам инструменты»):
-
-- Claude / GPT / Cursor — для написания кода скриптов preprocessing
-- Jupyter — для exploratory анализа данных
-
----
-
-## 9. Открытость и аудируемость
+## 8. Открытость и аудируемость
 
 - Все LLM-вызовы логируются в ответе `/api/insights` (поле `llm_calls`):
   какой узел, какая модель, mock или real, cached или нет, стоимость в ₽.
@@ -221,7 +209,7 @@ Docker-образ основан на `python:3.12-slim` (Debian Bookworm).
 | Компонент | Лицензия | Назначение |
 |---|---|---|
 | [Golos Text](https://fonts.google.com/specimen/Golos+Text) (Google Fonts) | SIL OFL 1.1 | Шрифт интерфейса, подключается с fonts.googleapis.com, при недоступности — системный шрифт |
-| [paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) | Apache 2.0 | Dense-часть гибридного поиска (`EMBED_MODEL=light`, по умолчанию в Docker) |
+| [paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) | Apache 2.0 | Dense-часть гибридного поиска (`EMBED_MODEL=light`, облегчённый режим; по умолчанию — bge-m3) |
 
 ### Источники новостей (RSS)
 
