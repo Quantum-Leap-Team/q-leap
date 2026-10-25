@@ -28,7 +28,6 @@ const S = {
   saved: loadJSON("qleap.saved", {}),
   me: null,
   scope: store_get("qleap.scope") || "mine",
-  roleBy: loadJSON("qleap.roles", {}),
 };
 
 const IMPACT = { risk: "Риск", opportunity: "Возможность", mixed: "Риски и возможности", watch: "Под наблюдением", uncertain: "Под наблюдением" };
@@ -63,13 +62,15 @@ async function api(path, opts = {}) {
   return r.json();
 }
 
+function hideToast() { const t = $("#toast"); if (t) t.className = "toast"; toast._href = null; clearTimeout(toast._t); }
 function toast(msg, err = false, act = null) {
   const t = $("#toast");
+  toast._href = act ? act.href : null;
   t.textContent = msg;
   if (act) {
     const a = document.createElement("a");
     a.href = act.href; a.textContent = act.label; a.className = "toast__act";
-    a.onclick = () => (t.className = "toast");
+    a.onclick = () => { NOTES.read(act.href); hideToast(); };
     t.append(" ", a);
   }
   t.className = "toast is-on" + (err ? " toast--err" : "") + (act ? " toast--act" : "");
@@ -97,7 +98,13 @@ const NOTES = {
     const xs = [{ title, href, t: isoNow(), unread: true }, ...this.get()].slice(0, 30);
     store.set(this.key, JSON.stringify(xs)); this.paint();
   },
-  readAll() { store.set(this.key, JSON.stringify(this.get().map((x) => ({ ...x, unread: false })))); this.paint(); },
+  readAll() { store.set(this.key, JSON.stringify(this.get().map((x) => ({ ...x, unread: false })))); this.paint(); hideToast(); },
+  read(href) {
+    const xs = this.get();
+    if (!xs.some((x) => x.unread && x.href === href)) return;
+    store.set(this.key, JSON.stringify(xs.map((x) => (x.href === href ? { ...x, unread: false } : x)))); this.paint();
+    if ((toast._href || "") === href) hideToast();
+  },
   paint() {
     const n = this.get().filter((x) => x.unread).length, el = $("#bellCount");
     if (el) { el.hidden = !n; el.textContent = n; }
@@ -161,7 +168,7 @@ const BG = {
     const n = Object.keys(this.get()).length, el = $("#bgPill");
     if (!el) return;
     el.hidden = !n;
-    el.textContent = n > 1 ? `AI готовит отчёты: ${n}` : "AI уточняет разбор…";
+    el.title = n > 1 ? `AI готовит отчёты: ${n}` : "AI уточняет разбор";
   },
   start() {
     if (this.timer || !Object.keys(this.get()).length) return;
@@ -352,14 +359,7 @@ let companyUi = null;
 // ---------------------------------------------------------------- пользователь, компании, роли
 // Пользователь — физлицо (мок интернет-банка) с доступом к нескольким компаниям; роль задаётся для каждой компании.
 const myIds = () => new Set((S.me ? S.me.companies : []).map((x) => x.id));
-const roleFor = (cid) => S.roleBy[cid] || ((S.me && S.me.companies.find((x) => x.id === cid)) || {}).role || "cfo";
-const roleLabel = (r) => (S.me && S.me.roles[r] ? S.me.roles[r].label : OWNER[r] || r);
-function setRole(r) {
-  S.roleBy[S.companyId] = r; S.role = r;
-  store.set("qleap.roles", JSON.stringify(S.roleBy));
-  S.feed = null; S.brief = null; S.pf = null;
-  if (companyUi) companyUi.paint();
-}
+const roleFor = () => "cfo"; // роль фиксирована: демо-пользователь — финансовый директор
 function setScope(all) {
   S.scope = all ? "all" : "mine"; store.set("qleap.scope", S.scope);
   if (!all && !myIds().has(S.companyId)) companyUi.set(S.me.companies[0].id);
@@ -376,13 +376,14 @@ function initCompanyPicker() {
   const paint = () => {
     S.role = roleFor(S.companyId);
     cur.textContent = `${S.companyId}${label(S.companyId) ? " · " + short(label(S.companyId), 30) : ""}`;
-    $("#companyRole").textContent = `${S.me.user.short} · ${roleLabel(S.role).toLowerCase()}`;
+    const k = known[S.companyId] || {};
+    $("#companyRole").textContent = [k.region, k.group_size > 1 ? `группа ${k.group_revenue_fmt}` : ""].filter(Boolean).join(" · ") || "Мои компании";
     $("#companyAva").textContent = (label(S.companyId) || S.companyId).replace(/[^A-Za-zА-Яа-яЁё]/g, "").slice(0, 1).toUpperCase() || "U";
     list.querySelectorAll(".company-item[data-uid]").forEach((el) => el.classList.toggle("company-item--active", el.dataset.uid === S.companyId && !location.hash.startsWith("#/portfolio")));
   };
   const toggle = $("#companyToggle"), pop = $("#companyBody");
   const setOpen = (v) => { pop.hidden = !v; toggle.setAttribute("aria-expanded", String(v)); if (v && S.scope === "all") search.focus(); };
-  toggle.onclick = (e) => { e.stopPropagation(); rolePop(false); setOpen(pop.hidden); };
+  toggle.onclick = (e) => { e.stopPropagation(); setOpen(pop.hidden); };
   document.addEventListener("click", (e) => { if (!pop.hidden && !e.target.closest("#companyPanel")) setOpen(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { setOpen(false); toggle.focus(); } });
   if (!known[S.companyId]) api(`/api/v2/companies?q=${encodeURIComponent(S.companyId)}&limit=1`).then((r) => { if (r.items[0]) { known[S.companyId] = r.items[0]; paint(); } }).catch(() => {});
@@ -397,7 +398,7 @@ function initCompanyPicker() {
   let shown = [], total = 0, loading = false, apiN = 0, apiTotal = 0;
   const itemHtml = (x) => `<div class="company-item" role="option" tabindex="0" data-uid="${esc(x.id)}">
       <div class="company-item__id">${esc(x.id)}${myIds().has(x.id) ? "" : ` <span class="demo-tag">Демо</span>`}</div>
-      <div class="company-item__meta">${myIds().has(x.id) ? `<span class="company-item__role">${esc(roleLabel(roleFor(x.id)))}</span> · ` : ""}${meta(x)}</div></div>`;
+      <div class="company-item__meta">${meta(x)}</div></div>`;
   const bind = (root) => root.querySelectorAll(".company-item[data-uid]").forEach((el) => {
     el.onclick = () => pick(el.dataset.uid);
     el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(el.dataset.uid); } };
@@ -451,37 +452,8 @@ function initCompanyPicker() {
   companyUi = { set(id) { S.companyId = id; store.set("qleap.company", id); S.feed = null; paint(); }, paint: () => { paint(); render(); } };
   paint();
   load();
-  initRoleMenu();
-}
-
-// Меню пользователя: кто вошёл и в какой роли он смотрит выбранную компанию
-function rolePop(v) {
-  const pop = $("#rolePop"), btn = $("#userBtn");
-  if (!pop) return;
-  pop.hidden = !v; btn.setAttribute("aria-expanded", String(v));
-  if (v) paintRoleMenu();
-}
-function paintRoleMenu() {
-  const u = S.me.user, mine = myIds().has(S.companyId);
-  $("#rolePop").innerHTML = `
-    <div class="role-pop__user"><span class="user-pill__ava">${esc(u.initials)}</span><div><b>${esc(u.name)}</b>
-      <div class="role-pop__auth">✓ ${esc(S.me.auth)}</div></div></div>
-    <div class="role-pop__title">Моя роль в ${esc(S.companyId)}</div>
-    ${Object.entries(S.me.roles).map(([k, r]) => `<button class="role-opt ${S.role === k ? "is-on" : ""}" type="button" data-role="${k}">
-      <span><b>${esc(r.label)}</b><small>${esc(r.focus)}</small></span></button>`).join("")}
-    <p class="small muted" style="margin-top:10px">${mine ? "Роль запоминается для каждой компании отдельно и меняет ленту, разборы и сводки." : "Компания из демо-режима: роль влияет только на персонализацию."}</p>`;
-  $("#rolePop").querySelectorAll("[data-role]").forEach((b) => (b.onclick = () => {
-    setRole(b.dataset.role); rolePop(false);
-    toast(`Роль: ${roleLabel(b.dataset.role)}. Лента перестроена под ваши задачи`);
-    route();
-  }));
-}
-function initRoleMenu() {
   $("#userName").textContent = S.me.user.short;
   $("#userAva").textContent = S.me.user.initials;
-  $("#userBtn").onclick = (e) => { e.stopPropagation(); $("#companyBody").hidden = true; rolePop($("#rolePop").hidden); };
-  document.addEventListener("click", (e) => { if (!e.target.closest("#rolePop") && !e.target.closest("#userBtn")) rolePop(false); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") rolePop(false); });
 }
 
 function setActive(name) {
@@ -490,14 +462,15 @@ function setActive(name) {
 
 async function route() {
   const h = location.hash.replace(/^#\/?/, "") || "home";
-  const [page, arg, arg2] = h.split("/");
+  const [page, arg] = h.split("/");
   const view = $("#view");
+  NOTES.read(location.hash);
   S.insight = null;
   view.onclick = null;
   clearTimeout(S.pollTimer);
   try {
     if (page === "radar") { setActive("radar"); await renderRadar(view); }
-    else if (page === "event") { setActive("radar"); await runInsight(view, arg, arg2); }
+    else if (page === "event") { setActive("radar"); await runInsight(view, arg); }
     else if (page === "insight") { setActive("radar"); await renderInsight(view, await api(`/api/v2/insights/${encodeURIComponent(arg)}`)); }
     else if (page === "search") { setActive("search"); await renderSearch(view); }
     else if (page === "history") { setActive("history"); await renderHistory(view); }
@@ -518,6 +491,8 @@ async function loadFeed() {
   if (!S.feed || S.feed._key !== key) {
     S.feed = await api(`/api/v2/feed?company_id=${encodeURIComponent(S.companyId)}&role=${S.role}&limit=80&demo=${S.demo}&period=${S.period}`);
     S.feed._key = key;
+    // шкала риска калибруется в фоне после запуска сервера: следующий переход возьмёт откалиброванную ленту
+    if (S.feed.risk && !S.feed.risk.calibrated) setTimeout(() => { if (S.feed && S.feed._key === key) S.feed = null; }, 5000);
     const n = S.feed.items.filter((x) => x.relevance >= 60).length;
     $("#radarCount").textContent = n || "";
   }
@@ -536,40 +511,47 @@ const briefBtnText = () => `Сводка за ${BRIEF_LABEL[S.period] || BRIEF_L
 // ---------------------------------------------------------------- виджеты в стиле Альфа-Бизнеса
 const isRisk = (x) => x.impact === "risk" || x.impact === "mixed";
 
-// «Требует внимания»: как «Дела в работе» в интернет-банке — счётчики ведут в нужную вкладку ленты
-function todoHtml(all, asLinks) {
-  const n = (f) => all.filter(f).length;
+// «Требует внимания»: как «Дела в работе» в интернет-банке. Считаем только сильные события (значимость от порога,
+// по замерам 1–4 риска в неделю на компанию); счётчики ведут в нужную вкладку ленты.
+function todoHtml(all, risk, asLinks) {
+  const a = risk.attention;
   const rows = [
-    ["risk", "Риски", n(isRisk), false],
-    ["opportunity", "Возможности", n((x) => x.impact === "opportunity"), false],
-    ["watch", "Под наблюдением", n((x) => x.impact === "watch" || x.impact === "uncertain"), true],
-    ...(S.seenPrev ? [["new", "Новое с прошлого визита", n(isNew), false]] : []),
+    ["risk", "Риски", a.risk, false],
+    ["opportunity", "Возможности", a.opportunity, false],
+    ["watch", "Под наблюдением", a.watch, true],
+    ...(S.seenPrev ? [["new", "Новое с прошлого визита", all.filter((x) => isNew(x) && x.relevance >= a.threshold).length, false]] : []),
     ["saved", "Избранное", Object.keys(S.saved).length, true],
   ];
-  return `<div class="hero__card todo"><h3>Требует внимания</h3>${rows.map(([k, label, v, grey]) => {
-    const inner = `<span>${label}</span><span class="todo__n${grey ? " todo__n--grey" : ""}">${v}</span>`;
+  return `<div class="hero__card todo"><h3 title="События со значимостью от ${a.threshold} из 100">Требует внимания</h3>${rows.map(([k, label, v, grey]) => {
+    const inner = `<span>${label}</span><span class="todo__n${grey ? " todo__n--grey" : k === "opportunity" ? " todo__n--green" : ""}">${v}</span>`;
     return asLinks ? `<a class="todo__item${v ? "" : " is-zero"}" href="#/radar" data-gocat="${k}">${inner}</a>`
       : `<button class="todo__item${v ? "" : " is-zero"}" type="button" data-cat="${k}">${inner}</button>`;
   }).join("")}</div>`;
 }
 
-// Индикатор риска: средняя значимость трёх самых значимых рисков за период (0–100)
-function gaugeHtml(all) {
-  const top = all.filter(isRisk).map((x) => x.relevance).sort((a, b) => b - a).slice(0, 3);
-  const v = top.length ? Math.round(top.reduce((a, b) => a + b, 0) / top.length) : 0;
-  const lvl = v >= 65 ? ["high", "Высокий риск"] : v >= 40 ? ["mid", "Умеренный риск"] : ["low", "Низкий риск"];
-  const col = { high: "#EF3124", mid: "#F0A000", low: "#5FA700" }[lvl[0]];
-  const nRisk = all.filter(isRisk).length;
-  return `<section class="w gauge" title="Средняя значимость трёх самых значимых рисков за ${esc(PERIOD_GEN[S.period])}: ${v} из 100">
+// Индикатор риска: накопленный риск за период, шкала откалибрована по крупным компаниям (см. core/risk.py)
+const RISK_LVL = { high: ["Высокий риск", "#EF3124"], mid: ["Умеренный риск", "#F0A000"], low: ["Низкий риск", "#5FA700"] };
+function gaugeHtml(r) {
+  if (!r) return "";
+  const [label, col] = RISK_LVL[r.level];
+  const v = r.calibrated ? r.percentile : r.index;
+  const arc = (from, to, color, w = 14) => `<path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="${color}" stroke-width="${w}" pathLength="100" stroke-dasharray="0 ${from} ${to - from} 100"/>`;
+  const per = esc(PERIOD_GEN[S.period]);
+  const note = r.calibrated
+    ? (r.events ? `Риск выше, чем у ${r.percentile}% крупных компаний за ${per}` : `За ${per} рисков не найдено`)
+    : "Шкала калибруется по крупным компаниям…";
+  const top = (r.contributors || []).slice(0, 2).map((c) => `${esc(c.label)} (${c.events} ${plural(c.events, "событие", "события", "событий")})`).join(", ");
+  return `<section class="w gauge" title="Индекс накопленного риска ${r.index}/100 по ${r.events} событиям. Уровень: относительно крупных компаний (медиана — ${r.bands.p50}, 90-й перцентиль — ${r.bands.p90}).">
     <div class="w__head"><h3>Индикатор риска</h3><a href="#/radar" data-gocat="risk" aria-label="Открыть риски">›</a></div>
-    <svg viewBox="0 0 240 132" role="img" aria-label="${lvl[1]}: ${v} из 100">
-      <path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="#ECEEF1" stroke-width="14" stroke-linecap="round"/>
-      <path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.max(v, 1)} 100"/>
-      <text x="120" y="104" text-anchor="middle" class="gauge__num">${v}</text>
-      <text x="120" y="124" text-anchor="middle" class="gauge__of">из 100</text>
+    <svg viewBox="0 0 240 132" role="img" aria-label="${label}: ${note}">
+      ${r.calibrated ? arc(0, 50, "#EEF6E3") + arc(50, 90, "#FFF3DC") + arc(90, 100, "#FFE3E0") : arc(0, 100, "#ECEEF1")}
+      <path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.max(v, 1)} 100"/>
+      <text x="120" y="104" text-anchor="middle" class="gauge__num">${v}${r.calibrated ? "%" : ""}</text>
+      <text x="120" y="124" text-anchor="middle" class="gauge__of">${r.calibrated ? "перцентиль" : "из 100"}</text>
     </svg>
-    <div class="gauge__val gauge__val--${lvl[0]}">${lvl[1]}</div>
-    <div class="gauge__note">${nRisk ? `По ${nRisk} ${nRisk === 1 ? "событию" : "событиям"} с риском за ${esc(PERIOD_GEN[S.period])}` : `Рисков за ${esc(PERIOD_GEN[S.period])} не найдено`}</div>
+    <div class="gauge__val gauge__val--${r.level}">${label}</div>
+    <div class="gauge__note">${note}</div>
+    ${top ? `<div class="gauge__note">Основной вклад: ${top}</div>` : ""}
   </section>`;
 }
 
@@ -625,23 +607,13 @@ function bindGoCat(root) {
   root.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = () => { S.filter = a.dataset.gocat; S.shown = 20; }));
 }
 
-// Подпись «для кого лента»: роль и что для неё в приоритете
-function roleLineHtml() {
-  const r = S.me.roles[S.role];
-  return `<div class="role-line">Для роли <b>${esc(r.label)}</b>: в приоритете ${esc(r.factors.join(", "))} <button type="button" data-rolemenu>Сменить роль</button></div>`;
-}
-function bindRoleLine(root) {
-  root.querySelectorAll("[data-rolemenu]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); rolePop(true); }));
-}
-
 // ---------------------------------------------------------------- все мои компании
 // Сводная лента холдинга: событие показывается один раз со списком затронутых компаний пользователя.
 async function renderPortfolio(view) {
   if (S.period === "all") S.period = "week";
   view.innerHTML = skeleton(1, "skeleton-row--l") + skeleton(4);
-  const roles = S.me.companies.map((c) => `${c.id}:${roleFor(c.id)}`).join(",");
-  const key = roles + S.period + S.demo;
-  if (!S.pf || S.pf.key !== key) S.pf = { key, data: await api(`/api/v2/portfolio?period=${S.period}&demo=${S.demo}&roles=${encodeURIComponent(roles)}&limit=60`) };
+  const key = S.period + S.demo;
+  if (!S.pf || S.pf.key !== key) S.pf = { key, data: await api(`/api/v2/portfolio?period=${S.period}&demo=${S.demo}&limit=60`) };
   const d = S.pf.data;
   const filt = S.pfFilter || "all";
   const items = d.items.filter((x) => filt === "all" || (filt === "multi" ? x.strong >= 2 : isRisk(x)));
@@ -659,7 +631,7 @@ async function renderPortfolio(view) {
       </div>
       <div class="hero__card todo"><h3>Требует внимания</h3>
         ${d.companies.map((c) => `<button class="pf-row" type="button" data-go="${esc(c.id)}"><span class="pf-row__name">${esc(c.label)}</span>
-          <span class="pf-idx" title="Индикатор риска">${c.risk_index}/100</span><span class="todo__n${c.risks ? "" : " todo__n--grey"}">${c.risks}</span></button>`).join("")}
+          <span class="pf-idx" title="Индикатор риска">${RISK_LVL[c.risk.level][0].replace(" риск", "").toLowerCase()}</span><span class="todo__n${c.risks ? "" : " todo__n--grey"}">${c.risks}</span></button>`).join("")}
       </div>
       <div class="hero__card promo">
         <div><h3>Портфель под контролем</h3>
@@ -679,13 +651,10 @@ async function renderPortfolio(view) {
         return `<article class="item item--${cls}">
           <div class="item__top">${impactTag(x.impact)}${x.strong >= 2 ? `<span class="multi">${x.strong} ${plural(x.strong, "компания", "компании", "компаний")}</span>` : ""}<span>${esc(ev.is_synthetic ? "Демо" : ev.source_tag || "")}</span><span>${fmtDate(ev.published)}</span><span class="item__right">${scoreBadge(x.relevance)}</span></div>
           <a class="item__title" href="#/event/${esc(ev.id)}" data-go="${esc(x.companies[0].id)}">${esc(ev.title)}</a>
-          <div class="hits">${x.companies.slice(0, 7).map((c) => `<a class="hit hit--${esc(c.impact)}" href="#/event/${esc(ev.id)}" data-go="${esc(c.id)}" title="${esc(roleLabel(c.role))}: значимость ${c.relevance}/100, ${esc(IMPACT[c.impact] || "")}">${esc(c.label)} <b>${c.relevance}</b></a>`).join("")}</div>
+          <div class="hits">${x.companies.slice(0, 7).map((c) => `<a class="hit hit--${esc(c.impact)}" href="#/event/${esc(ev.id)}" data-go="${esc(c.id)}" title="Значимость ${c.relevance}/100, ${esc(IMPACT[c.impact] || "")}">${esc(c.label)} <b>${c.relevance}</b></a>`).join("")}</div>
         </article>`;
       }).join("") : emptyState("Событий нет", "Выберите другой период или вкладку.")}</div>
-      <aside class="widgets">${gaugeHtml(d.items)}
-        <section class="w"><div class="w__head"><h3>Роли в компаниях</h3></div>
-          <ul class="w__list">${d.companies.map((c) => `<li><div class="w__meta" style="margin:0"><span><b style="color:var(--ink)">${esc(c.label)}</b> · ${esc(c.id)}</span><span>${esc(roleLabel(c.role))}</span></div></li>`).join("")}</ul>
-          <p class="small muted" style="margin-top:8px">Роль меняется в меню пользователя, отдельно для каждой компании.</p></section>
+      <aside class="widgets">${gaugeHtml(d.risk)}
       </aside>
     </div>`;
   view.querySelectorAll("[data-go]").forEach((a) => (a.onclick = (e) => {
@@ -718,13 +687,12 @@ async function renderHome(view) {
         <div class="hero__kicker">Выручка компании${c.group.size > 1 ? ` · в группе ${c.group.size} юрлиц` : ""}</div>
         <div class="hero__big">${esc(c.revenue_fmt)}</div>
         ${c.group.size > 1 ? `<div class="hero__sub">↳ ${esc(c.group.revenue_fmt)} суммарно по группе</div>` : `<div class="hero__sub">${esc(short(c.okved, 70))}</div>`}
-        ${roleLineHtml()}
         <div class="hero__tiles">
           <div class="hero__tile">${ico("refresh")}<div><b>${esc(p.incoming_fmt)}</b><small>Поступления · ${p.unique_payers} плательщиков</small></div></div>
           <div class="hero__tile">${ico("chart")}<div><b>${esc(p.outgoing_fmt)}</b><small>Платежи · ${p.unique_beneficiaries} получателей</small></div></div>
         </div>
       </div>
-      ${todoHtml(items, true)}
+      ${todoHtml(items, feed.risk, true)}
       <div class="hero__card promo">
         <span class="badge-new promo__tag">Новое</span>
         <div><h3>Бизнес-радар</h3>
@@ -741,10 +709,9 @@ async function renderHome(view) {
           <div class="w__meta"><span>${esc(x.event.is_synthetic ? "Демо" : x.event.source_tag || "")} · ${esc(fmtDate(x.event.published))}</span><span>${impactTag(x.impact)}</span></div></li>`).join("")}</ul>`
           : emptyState(`За ${PERIOD_GEN[S.period]} значимых событий нет`, "Расширьте период, чтобы увидеть более ранние события.", `<button class="btn" data-setperiod="month">Показать за месяц</button>`)}
       </section>
-      <aside class="widgets">${gaugeHtml(items)}<div id="storiesBox">${storiesHtml(null)}</div></aside>
+      <aside class="widgets">${gaugeHtml(feed.risk)}<div id="storiesBox">${storiesHtml(null)}</div></aside>
     </div>`;
   bindGoCat(view);
-  bindRoleLine(view);
   $("#homeBrief").onclick = () => { S.autoBrief = true; location.hash = "#/radar"; };
   view.querySelectorAll("[data-setperiod]").forEach((b) => (b.onclick = () => {
     S.period = b.dataset.setperiod; store.set("qleap.period", S.period); S.feed = null; renderHome(view);
@@ -979,11 +946,10 @@ async function renderRadar(view) {
         <div class="hero__kicker">Бизнес-радар · ${esc(c.id)} · за ${esc(PERIOD_GEN[S.period])}</div>
         <div class="hero__big">${all.length} ${plural(all.length, "событие", "события", "событий")}</div>
         <div class="hero__sub">важных для вашей компании${feed.summary && feed.summary.merged_duplicates ? ` · повторов объединено: ${feed.summary.merged_duplicates}` : ""}</div>
-        ${roleLineHtml()}
         ${lead ? `<div class="hero__top"><div class="hero__row">${impactTag(lead.impact)}<span>Главное · ${esc(lead.event.source_tag || "")} · ${esc(fmtDate(lead.event.published))}</span></div>
           <a class="hero__top-title" href="#/event/${esc(lead.event.id)}">${esc(short(lead.event.title, 140))}</a></div>` : ""}
       </div>
-      ${todoHtml(all, false)}
+      ${todoHtml(all, feed.risk, false)}
       <div class="hero__card promo">
         <div><h3>Сводка за ${esc(BRIEF_LABEL[S.period] || "период")}</h3>
         <p>AI соберёт главное в одну страницу: темы, риски и возможности, позицию Альфа-Банка и что сделать. Со ссылками на источники.</p></div>
@@ -1018,7 +984,7 @@ async function renderRadar(view) {
       box.innerHTML = `<div class="preview">${previewHtml(x)}</div>`;
       $("#previewClose").onclick = () => { S.preview = null; paintFeed(); };
     } else if (!box.dataset.widgets) {
-      box.innerHTML = `${gaugeHtml(all)}<div id="storiesBox">${storiesHtml(null)}</div>`;
+      box.innerHTML = `${gaugeHtml(feed.risk)}<div id="storiesBox">${storiesHtml(null)}</div>`;
       fillStories(ctx);
       box.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); setCat(a.dataset.gocat); }));
     }
@@ -1080,7 +1046,6 @@ async function renderRadar(view) {
     view.querySelectorAll(".tab[data-cat]").forEach((t) => { t.classList.toggle("is-on", t.dataset.cat === k); t.setAttribute("aria-selected", String(t.dataset.cat === k)); });
     paintFeed();
   };
-  bindRoleLine(view);
   view.querySelectorAll("[data-cat]").forEach((b) => (b.onclick = () => {
     if (!view.querySelector(`.tab[data-cat="${b.dataset.cat}"]`)) return;
     setCat(b.dataset.cat);
@@ -1190,8 +1155,8 @@ const STAGES = [
   "Проверяю выводы по источникам и при необходимости исправляю",
 ];
 
-async function runInsight(view, eventId, roleAs) {
-  const role = roleAs && S.me.roles[roleAs] ? roleAs : S.role;
+async function runInsight(view, eventId) {
+  const role = S.role;
   const hash = location.hash;
   let i = 0;
   // Быстрая оценка (правила, без LLM) уже есть — показываем её сразу, пока агент готовит полный разбор.
@@ -1248,7 +1213,7 @@ async function renderInsight(view, d) {
     ${reportBar("insights", d.id)}
     ${d.status === "draft" ? `<div class="banner" id="draftBanner" role="status"><span class="spinner"></span><div><b>Предварительный разбор на правилах.</b> AI уточняет формулировки и проверяет выводы по источникам, обычно 20–40 секунд. Страница обновится сама.</div></div>` : ""}
     <section class="ins-hero">
-      <div class="ins-hero__event"><span>${esc(ev.is_synthetic ? "Синтетическое событие для демонстрации" : ev.source_tag || "")}, ${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag">Демо</span>` : ""}<span>Для: ${esc(d.company.id)}, ${esc(d.role_label)}${d.role !== S.role ? " (взгляд другой роли)" : ""}</span></div>
+      <div class="ins-hero__event"><span>${esc(ev.is_synthetic ? "Синтетическое событие для демонстрации" : ev.source_tag || "")}, ${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag">Демо</span>` : ""}<span>Для: ${esc(d.company.id)}, ${esc(d.role_label)}</span></div>
       <h1>${esc(d.headline)}</h1>
       <div class="ins-hero__badges">
         ${impactTag(d.impact)}
@@ -1257,8 +1222,6 @@ async function renderInsight(view, d) {
         <span class="chip" title="${esc(d.confidence.reasons.join("\n"))}">Уверенность: ${CONF[d.confidence.level]}</span>
       </div>
       ${ev.link ? `<a class="origin-link" href="${esc(ev.link)}" target="_blank" rel="noopener">Читать оригинал новости: ${esc(ev.source_tag || "источник")} ↗</a>` : `<div class="small muted" style="margin-top:10px">${ev.is_synthetic ? "Демонстрационное событие: первоисточника нет." : "Ссылка на оригинал недоступна."}</div>`}
-      <div class="lens no-print"><span>Посмотреть глазами:</span>${Object.entries(S.me.roles).map(([k, r]) =>
-        `<a class="lens__btn ${d.role === k ? "is-on" : ""}" href="#/event/${esc(ev.id)}${k === S.role ? "" : "/" + k}" ${d.role === k ? 'aria-current="true"' : ""}>${esc(r.label)}${k === S.role ? " · вы" : ""}</a>`).join("")}</div>
     </section>
 
     <div class="ins-grid">

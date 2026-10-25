@@ -336,13 +336,12 @@ class SyntheticIsolationTests(unittest.TestCase):
 
 
 class UserAccessTests(unittest.TestCase):
-    def test_user_companies_roles_and_access(self):
+    def test_user_companies_and_access(self):
         from fastapi import HTTPException
         from backend.src.api.routes import v2
         me = v2.me()
         ids = [c["id"] for c in me["companies"]]
         self.assertGreaterEqual(len(ids), 2)
-        self.assertTrue(all(c["role"] in me["roles"] for c in me["companies"]))
         other = next(u for u in get_store().profiles.index if u not in ids)
         token = v2.ACCESS_SCOPE.set("mine")
         try:
@@ -356,8 +355,20 @@ class UserAccessTests(unittest.TestCase):
 
     def test_portfolio_groups_event_across_companies(self):
         from backend.src.api.routes import v2
-        p = v2.portfolio(roles="", period="all", demo=True, limit=30)
+        p = v2.portfolio(period="all", demo=True, limit=30)
         self.assertEqual(len(p["companies"]), len(v2.me()["companies"]))
         for it in p["items"]:
             ids = [c["id"] for c in it["companies"]]
             self.assertEqual(len(ids), len(set(ids)))
+
+
+class RiskIndexTests(unittest.TestCase):
+    def test_saturating_and_weak_events_do_not_dominate(self):
+        from backend.src.core.risk import risk_index
+        ev = lambda rel, imp="risk": {"relevance": rel, "impact": imp, "reasons": [{"type": "factor", "label": "Ставка"}]}
+        one, two = risk_index([ev(80)])["index"], risk_index([ev(80), ev(80)])["index"]
+        self.assertGreater(two, one)
+        self.assertLessEqual(risk_index([ev(95)] * 200)["index"], 100)
+        self.assertLess(risk_index([ev(32)] * 10)["index"], two)          # десяток слабых < двух сильных
+        self.assertEqual(risk_index([ev(90, "opportunity"), ev(25)])["index"], 0)  # возможности и шум не в счёт
+        self.assertEqual(risk_index([ev(80)])["contributors"][0]["label"], "Ставка")

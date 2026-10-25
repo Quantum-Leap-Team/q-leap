@@ -36,6 +36,7 @@ from ...core.semantic import mode as semantic_mode
 from ...core.trends import factor_trends
 from ...agent.assist import answer as assist_answer
 from ...core.research import get_research
+from ...core.risk import assess as assess_risk
 from ...core.taxonomy import FACTORS, ROLE_LENSES, SECTION_NAMES, okved_section
 
 WEAK_RELEVANCE = 20  # ниже — слабая связь с профилем компании: в ленту не попадает
@@ -60,8 +61,7 @@ DEMO_TARGETS = [
 # Интерфейс присылает заголовок X-Qleap-Scope: «mine» — только свои компании, «all» — демо-режим жюри (вся база).
 ACCESS_SCOPE: contextvars.ContextVar[str] = contextvars.ContextVar("qleap_scope", default="all")
 DEMO_USER = {"id": "user-demo", "name": "Иванов Виктор Петрович", "short": "Иванов В. П.", "initials": "ИВ"}
-# Роль по умолчанию в каждой компании: один человек может быть финдиректором в одной компании и собственником в другой
-DEFAULT_ROLES = ["cfo", "owner", "ceo", "cfo", "treasurer", "accountant", "cfo"]
+DEMO_ROLE = "cfo"  # роль демо-пользователя фиксирована: финансовый директор
 
 
 @functools.lru_cache(maxsize=1)
@@ -174,45 +174,32 @@ def _pick_demo() -> list[dict]:
     return picks
 
 
-def _role_info(role: str) -> dict:
-    lens = ROLE_LENSES[role]
-    top = sorted(lens["weights"].items(), key=lambda kv: -kv[1])[:4]
-    return {"label": lens["label"], "focus": lens.get("focus", ""),
-            "factors": [FACTORS[f]["short"] for f, _ in top if f in FACTORS]}
-
-
 @router.get("/me")
 def me():
-    """Профиль пользователя: физлицо, его компании и роль в каждой (мок интернет-банка)."""
-    items = user_companies()
-    for i, x in enumerate(items):
-        x["role"] = DEFAULT_ROLES[i % len(DEFAULT_ROLES)]
+    """Профиль пользователя: физлицо и компании, к которым у него есть доступ (мок интернет-банка)."""
     return {"user": DEMO_USER, "auth": "Полномочия подтверждены при входе в интернет-банк Альфа-Бизнес",
-            "companies": items, "roles": {k: _role_info(k) for k in ROLE_LENSES}}
+            "role": DEMO_ROLE, "companies": user_companies()}
 
 
 @router.get("/portfolio")
-def portfolio(roles: str = Query("", description="Роли по компаниям: U_1:cfo,U_2:owner"),
-              period: str = Query(DEFAULT_PERIOD), demo: bool = True, limit: int = Query(40, ge=1, le=100)):
+def portfolio(period: str = Query(DEFAULT_PERIOD), demo: bool = True, limit: int = Query(40, ge=1, le=100)):
     """Сводная лента по всем компаниям пользователя: одно событие — один раз, с перечнем затронутых компаний."""
     t0 = time.time()
     period = norm_period(period)
-    asked = dict(p.split(":", 1) for p in roles.split(",") if ":" in p)
-    comps = me()["companies"]
+    comps = user_companies()
     all_ev = all_events(include_demo=demo)
     now = now_utc()
     events = in_window(all_ev, period, now)
     by_event: dict[str, dict] = {}
     summary = []
     for c in comps:
-        role = _role(asked.get(c["id"], c["role"]))
+        role = DEMO_ROLE
         ranked = rank_events(build_context(c["id"], role=role), events, now=now if period != "all" else None)
         rel = [x for x in ranked if x["relevance"] >= WEAK_RELEVANCE]
-        risks = sorted((x["relevance"] for x in rel if x["impact"] in ("risk", "mixed")), reverse=True)
+        r = assess_risk(ranked, period, events, now)
         summary.append({"id": c["id"], "label": c.get("demo_label") or c.get("okved"), "role": role,
-                        "events": len(rel), "risks": len(risks),
-                        "opportunities": sum(1 for x in rel if x["impact"] == "opportunity"),
-                        "risk_index": round(sum(risks[:3]) / len(risks[:3])) if risks else 0})
+                        "events": len(rel), "risks": r["attention"]["risk"],
+                        "opportunities": r["attention"]["opportunity"], "risk": r})
         for x in rel:
             ev = x["event"]
             g = by_event.setdefault(ev["id"], {"event": {k: ev.get(k) for k in
@@ -229,7 +216,9 @@ def portfolio(roles: str = Query("", description="Роли по компания
         items.append({**g, "companies": cs, "relevance": cs[0]["relevance"], "impact": worst,
                       "strong": len(strong), "rank": cs[0]["relevance"] + 4 * max(0, len(sharp) - 1)})
     items.sort(key=lambda z: -z["rank"])
-    return {"period": period, "companies": summary, "total": len(items),
+    # индикатор по портфелю: худшая компания задаёт уровень, как в светофоре риска
+    worst = max(summary, key=lambda z: z["risk"]["index"])["risk"] if summary else None
+    return {"period": period, "companies": summary, "total": len(items), "risk": worst,
             "multi": sum(1 for z in items if z["strong"] >= 2), "items": items[:limit],
             "elapsed_ms": int((time.time() - t0) * 1000)}
 
@@ -264,6 +253,7 @@ def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=
         "period": period,
         "period_counts": period_counts(all_ev, now),
         "sources": [{"name": k, "count": v} for k, v in src.most_common(12)],
+        "risk": assess_risk(ranked, period, events, now),
         "refresh": REFRESH_STATUS,
         "summary": {
             "total_events": len(events),
