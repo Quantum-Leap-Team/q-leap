@@ -94,6 +94,12 @@ def _warmup():
         from ..core.news_service import start_auto_refresh
         semantic.warm_async(lambda: [e for e in all_events() if not e.get("duplicate_of")])
         start_auto_refresh()  # первый сбор RSS сразу, затем по расписанию
+        # калибровка шкалы индикатора риска по крупным компаниям (в фоне, по периодам)
+        from ..core import risk
+        from ..core.periods import in_window, now_utc
+        now = now_utc()
+        for per in ("week", "month", "day"):
+            risk.distribution(per, in_window(all_events(include_demo=True), per, now), now)
     except Exception as exc:  # сервис должен подняться даже при неполных данных
         print(f"[startup] прогрев не завершён: {exc}")
 

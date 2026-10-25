@@ -360,3 +360,15 @@ class UserAccessTests(unittest.TestCase):
         for it in p["items"]:
             ids = [c["id"] for c in it["companies"]]
             self.assertEqual(len(ids), len(set(ids)))
+
+
+class RiskIndexTests(unittest.TestCase):
+    def test_saturating_and_weak_events_do_not_dominate(self):
+        from backend.src.core.risk import risk_index
+        ev = lambda rel, imp="risk": {"relevance": rel, "impact": imp, "reasons": [{"type": "factor", "label": "Ставка"}]}
+        one, two = risk_index([ev(80)])["index"], risk_index([ev(80), ev(80)])["index"]
+        self.assertGreater(two, one)
+        self.assertLessEqual(risk_index([ev(95)] * 200)["index"], 100)
+        self.assertLess(risk_index([ev(32)] * 10)["index"], two)          # десяток слабых < двух сильных
+        self.assertEqual(risk_index([ev(90, "opportunity"), ev(25)])["index"], 0)  # возможности и шум не в счёт
+        self.assertEqual(risk_index([ev(80)])["contributors"][0]["label"], "Ставка")

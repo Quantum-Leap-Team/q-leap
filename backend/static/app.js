@@ -491,6 +491,8 @@ async function loadFeed() {
   if (!S.feed || S.feed._key !== key) {
     S.feed = await api(`/api/v2/feed?company_id=${encodeURIComponent(S.companyId)}&role=${S.role}&limit=80&demo=${S.demo}&period=${S.period}`);
     S.feed._key = key;
+    // шкала риска калибруется в фоне после запуска сервера: следующий переход возьмёт откалиброванную ленту
+    if (S.feed.risk && !S.feed.risk.calibrated) setTimeout(() => { if (S.feed && S.feed._key === key) S.feed = null; }, 5000);
     const n = S.feed.items.filter((x) => x.relevance >= 60).length;
     $("#radarCount").textContent = n || "";
   }
@@ -509,40 +511,47 @@ const briefBtnText = () => `Сводка за ${BRIEF_LABEL[S.period] || BRIEF_L
 // ---------------------------------------------------------------- виджеты в стиле Альфа-Бизнеса
 const isRisk = (x) => x.impact === "risk" || x.impact === "mixed";
 
-// «Требует внимания»: как «Дела в работе» в интернет-банке — счётчики ведут в нужную вкладку ленты
-function todoHtml(all, asLinks) {
-  const n = (f) => all.filter(f).length;
+// «Требует внимания»: как «Дела в работе» в интернет-банке. Считаем только сильные события (значимость от порога,
+// по замерам 1–4 риска в неделю на компанию); счётчики ведут в нужную вкладку ленты.
+function todoHtml(all, risk, asLinks) {
+  const a = risk.attention;
   const rows = [
-    ["risk", "Риски", n(isRisk), false],
-    ["opportunity", "Возможности", n((x) => x.impact === "opportunity"), false],
-    ["watch", "Под наблюдением", n((x) => x.impact === "watch" || x.impact === "uncertain"), true],
-    ...(S.seenPrev ? [["new", "Новое с прошлого визита", n(isNew), false]] : []),
+    ["risk", "Риски", a.risk, false],
+    ["opportunity", "Возможности", a.opportunity, false],
+    ["watch", "Под наблюдением", a.watch, true],
+    ...(S.seenPrev ? [["new", "Новое с прошлого визита", all.filter((x) => isNew(x) && x.relevance >= a.threshold).length, false]] : []),
     ["saved", "Избранное", Object.keys(S.saved).length, true],
   ];
-  return `<div class="hero__card todo"><h3>Требует внимания</h3>${rows.map(([k, label, v, grey]) => {
-    const inner = `<span>${label}</span><span class="todo__n${grey ? " todo__n--grey" : ""}">${v}</span>`;
+  return `<div class="hero__card todo"><h3 title="События со значимостью от ${a.threshold} из 100">Требует внимания</h3>${rows.map(([k, label, v, grey]) => {
+    const inner = `<span>${label}</span><span class="todo__n${grey ? " todo__n--grey" : k === "opportunity" ? " todo__n--green" : ""}">${v}</span>`;
     return asLinks ? `<a class="todo__item${v ? "" : " is-zero"}" href="#/radar" data-gocat="${k}">${inner}</a>`
       : `<button class="todo__item${v ? "" : " is-zero"}" type="button" data-cat="${k}">${inner}</button>`;
   }).join("")}</div>`;
 }
 
-// Индикатор риска: средняя значимость трёх самых значимых рисков за период (0–100)
-function gaugeHtml(all) {
-  const top = all.filter(isRisk).map((x) => x.relevance).sort((a, b) => b - a).slice(0, 3);
-  const v = top.length ? Math.round(top.reduce((a, b) => a + b, 0) / top.length) : 0;
-  const lvl = v >= 65 ? ["high", "Высокий риск"] : v >= 40 ? ["mid", "Умеренный риск"] : ["low", "Низкий риск"];
-  const col = { high: "#EF3124", mid: "#F0A000", low: "#5FA700" }[lvl[0]];
-  const nRisk = all.filter(isRisk).length;
-  return `<section class="w gauge" title="Средняя значимость трёх самых значимых рисков за ${esc(PERIOD_GEN[S.period])}: ${v} из 100">
+// Индикатор риска: накопленный риск за период, шкала откалибрована по крупным компаниям (см. core/risk.py)
+const RISK_LVL = { high: ["Высокий риск", "#EF3124"], mid: ["Умеренный риск", "#F0A000"], low: ["Низкий риск", "#5FA700"] };
+function gaugeHtml(r) {
+  if (!r) return "";
+  const [label, col] = RISK_LVL[r.level];
+  const v = r.calibrated ? r.percentile : r.index;
+  const arc = (from, to, color, w = 14) => `<path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="${color}" stroke-width="${w}" pathLength="100" stroke-dasharray="0 ${from} ${to - from} 100"/>`;
+  const per = esc(PERIOD_GEN[S.period]);
+  const note = r.calibrated
+    ? (r.events ? `Риск выше, чем у ${r.percentile}% крупных компаний за ${per}` : `За ${per} рисков не найдено`)
+    : "Шкала калибруется по крупным компаниям…";
+  const top = (r.contributors || []).slice(0, 2).map((c) => `${esc(c.label)} (${c.events} ${plural(c.events, "событие", "события", "событий")})`).join(", ");
+  return `<section class="w gauge" title="Индекс накопленного риска ${r.index}/100 по ${r.events} событиям. Уровень: относительно крупных компаний (медиана — ${r.bands.p50}, 90-й перцентиль — ${r.bands.p90}).">
     <div class="w__head"><h3>Индикатор риска</h3><a href="#/radar" data-gocat="risk" aria-label="Открыть риски">›</a></div>
-    <svg viewBox="0 0 240 132" role="img" aria-label="${lvl[1]}: ${v} из 100">
-      <path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="#ECEEF1" stroke-width="14" stroke-linecap="round"/>
-      <path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.max(v, 1)} 100"/>
-      <text x="120" y="104" text-anchor="middle" class="gauge__num">${v}</text>
-      <text x="120" y="124" text-anchor="middle" class="gauge__of">из 100</text>
+    <svg viewBox="0 0 240 132" role="img" aria-label="${label}: ${note}">
+      ${r.calibrated ? arc(0, 50, "#EEF6E3") + arc(50, 90, "#FFF3DC") + arc(90, 100, "#FFE3E0") : arc(0, 100, "#ECEEF1")}
+      <path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.max(v, 1)} 100"/>
+      <text x="120" y="104" text-anchor="middle" class="gauge__num">${v}${r.calibrated ? "%" : ""}</text>
+      <text x="120" y="124" text-anchor="middle" class="gauge__of">${r.calibrated ? "перцентиль" : "из 100"}</text>
     </svg>
-    <div class="gauge__val gauge__val--${lvl[0]}">${lvl[1]}</div>
-    <div class="gauge__note">${nRisk ? `По ${nRisk} ${nRisk === 1 ? "событию" : "событиям"} с риском за ${esc(PERIOD_GEN[S.period])}` : `Рисков за ${esc(PERIOD_GEN[S.period])} не найдено`}</div>
+    <div class="gauge__val gauge__val--${r.level}">${label}</div>
+    <div class="gauge__note">${note}</div>
+    ${top ? `<div class="gauge__note">Основной вклад: ${top}</div>` : ""}
   </section>`;
 }
 
@@ -622,7 +631,7 @@ async function renderPortfolio(view) {
       </div>
       <div class="hero__card todo"><h3>Требует внимания</h3>
         ${d.companies.map((c) => `<button class="pf-row" type="button" data-go="${esc(c.id)}"><span class="pf-row__name">${esc(c.label)}</span>
-          <span class="pf-idx" title="Индикатор риска">${c.risk_index}/100</span><span class="todo__n${c.risks ? "" : " todo__n--grey"}">${c.risks}</span></button>`).join("")}
+          <span class="pf-idx" title="Индикатор риска">${RISK_LVL[c.risk.level][0].replace(" риск", "").toLowerCase()}</span><span class="todo__n${c.risks ? "" : " todo__n--grey"}">${c.risks}</span></button>`).join("")}
       </div>
       <div class="hero__card promo">
         <div><h3>Портфель под контролем</h3>
@@ -645,7 +654,7 @@ async function renderPortfolio(view) {
           <div class="hits">${x.companies.slice(0, 7).map((c) => `<a class="hit hit--${esc(c.impact)}" href="#/event/${esc(ev.id)}" data-go="${esc(c.id)}" title="Значимость ${c.relevance}/100, ${esc(IMPACT[c.impact] || "")}">${esc(c.label)} <b>${c.relevance}</b></a>`).join("")}</div>
         </article>`;
       }).join("") : emptyState("Событий нет", "Выберите другой период или вкладку.")}</div>
-      <aside class="widgets">${gaugeHtml(d.items)}
+      <aside class="widgets">${gaugeHtml(d.risk)}
       </aside>
     </div>`;
   view.querySelectorAll("[data-go]").forEach((a) => (a.onclick = (e) => {
@@ -683,7 +692,7 @@ async function renderHome(view) {
           <div class="hero__tile">${ico("chart")}<div><b>${esc(p.outgoing_fmt)}</b><small>Платежи · ${p.unique_beneficiaries} получателей</small></div></div>
         </div>
       </div>
-      ${todoHtml(items, true)}
+      ${todoHtml(items, feed.risk, true)}
       <div class="hero__card promo">
         <span class="badge-new promo__tag">Новое</span>
         <div><h3>Бизнес-радар</h3>
@@ -700,7 +709,7 @@ async function renderHome(view) {
           <div class="w__meta"><span>${esc(x.event.is_synthetic ? "Демо" : x.event.source_tag || "")} · ${esc(fmtDate(x.event.published))}</span><span>${impactTag(x.impact)}</span></div></li>`).join("")}</ul>`
           : emptyState(`За ${PERIOD_GEN[S.period]} значимых событий нет`, "Расширьте период, чтобы увидеть более ранние события.", `<button class="btn" data-setperiod="month">Показать за месяц</button>`)}
       </section>
-      <aside class="widgets">${gaugeHtml(items)}<div id="storiesBox">${storiesHtml(null)}</div></aside>
+      <aside class="widgets">${gaugeHtml(feed.risk)}<div id="storiesBox">${storiesHtml(null)}</div></aside>
     </div>`;
   bindGoCat(view);
   $("#homeBrief").onclick = () => { S.autoBrief = true; location.hash = "#/radar"; };
@@ -940,7 +949,7 @@ async function renderRadar(view) {
         ${lead ? `<div class="hero__top"><div class="hero__row">${impactTag(lead.impact)}<span>Главное · ${esc(lead.event.source_tag || "")} · ${esc(fmtDate(lead.event.published))}</span></div>
           <a class="hero__top-title" href="#/event/${esc(lead.event.id)}">${esc(short(lead.event.title, 140))}</a></div>` : ""}
       </div>
-      ${todoHtml(all, false)}
+      ${todoHtml(all, feed.risk, false)}
       <div class="hero__card promo">
         <div><h3>Сводка за ${esc(BRIEF_LABEL[S.period] || "период")}</h3>
         <p>AI соберёт главное в одну страницу: темы, риски и возможности, позицию Альфа-Банка и что сделать. Со ссылками на источники.</p></div>
@@ -975,7 +984,7 @@ async function renderRadar(view) {
       box.innerHTML = `<div class="preview">${previewHtml(x)}</div>`;
       $("#previewClose").onclick = () => { S.preview = null; paintFeed(); };
     } else if (!box.dataset.widgets) {
-      box.innerHTML = `${gaugeHtml(all)}<div id="storiesBox">${storiesHtml(null)}</div>`;
+      box.innerHTML = `${gaugeHtml(feed.risk)}<div id="storiesBox">${storiesHtml(null)}</div>`;
       fillStories(ctx);
       box.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); setCat(a.dataset.gocat); }));
     }
