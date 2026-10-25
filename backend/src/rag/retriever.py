@@ -13,14 +13,13 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
 import pandas as pd
 
-from .vector_store import EMBED_DIM, VectorStore
+from .vector_store import VectorStore
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 ENRICHED_PARQUET = PROJECT_ROOT / "data" / "enriched" / "company_profiles.parquet"

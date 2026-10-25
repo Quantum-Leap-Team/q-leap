@@ -26,7 +26,6 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -226,7 +225,7 @@ def build_index(
     print(f"      Готово за {time.time()-t0:.1f} сек.")
 
     # FAISS-индекс.
-    print(f"\n[4/4] Сборка FAISS-индекса...")
+    print("\n[4/4] Сборка FAISS-индекса...")
     arr = np.array(vectors, dtype=np.float32)
     if arr.shape[1] != EMBED_DIM:
         print(f"[ERROR] Размерность {arr.shape[1]} != {EMBED_DIM}")
@@ -277,8 +276,8 @@ class VectorStore:
         if self._index is None:
             if not FAISS_PATH.exists():
                 raise FileNotFoundError(
-                    f"FAISS-индекс не собран. Запустите: "
-                    f"python -m backend.src.rag.vector_store build"
+                    "FAISS-индекс не собран. Запустите: "
+                    "python -m backend.src.rag.vector_store build"
                 )
             embed_texts(["прогрев"], show_progress=False)  # сначала PyTorch, потом FAISS (см. _faiss)
             self._index = _faiss().read_index(str(FAISS_PATH))

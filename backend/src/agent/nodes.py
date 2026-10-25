@@ -193,7 +193,6 @@ def verify(state: AgentState, llm: LLMClient) -> AgentState:
         state["errors"].append("verify: нет draft_insight")
         return state
 
-    retrieval: RetrievalResult = state["retrieval"]
     # Собираем CMI-цитаты для сверки.
     cmi_quotes = "\n\n".join(
         f"[{i+1}] {c.get('source_file', 'CMI')} (score={c['score']:.2f}):\n{c['text'][:500]}"

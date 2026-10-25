@@ -22,8 +22,8 @@ def _load_df() -> pd.DataFrame:
     if _df_cache is None:
         if not ENRICHED_PARQUET.exists():
             raise RuntimeError(
-                f"Enriched-профили не собраны. Запустите "
-                f"python scripts/build_company_profiles.py"
+                "Enriched-профили не собраны. Запустите "
+                "python scripts/build_company_profiles.py"
             )
         _df_cache = pd.read_parquet(ENRICHED_PARQUET)
     return _df_cache
