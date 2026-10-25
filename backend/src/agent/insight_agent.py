@@ -315,8 +315,8 @@ class InsightAgent:
             f"=== ПРОФИЛЬ КОМПАНИИ ===\n{ctx['summary_text']}\n\n"
             f"=== ПОЧЕМУ СОБЫТИЕ ОТОБРАНО ДЛЯ КОМПАНИИ (скоринг) ===\n"
             + "\n".join(f"- {r['text']} [{r['impact']}]" for r in rel["reasons"][:5]) +
-            f"\n\n=== ПОДСКАЗКИ О МЕХАНИЗМАХ (модель команды) ===\n" + ("\n".join(hints) or "-") +
-            f"\n\n=== РЕЕСТР ДОКАЗАТЕЛЬСТВ (ссылайся ТОЛЬКО на эти id) ===\n" + "\n".join(ev_lines) +
+            "\n\n=== ПОДСКАЗКИ О МЕХАНИЗМАХ (модель команды) ===\n" + ("\n".join(hints) or "-") +
+            "\n\n=== РЕЕСТР ДОКАЗАТЕЛЬСТВ (ссылайся ТОЛЬКО на эти id) ===\n" + "\n".join(ev_lines) +
             "\n\n=== ЗАДАНИЕ ===\n" + ANALYST_TASK
         )
 
@@ -563,7 +563,7 @@ class InsightAgent:
         if self.llm.available and d["bank_view"]["items"] and not self._over_budget():
             claims = [x["text"] for _, xs in self._claims(d) for x in xs if x.get("origin") != "bank"][:8]
             bank_txt = "\n".join(f"[{k}] {E[k]['text'][:500]}" for k in bank_fresh[:3])
-            prompt = (f"Утверждения инсайта:\n" + "\n".join(f"- {c}" for c in claims) +
+            prompt = ("Утверждения инсайта:\n" + "\n".join(f"- {c}" for c in claims) +
                       f"\n\nАналитика Альфа-Банка:\n{bank_txt}\n\n"
                       "Найди утверждения, которые ПРОТИВОРЕЧАТ аналитике банка (не просто отсутствуют в ней). "
                       "Верни JSON: {\"contradictions\": [{\"claim\": \"...\", \"bank\": \"B?\", \"why\": \"...\"}]}")

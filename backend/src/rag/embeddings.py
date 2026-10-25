@@ -103,6 +103,6 @@ if __name__ == "__main__":
     v = np.array(vectors)
     sim_01 = float(v[0] @ v[1])
     sim_02 = float(v[0] @ v[2])
-    print(f"\nCosine similarity:")
+    print("\nCosine similarity:")
     print(f"  'ставка ЦБ' vs 'доходность ОФЗ' = {sim_01:.3f}")
     print(f"  'ставка ЦБ' vs 'цены на золото' = {sim_02:.3f}")
