@@ -6,6 +6,7 @@
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 os.environ.setdefault("QLEAP_RUNTIME_DIR", tempfile.mkdtemp(prefix="qleap_rt_"))
 os.environ["QLEAP_OFFLINE"] = "1"
@@ -546,3 +547,23 @@ class DigestTests(unittest.TestCase):
         blob = digest_pdf(v2.digest(uid, period="week", role=None, demo=True))
         self.assertTrue(blob.startswith(b"%PDF"))
         self.assertGreater(len(blob), 2000)
+
+class ProductMetricsTests(unittest.TestCase):
+    def test_track_and_product_metrics(self):
+        import tempfile
+        from fastapi import HTTPException
+        from backend.src.api.routes import v2
+        old = v2.USAGE_FILE
+        with tempfile.TemporaryDirectory() as d:
+            v2.USAGE_FILE = Path(d) / "events.jsonl"
+            try:
+                v2.track(v2.TrackIn(kind="page", page="radar"))
+                v2.track(v2.TrackIn(kind="insight_open", event_id="ev_1", rank=2))
+                with self.assertRaises(HTTPException):
+                    v2.track(v2.TrackIn(kind="unknown"))
+                m = v2.product_metrics(7)
+            finally:
+                v2.USAGE_FILE = old
+        self.assertEqual(m["active_users"], 1)
+        self.assertEqual(m["feed_to_insight"], 1.0)
+        self.assertEqual(m["median_open_rank"], 2)

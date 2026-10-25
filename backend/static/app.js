@@ -67,6 +67,13 @@ async function api(path, opts = {}) {
   return r.json();
 }
 
+// Журнал использования для продуктовых метрик (docs/METRICS.md): тип события, страница, компания, позиция в ленте.
+// Без текста; ошибки не мешают работе.
+function track(kind, extra = {}) {
+  if (!store.get("qleap.token")) return;
+  api("/api/v2/track", { method: "POST", body: { kind, company_id: S.companyId || undefined, ...extra }, keepalive: true }).catch(() => {});
+}
+
 function hideToast() { const t = $("#toast"); if (t) t.className = "toast"; toast._href = null; clearTimeout(toast._t); }
 function toast(msg, err = false, act = null) {
   const t = $("#toast");
@@ -160,7 +167,7 @@ function openNotes() {
       : `<p class="muted">Пока ничего нет. Когда AI закончит разбор или сводку в фоне, уведомление появится здесь.</p>`}`);
   $("#drawerBody").querySelectorAll("[data-close]").forEach((a) => (a.onclick = closeDrawer));
   const clr = $("#notesClear"); if (clr) clr.onclick = () => { NOTES.clear(); openNotes(); toast("Уведомления очищены"); };
-  const on = $("#notifOn"); if (on) on.onclick = async () => { const r = await Notification.requestPermission(); toast(r === "granted" ? "Уведомления в браузере включены" : "Браузер не разрешил уведомления"); openNotes(); };
+  const on = $("#notifOn"); if (on) on.onclick = async () => { const r = await Notification.requestPermission(); if (r === "granted") track("notify_on"); toast(r === "granted" ? "Уведомления в браузере включены" : "Браузер не разрешил уведомления"); openNotes(); };
   const tst = $("#notifTest"); if (tst) tst.onclick = () => { try { new Notification("Бизнес-радар", { body: "Тестовое уведомление: всё работает" }); } catch { toast("Браузер не показал уведомление", true); } };
   NOTES.readAll();
 }
@@ -252,6 +259,7 @@ const Chat = {
     if (this.busy) return;
     const cid = S.companyId, key = this.key();
     const xs = this.log(); xs.push({ role: "user", text: q, t: isoNow() }); this.save(xs);
+    track("ask");
     this.busy = true; this.paint();
     let m;
     try { m = { role: "ai", r: await api("/api/v2/assist", { method: "POST", body: { company_id: cid, question: q, role: S.role } }), t: isoNow() }; }
@@ -620,6 +628,7 @@ async function calendarWidget() {
 
 // ---------------------------------------------------------------- init
 async function init() {
+  document.addEventListener("click", (e) => { if (e.target.closest('a[href*="/pdf"], #reportBtn')) track("pdf"); });
   $("#drawerClose").onclick = closeDrawer;
   initCitePopup();
   document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) document.querySelectorAll(".menu__panel").forEach((p) => (p.hidden = true)); });
@@ -842,6 +851,10 @@ async function route() {
   if (page !== "chat" && $("#chat").hidden) $("#fab").hidden = false;
   if (!$("#chat").hidden && Chat.root === $("#chat") && !$("#chat").contains(document.activeElement)) Chat.mount($("#chat")); // компания могла смениться
   paintStrip(page === "radar" ? S.companyId : page === "portfolio" ? "all" : null);
+  if (page === "event" || page === "insight") {
+    const i = S.feed ? S.feed.items.findIndex((x) => x.event.id === arg) : -1;
+    track("insight_open", { event_id: page === "event" ? arg : undefined, rank: i >= 0 ? i + 1 : undefined });
+  } else track("page", { page: page === "bank" ? "home" : page });
   S.insight = null;
   view.onclick = null;
   clearTimeout(S.pollTimer);
@@ -1524,6 +1537,7 @@ async function renderRadar(view) {
       const x = byId(hd.dataset.hide);
       if (x) {
         HIDDEN.hide(x);
+        track("hide", { event_id: x.event.id });
         toast("Скрыто. Похожие новости опущены ниже в ленте", false, { href: "#/radar", label: "Вернуть" });
         const a = $("#toast .toast__act"); if (a) a.onclick = (ev) => { ev.preventDefault(); HIDDEN.unhide(x.event.id); hideToast(); renderRadar(view); };
         renderRadar(view);
@@ -2026,7 +2040,7 @@ async function renderDigest(view) {
     </div>`;
   view.querySelectorAll("[data-dp]").forEach((b) => (b.onclick = () => { S.digestPeriod = b.dataset.dp; renderDigest(view); }));
   const n = $("#dgNotif");
-  if (n) n.onclick = async () => { const r = await Notification.requestPermission(); toast(r === "granted" ? "Уведомления в браузере включены" : "Браузер не разрешил уведомления"); renderDigest(view); };
+  if (n) n.onclick = async () => { const r = await Notification.requestPermission(); if (r === "granted") track("notify_on"); toast(r === "granted" ? "Уведомления в браузере включены" : "Браузер не разрешил уведомления"); renderDigest(view); };
 }
 
 // ---------------------------------------------------------------- прогнозы банка по темам компании
@@ -2506,6 +2520,26 @@ function budgetHtml(llm, m) {
     <p class="small muted">${llm.available ? `Модели: ${esc(llm.main_model)} (синтез), ${esc(llm.fast_model)} (план и критика).` : "Ключ LLM не задан: работают правила и сохранённые ответы моделей."} При исчерпании лимита сервис переходит на детерминированный режим и не тратит деньги.</p></div>`;
 }
 
+// Продуктовые метрики за 7 дней: формулы, пороги и что делать при просадке — docs/METRICS.md
+function productHtml(p, pct) {
+  if (!p) return "";
+  const rows = [
+    ["Активных пользователей", p.active_users, "уникальные логины за 7 дней"],
+    ["Вернулись повторно", pct(p.returning_share), "пришли ещё в другой день; цель ≥ 40%"],
+    ["Из ленты в разбор", pct(p.feed_to_insight), "визиты в радар, где открыт хотя бы один разбор; цель ≥ 50%"],
+    ["Медианная позиция открытого", p.median_open_rank ?? "—", "место события в ленте; цель ≤ 5 — важное наверху"],
+    ["Разборы с действием", pct(p.action_rate), "открытые разборы → «В мои действия» или обращение; цель ≥ 15%"],
+    ["Обращений в банк", p.bank_requests, "менеджер, звонок, заявка на продукт"],
+    ["Действия выполнены", pct(p.tasks_done_share), "доля созданных за период в «Готово»"],
+    ["«Не про мой бизнес»", pct(p.hide_rate), "скрытия к открытиям + скрытиям; сигнал ≥ 20%"],
+    ["Полезные оценки", pct(p.useful_share), "«Да» среди оценок разбора; цель ≥ 70%"],
+    ["Скачано PDF", p.pdf_exports, "разборы, сводки, дайджест, отчёт руководителю"],
+  ];
+  return `<div class="panel__title">Продуктовые метрики · ${p.days} дней · событий в журнале: ${p.events}</div>
+    <div class="kpis kpis--product">${rows.map(([l, v, h]) => `<div class="kpi"><div class="kpi__v">${esc(v)}</div><div class="kpi__l">${esc(l)}</div><div class="kpi__h">${esc(h)}</div></div>`).join("")}</div>
+    <p class="small muted" style="margin:-4px 0 20px">Формулы, источники данных, пороги и регулярный процесс мониторинга — <code>docs/METRICS.md</code>. В демо это ваши собственные клики, а не данные клиентов.</p>`;
+}
+
 async function renderQuality(view) {
   view.innerHTML = skeleton(2, "skeleton-row--l");
   const [m, tools, audit, reports, prov] = await Promise.all([api("/api/v2/metrics"), api("/api/v2/agent/tools"), api("/api/v2/agent/audit?limit=25"), api("/api/v2/research/reports"), api("/api/v2/model/provenance").catch(() => null)]);
@@ -2514,6 +2548,8 @@ async function renderQuality(view) {
   view.innerHTML = `
     <div class="page-head"><div><h1>Качество и бюджет</h1><p>Бюджет моделей, метрики контента, персонализации и AI-компонентов, обратная связь пользователей, инструменты агента и журнал обращений.</p></div></div>
     ${budgetHtml(S.status && S.status.llm, m)}
+    ${productHtml(m.product, pct)}
+    <div class="panel__title">Качество AI</div>
     <div class="kpis">
       ${k(m.insights, "Сформировано разборов", `${m.personalization.distinct_companies} компаний`)}
       ${k(pct(m.content_quality.grounding_ratio_avg), "Утверждений с подтверждением", "Цифры сверены с источниками")}

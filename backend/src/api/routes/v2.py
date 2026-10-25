@@ -919,6 +919,77 @@ class FeedbackIn(BaseModel):
     role: Optional[str] = None
 
 
+# ---------------------------------------------------------------- журнал использования для продуктовых метрик
+USAGE_FILE = RUNTIME_DIR / "usage" / "events.jsonl"
+USAGE_KINDS = {"page", "insight_open", "brief_open", "hide", "pdf", "ask", "notify_on"}
+
+
+class TrackIn(BaseModel):
+    kind: str = Field(..., max_length=20)
+    page: Optional[str] = Field(None, max_length=30)
+    company_id: Optional[str] = Field(None, max_length=20)
+    event_id: Optional[str] = Field(None, max_length=40)
+    rank: Optional[int] = Field(None, ge=1, le=500)  # позиция события в ленте, если открыто из ленты
+
+
+@router.post("/track")
+def track(body: TrackIn):
+    """События интерфейса для продуктовых метрик: тип, страница, компания, позиция в ленте. Без текста и без
+    содержимого запросов; пользователь — логин демо-учётки (в банке — псевдоним клиента)."""
+    if body.kind not in USAGE_KINDS:
+        raise HTTPException(422, "Неизвестный тип события")
+    USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    rec = {"ts": datetime.now().isoformat(timespec="seconds"), "user": current_user()["login"],
+           **body.model_dump(exclude_none=True)}
+    with USAGE_FILE.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return {"ok": True}
+
+
+def product_metrics(days: int = 7) -> dict:
+    """Продуктовые метрики за последние `days` дней. Формулы и как ими пользоваться — docs/METRICS.md."""
+    since = (datetime.now() - timedelta(days=days)).isoformat()
+    try:
+        rows = [json.loads(x) for x in USAGE_FILE.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except OSError:
+        rows = []
+    rows = [r for r in rows if r["ts"] >= since]
+    visits = {(r["user"], r["ts"][:10]) for r in rows}                       # визит = пользователь × день
+    feed_visits = {(r["user"], r["ts"][:10]) for r in rows if r["kind"] == "page" and r.get("page") == "radar"}
+    open_visits = {(r["user"], r["ts"][:10]) for r in rows if r["kind"] == "insight_open"}
+    opens = [r for r in rows if r["kind"] == "insight_open"]
+    ranks = sorted(r["rank"] for r in opens if r.get("rank"))
+    users = {r["user"] for r in rows}
+    first_day = {}
+    for r in sorted(rows, key=lambda r: r["ts"]):
+        first_day.setdefault(r["user"], r["ts"][:10])
+    returned = {u for u, d in visits if d > first_day[u]}
+    tasks = [t for t in acts.list_tasks() if t["created_at"] >= since]
+    reqs = [x for x in acts.list_requests() if x["created_at"] >= since]
+    opened_events = {r.get("event_id") for r in opens if r.get("event_id")}
+    acted_events = {t["event_id"] for t in tasks if t.get("event_id")} | {x["event_id"] for x in reqs if x.get("event_id")}
+    try:
+        fb = [json.loads(x) for x in FEEDBACK_FILE.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except OSError:
+        fb = []
+    fb = [f for f in fb if f["ts"] >= since]
+    share = lambda a, b: round(a / b, 3) if b else None  # noqa: E731
+    return {
+        "days": days, "events": len(rows),
+        "active_users": len(users),
+        "returning_share": share(len(returned), len(users)),
+        "feed_to_insight": share(len(feed_visits & open_visits), len(feed_visits)),
+        "median_open_rank": ranks[len(ranks) // 2] if ranks else None,
+        "insights_opened": len(opens),
+        "action_rate": share(len(opened_events & acted_events), len(opened_events)),
+        "tasks_created": len(tasks), "tasks_done_share": share(sum(t["status"] == "done" for t in tasks), len(tasks)),
+        "bank_requests": len(reqs),
+        "hide_rate": share(sum(r["kind"] == "hide" for r in rows), len(opens) + sum(r["kind"] == "hide" for r in rows)),
+        "useful_share": share(sum(f["rating"] > 0 for f in fb), len(fb)),
+        "pdf_exports": sum(r["kind"] == "pdf" for r in rows),
+    }
+
+
 @router.post("/feedback")
 def feedback(body: FeedbackIn):
     FEEDBACK_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -972,6 +1043,7 @@ def metrics():
             "positive_share": avg([1.0 if f["rating"] > 0 else 0.0 for f in fb]),
             "by_section": dict(Counter(f.get("section") or "общая" for f in fb if f["rating"] < 0)),
         },
+        "product": product_metrics(7),
         "offline_eval": _read_json(DATA_DIR / "eval" / "baseline.json"),
         "judges": _judges_summary(),
     }
