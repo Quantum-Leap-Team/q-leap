@@ -333,3 +333,31 @@ class SyntheticIsolationTests(unittest.TestCase):
         rel = find_related_events(real, ctx, k=10)
         self.assertFalse(any(r["event"].get("is_synthetic") for r in rel))
 
+
+
+class UserAccessTests(unittest.TestCase):
+    def test_user_companies_roles_and_access(self):
+        from fastapi import HTTPException
+        from backend.src.api.routes import v2
+        me = v2.me()
+        ids = [c["id"] for c in me["companies"]]
+        self.assertGreaterEqual(len(ids), 2)
+        self.assertTrue(all(c["role"] in me["roles"] for c in me["companies"]))
+        other = next(u for u in get_store().profiles.index if u not in ids)
+        token = v2.ACCESS_SCOPE.set("mine")
+        try:
+            v2._check_uid(ids[0])
+            with self.assertRaises(HTTPException) as cm:
+                v2._check_uid(other)
+            self.assertEqual(cm.exception.status_code, 403)
+        finally:
+            v2.ACCESS_SCOPE.reset(token)
+        v2._check_uid(other)  # демо-режим: вся база
+
+    def test_portfolio_groups_event_across_companies(self):
+        from backend.src.api.routes import v2
+        p = v2.portfolio(roles="", period="all", demo=True, limit=30)
+        self.assertEqual(len(p["companies"]), len(v2.me()["companies"]))
+        for it in p["items"]:
+            ids = [c["id"] for c in it["companies"]]
+            self.assertEqual(len(ids), len(set(ids)))

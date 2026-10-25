@@ -18,6 +18,7 @@
         <a class="side-nav__item" href="#/home" data-route="home"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Главная</span></a>
         <div class="side-nav__sep"></div>
         <a class="side-nav__item" href="#/radar" data-route="radar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Zm0-5a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm0-4 6-6"/></svg><span>Бизнес-радар</span><span class="badge-new">Новое</span><span id="radarCount" class="side-nav__count"></span></a>
+        <a class="side-nav__item" href="#/portfolio" data-route="portfolio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v12H4zM9 8V5h6v3M4 13h16"/></svg><span>Все мои компании</span></a>
         <a class="side-nav__item" href="#/search" data-route="search"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Zm5-2 5 5"/></svg><span>Поиск и вопросы</span></a>
         <a class="side-nav__item" href="#/history" data-route="history"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Z"/></svg><span>История отчётов</span><span id="bgPill" class="side-nav__bg" hidden></span></a>
         <div class="side-nav__sep"></div>
@@ -33,22 +34,28 @@
         <div class="company" id="companyPanel">
           <button class="company__btn" id="companyToggle" type="button" aria-expanded="false" aria-controls="companyBody">
             <span class="company__ava" id="companyAva" aria-hidden="true">U</span>
-            <span class="company__txt"><span class="company__name" id="companyCur"></span><span class="company__sub">Иванов В. П. · финансовый директор</span></span>
+            <span class="company__txt"><span class="company__name" id="companyCur"></span><span class="company__sub" id="companyRole"></span></span>
             <span class="company__chev" aria-hidden="true">▾</span>
           </button>
           <div class="company__pop" id="companyBody" hidden>
-            <div class="company__pop-head">Мои компании</div>
-            <input id="companySearch" type="text" class="alfa-input" placeholder="Поиск по ID, отрасли или региону" aria-label="Поиск компании" />
-            <select id="companySize" class="alfa-input" aria-label="Размер компании">
-              <option value="">Любой размер</option>
-              <option value="large" selected>Крупные</option>
-              <option value="medium">Средние</option>
-              <option value="small">Малые</option>
-            </select>
+            <div class="company__pop-head">Мои компании <span class="small muted" id="companyCount"></span></div>
+            <div id="companyFind" hidden>
+              <input id="companySearch" type="text" class="alfa-input" placeholder="Поиск по ID, отрасли или региону" aria-label="Поиск компании" />
+              <select id="companySize" class="alfa-input" aria-label="Размер компании">
+                <option value="">Любой размер</option>
+                <option value="large" selected>Крупные</option>
+                <option value="medium">Средние</option>
+                <option value="small">Малые</option>
+              </select>
+            </div>
             <div id="companyList" class="company-list" role="listbox" aria-label="Компании">Загрузка...</div>
+            <label class="company__demo"><input type="checkbox" id="scopeAll" /> Демо-режим: все компании базы</label>
           </div>
         </div>
-        <div class="user-pill"><span class="user-pill__ava" aria-hidden="true">ИВ</span><span class="user-pill__name">Иванов В. П.</span></div>
+        <div class="company">
+          <button class="user-pill" id="userBtn" type="button" aria-expanded="false" aria-controls="rolePop"><span class="user-pill__ava" id="userAva" aria-hidden="true">ИВ</span><span class="user-pill__name" id="userName">Иванов В. П.</span></button>
+          <div class="company__pop role-pop" id="rolePop" hidden></div>
+        </div>
       </header>
       <main id="view" class="app" tabindex="-1"></main>
     </div>
