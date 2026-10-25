@@ -735,3 +735,16 @@ h3.col-title { display: flex; align-items: center; gap: 8px; font-size: 14px; fo
 /* карточки разбора — белые без рамок, как виджеты интернет-банка */
 .q, .ins-hero, .ins-side .panel, .panel, .working, .brief { border: 0; border-radius: 20px; }
 .ins-hero, .brief { border-top: 0; }
+
+/* строка компаний в Бизнес-радаре: прилипает под верхней панелью */
+.strip { position: sticky; top: var(--header-h); z-index: 90; background: var(--bg); padding: 0 var(--sp-6) var(--sp-3) var(--sp-5); max-width: 1240px; }
+.strip__in { display: flex; gap: var(--sp-2); overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.strip__in::-webkit-scrollbar { display: none; }
+.strip__chip { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 var(--sp-4); border: 0; border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; box-shadow: 0 1px 2px rgba(11, 31, 53, 0.05); }
+.strip__chip:hover { box-shadow: 0 2px 10px rgba(11, 31, 53, 0.1); }
+.strip__chip.is-on { background: var(--ink); color: #fff; }
+.strip__chip .ico { width: 16px; height: 16px; }
+.strip__n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+@media (max-width: 768px) { .strip { position: static; padding: 0 var(--sp-3) var(--sp-2); } }
+.strip__in { -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent); mask-image: linear-gradient(90deg, #000 92%, transparent); padding-right: 40px; }
+.widgets { top: calc(var(--header-h) + 64px); }

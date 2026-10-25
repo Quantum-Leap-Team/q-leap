@@ -466,6 +466,7 @@ async function route() {
   const [page, arg] = h.split("/");
   const view = $("#view");
   NOTES.read(location.hash);
+  paintStrip(page === "radar" ? S.companyId : page === "portfolio" ? "all" : null);
   S.insight = null;
   view.onclick = null;
   clearTimeout(S.pollTimer);
@@ -477,7 +478,7 @@ async function route() {
     else if (page === "history") { setActive("history"); await renderHistory(view); }
     else if (page === "brief") { setActive("radar"); await renderBriefPage(view, arg); }
     else if (page === "quality") { setActive("quality"); await renderQuality(view); }
-    else if (page === "portfolio") { setActive("portfolio"); await renderPortfolio(view); }
+    else if (page === "portfolio") { setActive("radar"); await renderPortfolio(view); }
     else { setActive("home"); await renderHome(view); }
   } catch (e) {
     view.innerHTML = errorState(e.message);
@@ -542,7 +543,7 @@ function gaugeHtml(r) {
     ? (r.events ? `Риск выше, чем у ${r.percentile}% крупных компаний за ${per}` : `За ${per} рисков не найдено`)
     : "Шкала калибруется по крупным компаниям…";
   const top = (r.contributors || []).slice(0, 2).map((c) => `${esc(c.label)} (${c.events} ${plural(c.events, "событие", "события", "событий")})`).join(", ");
-  return `<section class="w gauge" title="Индекс накопленного риска ${r.index}/100 по ${r.events} событиям. Уровень: относительно крупных компаний (медиана — ${r.bands.p50}, 90-й перцентиль — ${r.bands.p90}).">
+  return `<section class="w gauge" title="${esc(note)}.${top ? ` Основной вклад: ${top}.` : ""} Индекс накопленного риска ${r.index}/100 по ${r.events} событиям.">
     <div class="w__head"><h3>Индикатор риска</h3><a href="#/radar" data-gocat="risk" aria-label="Открыть риски">›</a></div>
     <svg viewBox="0 0 240 132" role="img" aria-label="${label}: ${note}">
       ${r.calibrated ? arc(0, 50, "#EEF6E3") + arc(50, 90, "#FFF3DC") + arc(90, 100, "#FFE3E0") : arc(0, 100, "#ECEEF1")}
@@ -551,8 +552,6 @@ function gaugeHtml(r) {
       <text x="120" y="124" text-anchor="middle" class="gauge__of">${r.calibrated ? "перцентиль" : "из 100"}</text>
     </svg>
     <div class="gauge__val gauge__val--${r.level}">${label}</div>
-    <div class="gauge__note">${note}</div>
-    ${top ? `<div class="gauge__note">Основной вклад: ${top}</div>` : ""}
   </section>`;
 }
 
@@ -608,14 +607,50 @@ function bindGoCat(root) {
   root.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = () => { S.filter = a.dataset.gocat; S.shown = 20; }));
 }
 
+// ---------------------------------------------------------------- строка компаний в Бизнес-радаре
+// Всегда видна над лентой (прилипает при прокрутке): «Все компании» и каждая компания пользователя
+// с уровнем риска и числом важных рисков. Переключение — в один клик, без поиска по списку.
+async function loadPf() {
+  const key = S.period + S.demo;
+  if (!S.pf || S.pf.key !== key) S.pf = { key, data: await api(`/api/v2/portfolio?period=${S.period}&demo=${S.demo}&limit=60`) };
+  return S.pf.data;
+}
+
+function paintStrip(active) {
+  const el = $("#strip");
+  if (!el) return;
+  el.hidden = !active;
+  if (!active || !S.me) return;
+  const pf = S.pf && S.pf.key === S.period + S.demo ? S.pf.data : null;
+  const stat = (id) => pf && pf.companies.find((c) => c.id === id);
+  const comps = [...S.me.companies];
+  if (active !== "all" && !comps.some((c) => c.id === active)) comps.push({ id: active, demo_label: `${active} · демо` });
+  el.innerHTML = `<div class="strip__in" role="tablist" aria-label="Компании">
+    <button class="strip__chip ${active === "all" ? "is-on" : ""}" type="button" role="tab" aria-selected="${active === "all"}" data-strip="all">${ico("chart")}Все компании</button>
+    ${comps.map((c) => {
+      const st = stat(c.id);
+      return `<button class="strip__chip ${active === c.id ? "is-on" : ""}" type="button" role="tab" aria-selected="${active === c.id}" data-strip="${esc(c.id)}" title="${esc(c.id)}${st ? ` · ${RISK_LVL[st.risk.level][0].toLowerCase()}` : ""}">
+        ${st ? `<span class="dot dot--${st.risk.level}"></span>` : ""}${esc(short(c.demo_label || c.okved || c.id, 26))}${st && st.risks ? `<span class="strip__n">${st.risks}</span>` : ""}</button>`;
+    }).join("")}</div>`;
+  el.querySelectorAll("[data-strip]").forEach((b) => (b.onclick = () => {
+    const id = b.dataset.strip;
+    if (id === "all") { location.hash = "#/portfolio"; return; }
+    companyUi.set(id);
+    if (location.hash.startsWith("#/radar")) route(); else location.hash = "#/radar";
+  }));
+  const on = el.querySelector(".is-on");
+  if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (!pf) loadPf().then(() => { if (!el.hidden) paintStrip(active); }).catch(() => {});
+}
+
 // ---------------------------------------------------------------- все мои компании
 // Сводная лента холдинга: событие показывается один раз со списком затронутых компаний пользователя.
 async function renderPortfolio(view) {
   if (S.period === "all") S.period = "week";
+  paintStrip("all");
   view.innerHTML = skeleton(1, "skeleton-row--l") + skeleton(4);
   const key = S.period + S.demo;
-  if (!S.pf || S.pf.key !== key) S.pf = { key, data: await api(`/api/v2/portfolio?period=${S.period}&demo=${S.demo}&limit=60`) };
-  const d = S.pf.data;
+  const d = await loadPf();
   const filt = S.pfFilter || "all";
   const items = d.items.filter((x) => filt === "all" || (filt === "multi" ? x.strong >= 2 : isRisk(x)));
   const lead = d.items.find((x) => x.strong >= 2) || d.items[0];
@@ -636,19 +671,9 @@ async function renderPortfolio(view) {
       </div>
       <div class="hero__card promo">
         <div><h3>Портфель под контролем</h3>
-        <p>Риски по всем вашим компаниям на одном экране. Чтобы перейти к одной компании, выберите её ниже или в списке «Мои компании» вверху.</p></div>
-        <a class="btn btn--small" href="#pfCompanies" id="pfJump">Выбрать компанию</a>
+        <p>Риски по всем вашим компаниям на одном экране. Чтобы перейти к одной компании, выберите её в строке компаний над этим блоком.</p></div>
       </div>
     </section>
-    <div class="section-head" id="pfCompanies"><h2>Мои компании</h2><span class="small muted">Нажмите на компанию, чтобы открыть её ленту</span></div>
-    <div class="cmp-grid">${d.companies.map((c) => {
-      const full = S.me.companies.find((x) => x.id === c.id) || {};
-      return `<button class="cmp ${c.id === S.companyId ? "is-current" : ""}" type="button" data-go="${esc(c.id)}">
-        <span class="cmp__top"><span class="company__ava">${esc((c.label || "U").replace(/[^A-Za-zА-Яа-яЁё]/g, "").slice(0, 1).toUpperCase())}</span>
-          <span><span class="cmp__name" style="display:block">${esc(c.label)}</span><span class="cmp__id">${esc(c.id)}${full.region ? ` · ${esc(full.region)}` : ""}</span></span></span>
-        <span class="cmp__stat"><span class="dot dot--${c.risk.level}"></span>${esc(RISK_LVL[c.risk.level][0])} · ${c.risks} ${plural(c.risks, "важный риск", "важных риска", "важных рисков")}</span>
-        <span class="cmp__go">Открыть ленту →</span></button>`;
-    }).join("")}</div>
     <div class="tabs">
       <div class="tabs__list">${[["all", "Все", d.items.length], ["multi", "Несколько компаний", d.items.filter((x) => x.strong >= 2).length], ["risk", "Риски", totalRisks]]
         .map(([k, v, n]) => `<button class="tab ${filt === k ? "is-on" : ""}" type="button" data-pf="${k}">${v}<sup>${n}</sup></button>`).join("")}</div>
@@ -673,7 +698,6 @@ async function renderPortfolio(view) {
     goCompany(a.dataset.go, evm ? evm[1] : null);
   }));
   view.querySelectorAll("[data-pf]").forEach((b) => (b.onclick = () => { S.pfFilter = b.dataset.pf; renderPortfolio(view); }));
-  $("#pfJump").onclick = (e) => { e.preventDefault(); $("#pfCompanies").scrollIntoView({ behavior: "smooth", block: "start" }); };
   view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => { S.period = b.dataset.period; store.set("qleap.period", S.period); S.feed = null; renderPortfolio(view); }));
   view.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); S.pfFilter = "risk"; renderPortfolio(view); }));
 }
@@ -920,6 +944,7 @@ async function renderBriefPage(view, id) {
 // ---------------------------------------------------------------- radar
 async function renderRadar(view) {
   if (S.period === "all") { S.period = "month"; store.set("qleap.period", S.period); S.feed = null; }
+  paintStrip(S.companyId);
   view.innerHTML = skeleton(1, "skeleton-row--s") + skeleton(4);
   const [feed, ctx] = await Promise.all([loadFeed(), getCtx(S.companyId)]);
   const c = ctx.company;
