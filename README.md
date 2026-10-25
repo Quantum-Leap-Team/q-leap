@@ -52,7 +52,7 @@ uvicorn backend.src.api.main:app --port 8000
 | Код с историей коммитов, идентификатор версии | ветка `main`; версия на дедлайн — тег `final` (`git tag -a final -m "Финальная версия" && git push origin final`) |
 | README: назначение, архитектура, окружение, запуск, переменные, компоненты, сценарий | этот файл; подробно — [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Docker и единый способ запуска | `docker compose up --build -d` (`docker-compose.yml`, `backend/Dockerfile`) |
-| Фиксация версий языка и зависимостей | Python 3.12 (`python:3.12-slim`), пины в `backend/requirements.txt`, lock с хешами — `backend/requirements.lock` (`task lock`); Dockerfile ставит строго по lock, если он есть |
+| Фиксация версий языка и зависимостей | Python 3.12 (`python:3.12-slim`); `backend/requirements.lock` — все 85 пакетов с точными версиями и sha256-хешами (пересборка — `task lock` / `scripts/lock.sh`); torch 2.14.1+cpu ставится отдельно из CPU-индекса PyTorch. Dockerfile ставит зависимости строго по lock |
 | THIRD_PARTY_NOTICES | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): модели, датасеты, сервисы, смоделированные интеграции |
 | Синтетические данные и тестовая учётная запись | вход не нужен: демо-пользователь «Иванов В. П.» (финансовый директор) с 7 компаниями группы — мок интернет-банка (`GET /api/v2/me`); синтетические события `data/demo_news/events_demo.json` (в интерфейсе «Демо»); профили компаний и снимок новостей в `data/` |
 | API / OpenAPI | Swagger — `http://localhost:8000/docs`; раздел [API v2](#api-v2) |

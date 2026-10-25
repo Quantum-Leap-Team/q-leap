@@ -158,12 +158,9 @@ tasks:
       - "{{.PYTHON}} scripts/check_sources.py"
 
   lock:
-    desc: Сгенерировать lock-файл зависимостей с хешами (нужен uv и доступ к PyPI)
+    desc: Сгенерировать lock-файл зависимостей с хешами для Docker (нужен uv и доступ к PyPI)
     cmds:
-      - >-
-        uv pip compile backend/requirements.txt --python-version 3.12
-        --python-platform x86_64-unknown-linux-gnu --index-strategy unsafe-best-match
-        --generate-hashes -o backend/requirements.lock
+      - bash scripts/lock.sh
 
   check-imports:
     desc: Проверить что все импорты покрываются requirements.txt
