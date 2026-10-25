@@ -102,7 +102,10 @@ class InsightAgent:
         def read_article():
             if not fetch_article or not (event.get("link") and event.get("kind") in ("rss", "user")):
                 return None
-            return call("read_full_article", event=event, llm=self.llm)
+            # LLM-выжимка статьи — отдельный последовательный вызов модели перед анализом (+5–10 с).
+            # По умолчанию берём ключевые предложения правилами: анализ всё равно получает текст статьи.
+            use_llm = os.environ.get("QLEAP_ARTICLE_LLM", "0") == "1"
+            return call("read_full_article", event=event, llm=self.llm if use_llm else None)
 
         plan_state = dict(st)  # снимок: план строится по заголовку и лиду, пока читается статья
         with ThreadPoolExecutor(max_workers=2) as pool:
