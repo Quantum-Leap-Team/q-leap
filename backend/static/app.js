@@ -1795,29 +1795,14 @@ const ACTIONS = {
   },
 };
 
-// Файл календаря (.ics) — открывается в Outlook, Google Календаре, Яндекс Календаре, Календаре macOS.
-// Событие на весь день срока с напоминанием утром.
-function icsFile(events, filename) {
-  const ymd = (iso) => iso.replace(/-/g, "");
-  const next = (iso) => { const d = new Date(iso + "T00:00:00"); d.setDate(d.getDate() + 1); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`; };
-  const clean = (t) => String(t || "").replace(/[\\,;]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Alfa Business Radar//RU",
-    ...events.flatMap((e, k) => ["BEGIN:VEVENT", `UID:${Date.now()}-${k}@business-radar`, `DTSTAMP:${stamp}`,
-      `DTSTART;VALUE=DATE:${ymd(e.date)}`, `DTEND;VALUE=DATE:${next(e.date)}`, `SUMMARY:${clean(short(e.title, 120))}`, `DESCRIPTION:${clean(e.details)}`,
-      "BEGIN:VALARM", "TRIGGER:PT9H", "ACTION:DISPLAY", "DESCRIPTION:Напоминание Бизнес-радара", "END:VALARM", "END:VEVENT"]), "END:VCALENDAR"].join("\r\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
-  a.download = filename; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+// Напоминание и срок действия попадают в календарь на сайте, файл для внешнего календаря не скачивается.
+const plusDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+async function addSiteReminder(body) {
+  const r = await api("/api/v2/reminders", { method: "POST", body });
+  const when = fmtDay(r.reminder.due);
+  toast(r.duplicate ? `Уже в календаре на ${when}` : `Напоминание на ${when} добавлено в календарь`, false, { href: "#/calendar", label: "Открыть" });
+  return r;
 }
-function icsDownload(title, details, days = 3) {
-  const d = new Date(Date.now() + days * 864e5);
-  icsFile([{ title, details, date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }], "napominanie.ics");
-  toast(`Напоминание на ${d.toLocaleDateString("ru-RU")} — откройте файл, чтобы добавить в календарь`);
-}
-const taskIcs = (x) => ({ title: x.text, date: x.due || todayIso(),
-  details: `${x.owner ? `Исполнитель: ${x.owner}. ` : ""}Компания ${x.company_id}.${x.event_title ? ` По событию: ${x.event_title}.` : ""} Бизнес-радар, Альфа-Бизнес.` });
 
 // ---------------------------------------------------------------- обращение в банк: сообщение по разбору и предпросмотр
 function requestDraft(kind, product, d) {
@@ -1920,7 +1905,7 @@ async function renderActions(view) {
       ${x.event_id || x.insight_id ? `<a class="small" href="${x.insight_id ? `#/insight/${esc(x.insight_id)}` : `#/event/${esc(x.event_id)}`}">По событию: ${esc(short(x.event_title || "открыть разбор", 70))}</a>` : ""}
       <div class="kcard__btns">${ci > 0 ? `<button class="btn btn--ghost btn--small" data-mv="${x.id}" data-to="${ACT_COLS[ci - 1][0]}" title="В «${ACT_COLS[ci - 1][1]}»" aria-label="В «${ACT_COLS[ci - 1][1]}»">←</button>` : ""}
         ${ci < 2 ? `<button class="btn btn--small" data-mv="${x.id}" data-to="${ACT_COLS[ci + 1][0]}">${ci === 0 ? "В работу" : "Готово"} →</button>` : ""}
-        <button class="btn btn--ghost btn--small" data-ics="${x.id}" title="Напомнить в календаре" aria-label="Напомнить в календаре">📅</button>
+        <button class="btn btn--ghost btn--small" data-ics="${x.id}" title="Срок в календаре на сайте" aria-label="Срок в календаре на сайте">📅</button>
         <button class="btn btn--ghost btn--small" data-del="${x.id}" title="Удалить" aria-label="Удалить">×</button></div></article>`;
   };
   const reqs = ACTIONS.reqs.filter((x) => !S.actCompany || x.company_id === S.actCompany);
@@ -1948,11 +1933,26 @@ async function renderActions(view) {
   view.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => run(ACTIONS.drop(b.dataset.del))));
   view.querySelectorAll("[data-owner]").forEach((s) => (s.onchange = () => run(ACTIONS.patch(s.dataset.owner, { owner: s.value }).then(() => toast(s.value ? `Поручено: ${s.value}` : "Исполнитель снят")))));
   view.querySelectorAll("[data-due]").forEach((i) => (i.onchange = () => run(ACTIONS.patch(i.dataset.due, { due: i.value }))));
-  view.querySelectorAll("[data-ics]").forEach((b) => (b.onclick = () => { const x = ACTIONS.get().find((z) => z.id === +b.dataset.ics); if (x) { icsFile([taskIcs(x)], "napominanie.ics"); toast("Откройте файл, чтобы добавить срок в календарь"); } }));
+  view.querySelectorAll("[data-ics]").forEach((b) => (b.onclick = () => {
+    const x = ACTIONS.get().find((z) => z.id === +b.dataset.ics);
+    if (!x) return;
+    if (x.due) { toast(`Срок ${fmtDay(x.due)} уже в календаре`, false, { href: "#/calendar", label: "Открыть" }); return; }
+    const due = plusDays(7);
+    run(ACTIONS.patch(x.id, { due }).then(() => toast(`Срок ${fmtDay(due)} добавлен в календарь`, false, { href: "#/calendar", label: "Открыть" })));
+  }));
   view.querySelectorAll("[data-req]").forEach((b) => (b.onclick = () => run(ACTIONS.setRequest(b.dataset.req, b.dataset.st).then(() => toast(b.dataset.st === "resolved" ? "Обращение отмечено решённым" : "Обращение отозвано")))));
   view.querySelectorAll("[data-newreq]").forEach((b) => (b.onclick = () => openRequest(b.dataset.newreq)));
   const ia = $("#icsAll");
-  if (ia) ia.onclick = () => { const list = open.filter((x) => x.due); icsFile(list.map(taskIcs), "moi-deystviya.ics"); toast(`${list.length} ${plural(list.length, "срок", "срока", "сроков")} — откройте файл, чтобы добавить в календарь`); };
+  if (ia) ia.onclick = async () => {
+    const missing = open.filter((x) => !x.due);
+    if (!missing.length) { toast("Все сроки уже в календаре", false, { href: "#/calendar", label: "Открыть" }); return; }
+    const due = plusDays(7);
+    try {
+      for (const x of missing) await ACTIONS.patch(x.id, { due });
+      toast(`${missing.length} ${plural(missing.length, "срок", "срока", "сроков")} добавлено в календарь`, false, { href: "#/calendar", label: "Открыть" });
+      renderActions(view);
+    } catch (e) { toast(e.message, true); }
+  };
   $("#reportBtn").onclick = () => printReport(xs);
   // перетаскивание карточек между колонками (мышью; на телефоне — кнопки ← →)
   view.querySelectorAll(".kcard").forEach((c) => (c.ondragstart = (e) => { e.dataTransfer.setData("text/plain", c.dataset.tid); c.classList.add("is-drag"); }));
@@ -1993,8 +1993,9 @@ async function renderDigest(view) {
   const comp = S.me.companies.find((x) => x.id === S.companyId) || {};
   const perm = "Notification" in window ? Notification.permission : "unsupported";
   const cell = (v, t, cls = "") => `<div class="dn ${cls}"><b>${v}</b><span>${t}</span></div>`;
+  const pdfHref = `/api/v2/digest/pdf?company_id=${encodeURIComponent(S.companyId)}&period=${encodeURIComponent(S.digestPeriod)}&role=${encodeURIComponent(S.role)}&demo=${S.demo}`;
   view.innerHTML = `<div class="page-head"><div><div class="eyebrow">Сводка под роль</div><h1>Дайджест</h1></div>
-      <div class="page-head__btns"><button class="btn btn--ghost" id="dgPdf">Скачать PDF</button>
+      <div class="page-head__btns"><a class="btn btn--ghost" href="${pdfHref}" download>Скачать PDF</a>
         <div class="seg" role="group" aria-label="Период">${[["week", "Неделя"], ["day", "День"]].map(([k, v]) => `<button class="seg__btn ${S.digestPeriod === k ? "is-on" : ""}" data-dp="${k}">${v}</button>`).join("")}</div></div></div>
     <div class="dg">
       <section class="panel dg-main">
@@ -2016,39 +2017,16 @@ async function renderDigest(view) {
         ${d.dates.length ? `<section class="panel"><div class="panel__title">Сроки</div><ul class="dg-list">${d.dates.map((x) => `<li><a href="#/event/${esc(x.event_id)}">⏱ <b>${esc(fmtDay(x.date))}</b> — через ${x.days} ${plural(x.days, "день", "дня", "дней")}: ${esc(x.title)}</a></li>`).join("")}</ul><a class="small" href="#/calendar">Все даты в календаре →</a></section>` : ""}
         ${d.bank_revisions.length ? `<section class="panel"><div class="panel__title">Альфа-Банк пересмотрел прогнозы</div><ul class="dg-list">${d.bank_revisions.map((x) => `<li><b>${esc(x.topic)}</b><div class="small">${esc(short(x.quote, 200))}</div><div class="small muted">${esc(x.title)}, ${esc(String(x.date || "").slice(0, 10))}</div></li>`).join("")}</ul><a class="small" href="#/forecasts">Все прогнозы банка →</a></section>` : ""}
         <section class="panel dg-pdf"><div class="dg-pdf__ico" aria-hidden="true">📄</div><div><b>Дайджест для руководителя</b>
-          <p class="small muted">Одна страница: главное ${per}, сроки, сюжеты и пересмотры прогнозов банка — с датой.</p>
-          <button class="btn btn--small" data-dg-pdf>Скачать PDF</button></div></section>
+          <p class="small muted">PDF сразу на диск: диаграмма, главное ${per}, сроки, сюжеты и пересмотры прогнозов банка.</p>
+          <a class="btn btn--small" href="${pdfHref}" download>Скачать PDF</a></div></section>
         <section class="panel"><b>Уведомления в браузере</b>
           <p class="small muted">О новых сильных рисках и готовых отчётах, когда вкладка в фоне.</p>
           ${perm === "granted" ? `<span class="small ok">✓ Включены</span>` : perm === "default" ? `<button class="btn btn--ghost btn--small" id="dgNotif">Включить уведомления</button>` : `<span class="small muted">${perm === "denied" ? "Запрещены в настройках браузера" : "Браузер не поддерживает"}</span>`}</section>
       </aside>
     </div>`;
   view.querySelectorAll("[data-dp]").forEach((b) => (b.onclick = () => { S.digestPeriod = b.dataset.dp; renderDigest(view); }));
-  const pdf = () => digestPrint(d, comp, per);
-  $("#dgPdf").onclick = pdf;
-  view.querySelectorAll("[data-dg-pdf]").forEach((b) => (b.onclick = pdf));
   const n = $("#dgNotif");
   if (n) n.onclick = async () => { const r = await Notification.requestPermission(); toast(r === "granted" ? "Уведомления в браузере включены" : "Браузер не разрешил уведомления"); renderDigest(view); };
-}
-
-// Дайджест на одну страницу: печать браузера или «Сохранить как PDF»
-function digestPrint(d, comp, per) {
-  const w = window.open("", "_blank");
-  if (!w) { toast("Браузер заблокировал окно печати — разрешите всплывающие окна", true); return; }
-  const li = (xs, f) => xs.length ? `<ul>${xs.map((x) => `<li>${f(x)}</li>`).join("")}</ul>` : "<p>—</p>";
-  w.document.write(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Дайджест ${esc(per)}</title>
-    <style>body{font:14px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#0b1f35;max-width:760px;margin:32px auto;padding:0 24px}
-    h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px;border-bottom:1px solid #e1e5ea;padding-bottom:4px}.m{color:#6b7684;font-size:12px}li{margin:0 0 8px}</style></head><body>
-    <h1>Дайджест ${esc(per)}: ${esc(comp.demo_label || S.companyId)}</h1>
-    <div class="m">Компания ${esc(S.companyId)} · ${esc(d.role_label)} · ${new Date().toLocaleDateString("ru-RU")}</div>
-    <h2>В цифрах</h2><p>Риски: ${d.counts.risk + d.counts.mixed} · возможности: ${d.counts.opportunity} · под наблюдением: ${d.counts.watch} · сроков: ${d.dates.length}</p>
-    <h2>Главное</h2>${li(d.top, (t) => `<b>${esc(t.title)}</b><br><span class="m">${esc(IMPACT[t.impact] || "")} · ${esc(fmtDate(t.published))} · ${esc(short(t.why || "", 200))}</span>`)}
-    <h2>Сроки</h2>${li(d.dates, (x) => `${esc(fmtDay(x.date))} — ${esc(x.title)}`)}
-    ${d.stories.length ? `<h2>Сюжеты</h2>${li(d.stories, (x) => `${esc(x.title)} <span class="m">(${esc(x.sources.join(", "))})</span>`)}` : ""}
-    ${d.bank_revisions.length ? `<h2>Альфа-Банк пересмотрел прогнозы</h2>${li(d.bank_revisions, (x) => `<b>${esc(x.topic)}</b>: ${esc(short(x.quote, 240))} <span class="m">${esc(x.title)}</span>`)}` : ""}
-    <p class="m" style="margin-top:28px">Подготовлено сервисом «Бизнес-радар» Альфа-Бизнес. Не является инвестиционной рекомендацией.</p>
-    <script>window.onload=()=>window.print()<\/script></body></html>`);
-  w.document.close();
 }
 
 // ---------------------------------------------------------------- прогнозы банка по темам компании
@@ -2070,11 +2048,11 @@ async function renderForecasts(view) {
 // ---------------------------------------------------------------- календарь компании
 // Две сетки месяцев с перелистыванием: дни с событиями закрашены по типу, при наведении — карточка-превью,
 // ниже — список по датам. Типы: заседание Банка России, норма или изменение вступает в силу, срок моего действия.
-const CAL_KIND = { cbr: ["Заседание ЦБ", "ЦБ: ставка"], norm: ["Вступает в силу", "В силу"], task: ["Моё действие", "Действие"] };
+const CAL_KIND = { cbr: ["Заседание ЦБ", "ЦБ: ставка"], norm: ["Вступает в силу", "В силу"], task: ["Моё действие", "Действие"], remind: ["Напоминание", "Напомнить"] };
 const CAL_WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const calYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const calWhen = (iso) => { const n = daysTo(iso); return n === 0 ? "сегодня" : n > 0 ? `через ${n} ${plural(n, "день", "дня", "дней")}` : `${-n} ${plural(-n, "день", "дня", "дней")} назад`; };
-const calHref = (x) => (x.kind === "task" ? "#/actions" : x.event_id ? `#/event/${x.event_id}` : "");
+const calHref = (x) => (x.kind === "task" ? "#/actions" : x.event_id ? `#/event/${x.event_id}` : x.kind === "remind" ? "#/calendar" : "");
 const calCls = (x) => `cal--${x.kind}${x.late ? " cal--late" : ""}`;
 
 function calMonth(y, m, byDay, today) {
@@ -2149,7 +2127,7 @@ async function renderCalendar(view) {
   view.innerHTML = skeleton(4);
   const c = await api(`/api/v2/calendar?company_id=${encodeURIComponent(S.companyId)}&days=120&demo=${S.demo}`);
   let cur = "", list = "";
-  c.items.forEach((x, i) => {
+  c.items.forEach((x) => {
     const d = new Date(x.date + "T00:00:00"), mth = d.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
     if (mth !== cur) { list += `${cur ? "</ul>" : ""}<h3 class="cal-month">${esc(mth[0].toUpperCase() + mth.slice(1))}</h3><ul class="cal-list">`; cur = mth; }
     const href = calHref(x);
@@ -2157,23 +2135,17 @@ async function renderCalendar(view) {
       <div class="cal-item__date"><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString("ru-RU", { weekday: "short" }))}</span></div>
       <div class="cal-item__body"><div class="cal-item__top"><span class="cal-pill">${esc(CAL_KIND[x.kind][0])}</span><span class="small ${x.late ? "bad" : "muted"}">${x.late ? "срок прошёл · " : ""}${calWhen(x.date)}</span>${x.demo ? `<span class="demo-tag">Демо</span>` : ""}</div>
         ${href ? `<a class="cal-item__t" href="${esc(href)}">${esc(x.title)}</a>` : `<b class="cal-item__t">${esc(x.title)}</b>`}
-        ${x.note ? `<div class="small muted">${esc(short(x.note, 260))}</div>` : ""}</div>
-      <button class="btn btn--ghost btn--small" data-cics="${i}" title="Добавить в свой календарь" aria-label="Добавить в свой календарь">📅</button></li>`;
+        ${x.note ? `<div class="small muted">${esc(short(x.note, 260))}</div>` : ""}</div></li>`;
   });
   const counts = Object.keys(CAL_KIND).map((k) => [k, c.items.filter((x) => x.kind === k).length]);
   view.innerHTML = `<div class="page-head"><div><h1>Календарь</h1>
-      <p>Ключевые даты компании ${esc(S.companyId)} на ${c.horizon_days} дней: заседания Банка России по ставке с позицией Альфа-Банка, нормы и изменения из новостей, которые вступают в силу и касаются компании, и сроки ваших действий.</p></div>
-      ${c.items.length ? `<div class="page-head__btns"><button class="btn btn--ghost" id="calAll">📅 Все даты в календарь</button></div>` : ""}</div>
+      <p>Ключевые даты компании ${esc(S.companyId)} на ${c.horizon_days} дней: заседания Банка России по ставке с позицией Альфа-Банка, нормы и изменения из новостей, которые вступают в силу и касаются компании, сроки ваших действий и напоминания из разборов.</p></div></div>
     ${c.items.length ? `<div class="kpis">${counts.map(([k, n]) => `<div class="kpi"><div class="kpi__v">${n}</div><div class="kpi__l">${esc(CAL_KIND[k][0])}</div></div>`).join("")}</div>
       <section class="panel cal-card"><div class="cg" id="calGrids"></div></section>
       <section class="panel"><div class="panel__title">События по датам</div>${list}</ul>
-        <p class="small muted">Даты заседаний — <a href="${safeUrl(c.source_url)}" target="_blank" rel="noopener">календарь Банка России</a>. Даты вступления в силу извлекаются из текста новостей правилами (без AI) и показываются, если событие касается компании. Сроки — из «Моих действий».</p></section>`
+        <p class="small muted">Даты заседаний — <a href="${safeUrl(c.source_url)}" target="_blank" rel="noopener">календарь Банка России</a>. Даты вступления в силу извлекаются из текста новостей правилами (без AI) и показываются, если событие касается компании. Сроки — из «Моих действий». Напоминания — кнопка «Напомнить» в разборе события.</p></section>`
     : emptyState("Ключевых дат нет", `В ближайшие ${c.horizon_days} дней нет заседаний ЦБ, норм, вступающих в силу, и сроков действий.`)}`;
   if (c.items.length) calGrids($("#calGrids"), c.items, c.today);
-  const ics = (x) => ({ title: x.title, date: x.date, details: `${CAL_KIND[x.kind][0]}. ${x.note || ""} Бизнес-радар, Альфа-Бизнес.` });
-  view.querySelectorAll("[data-cics]").forEach((b) => (b.onclick = () => { icsFile([ics(c.items[+b.dataset.cics])], "kalendar.ics"); toast("Откройте файл, чтобы добавить дату в календарь"); }));
-  const all = $("#calAll");
-  if (all) all.onclick = () => { const xs = c.items.filter((x) => x.date >= c.today); icsFile(xs.map(ics), "kalendar-radara.ics"); toast(`${xs.length} ${plural(xs.length, "дата", "даты", "дат")} — откройте файл, чтобы добавить в календарь`); };
 }
 
 // ---------------------------------------------------------------- источники новостей (для команды банка)
@@ -2403,7 +2375,15 @@ async function renderInsight(view, d) {
       paintEventDone(d);
     } catch (e) { b.disabled = false; toast(`Не удалось добавить: ${e.message}`, true); }
   }));
-  view.querySelectorAll("[data-remind]").forEach((b) => (b.onclick = () => { const a = actionsNoProduct[+b.dataset.remind]; icsDownload(a.text, `${d.company.id}: ${d.headline}`, a.priority === "high" ? 7 : 14); }));
+  view.querySelectorAll("[data-remind]").forEach((b) => (b.onclick = async () => {
+    const a = actionsNoProduct[+b.dataset.remind];
+    b.disabled = true;
+    try {
+      await addSiteReminder({ company_id: d.company.id, title: a.text, due: plusDays(a.priority === "high" ? 7 : 14),
+        note: short(d.headline || "", 180), event_id: d.event_id, insight_id: d.id, priority: a.priority || "" });
+      b.textContent = "✓ В календаре";
+    } catch (e) { b.disabled = false; toast(`Не удалось добавить: ${e.message}`, true); }
+  }));
   ACTIONS.ensure().then(() => paintEventDone(d));
   bindWhatIf(ctx);
   if (d.status === "draft") pollInsight(view, d.id, Date.now());

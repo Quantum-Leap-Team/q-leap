@@ -326,6 +326,26 @@ def patch_task(task_id: int, body: TaskPatch):
     return {"task": task}
 
 
+class ReminderIn(BaseModel):
+    company_id: str
+    title: str = Field(..., min_length=3, max_length=500)
+    due: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    note: str = Field("", max_length=300)
+    event_id: Optional[str] = Field(None, max_length=80)
+    insight_id: Optional[str] = Field(None, max_length=80)
+    priority: Optional[str] = None
+
+
+@router.post("/reminders")
+def create_reminder(body: ReminderIn):
+    """Напоминание попадает в календарь на сайте, без файла для внешнего календаря."""
+    _check_uid(body.company_id)
+    item, dup = acts.add_reminder(body.company_id, body.title.strip(), due=body.due or acts.default_due(body.priority),
+                                  note=body.note.strip(), event_id=body.event_id or "", insight_id=body.insight_id or "",
+                                  created_by=current_user()["login"])
+    return {"reminder": item, "duplicate": dup}
+
+
 @router.delete("/tasks/{task_id}")
 def remove_task(task_id: int):
     if not acts.delete_task(task_id, _my_scope()):
@@ -443,6 +463,15 @@ def digest(company_id: str, period: str = Query("week", pattern="^(day|week)$"),
     }
 
 
+@router.get("/digest/pdf")
+def digest_pdf_file(company_id: str, period: str = Query("week", pattern="^(day|week)$"), role: Optional[str] = None,
+                    demo: bool = True):
+    """PDF дайджеста: скачивается сразу, без диалога печати браузера."""
+    digest_pdf = _pdf_builder("digest_pdf")
+    data = digest(company_id, period=period, role=role, demo=demo)
+    return _pdf_response(digest_pdf(data), f"Дайджест_{company_id}_{period}.pdf")
+
+
 @router.get("/calendar")
 def calendar(company_id: Optional[str] = None, days: int = Query(90, ge=7, le=366), demo: bool = True):
     """Календарь компании на горизонт: заседания Банка России по ставке (с позицией Альфа-Банка), даты вступления
@@ -473,7 +502,12 @@ def calendar(company_id: Optional[str] = None, days: int = Query(90, ge=7, le=36
                 items.append({"date": t["due"], "kind": "task", "title": t["text"], "task_id": t["id"],
                               "note": f"Исполнитель: {t['owner']}" if t.get("owner") else "", "late": t["due"] < today,
                               "event_id": t.get("event_id") or None})
-    items.sort(key=lambda x: (x["date"], ["task", "cbr", "norm"].index(x["kind"])))
+        for r in acts.list_reminders(_my_scope()):
+            if r["company_id"] == company_id and r.get("due") and r["due"] <= until:
+                items.append({"date": r["due"], "kind": "remind", "title": r["title"], "reminder_id": r["id"],
+                              "note": r.get("note") or "", "late": r["due"] < today,
+                              "event_id": r.get("event_id") or None})
+    items.sort(key=lambda x: (x["date"], {"remind": 0, "task": 1, "cbr": 2, "norm": 3}.get(x["kind"], 9)))
     return {"today": today, "until": until, "horizon_days": days, "items": items,
             "source": cal.get("source"), "source_url": cal.get("source_url")}
 

@@ -26,6 +26,7 @@ from .data import RUNTIME_DIR
 DIR = RUNTIME_DIR / "actions"
 TASKS_FILE = DIR / "tasks.json"
 REQUESTS_FILE = DIR / "requests.json"
+REMINDERS_FILE = DIR / "reminders.json"
 
 TASK_STATUS = ("todo", "doing", "done")
 REQUEST_KINDS = {"manager": "Обсудить с менеджером", "callback": "Заказать обратный звонок", "application": "Оставить заявку"}
@@ -93,6 +94,30 @@ def update_task(task_id: int, companies: Optional[set[str]], **fields) -> Option
         task.update({k: v for k, v in fields.items() if v is not None}, updated_at=_now())
         _write(TASKS_FILE, rows)
         return task
+
+
+# ---------------------------------------------------------------- напоминания в календаре сайта
+def list_reminders(companies: Optional[set[str]] = None) -> list[dict]:
+    rows = _read(REMINDERS_FILE)
+    if companies is not None:
+        rows = [r for r in rows if r["company_id"] in companies]
+    return sorted(rows, key=lambda r: (r.get("due") or "9999", r["id"]))
+
+
+def add_reminder(company_id: str, title: str, *, due: str = "", note: str = "", event_id: str = "",
+                 insight_id: str = "", created_by: str = "") -> tuple[dict, bool]:
+    """Напоминание на дату в календаре сайта. То же открытое напоминание компании второй раз не создаётся."""
+    with _lock:
+        rows = _read(REMINDERS_FILE)
+        dup = next((r for r in rows if r["company_id"] == company_id and r["title"] == title), None)
+        if dup:
+            return dup, True
+        item = {"id": max((r["id"] for r in rows), default=0) + 1, "company_id": company_id, "title": title,
+                "due": due, "note": note, "event_id": event_id, "insight_id": insight_id,
+                "created_by": created_by, "created_at": _now()}
+        rows.append(item)
+        _write(REMINDERS_FILE, rows)
+        return item, False
 
 
 def delete_task(task_id: int, companies: Optional[set[str]]) -> bool:

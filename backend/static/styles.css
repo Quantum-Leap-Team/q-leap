@@ -901,7 +901,7 @@ h3.col-title { display: flex; align-items: center; gap: 8px; font-size: 14px; fo
 .budget__row { display: flex; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; font-size: 14px; }
 
 /* ============================== 21. КАЛЕНДАРЬ: СЕТКА МЕСЯЦЕВ, ПРЕВЬЮ, СПИСОК ПО ДАТАМ ============================== */
-.cal--cbr { --cal: #2F80ED; } .cal--norm { --cal: #E8590C; } .cal--task { --cal: #2B9A3E; }
+.cal--cbr { --cal: #2F80ED; } .cal--norm { --cal: #E8590C; } .cal--task { --cal: #2B9A3E; } .cal--remind { --cal: #6D2FD0; }
 .cal-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--cal, var(--ink-2)); background: color-mix(in srgb, var(--cal, var(--ink-3)) 14%, transparent); white-space: nowrap; }
 .cal-card { position: relative; }
 .cg { position: relative; }
