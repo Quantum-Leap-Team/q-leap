@@ -225,7 +225,9 @@ def _rules_brief(ranked: list[dict], events: dict, bank: dict) -> dict:
 
 
 def build_period_brief(company_id: str, role: str, period: str, *, include_demo: bool = True,
-                       llm: Optional[AgentLLM] = None, refresh: bool = False) -> dict:
+                       llm: Optional[AgentLLM] = None, refresh: bool = False, two_phase: bool = False) -> dict:
+    """Сводка за период. two_phase=True: сразу черновик на правилах (status=draft), AI-синтез — в фоне
+    под тем же id; интерфейс опрашивает /briefs/{id}, пока status не станет final."""
     if period not in PERIODS:
         raise ValueError("period должен быть hour | day | week | month")
     now = now_utc()
@@ -246,24 +248,34 @@ def build_period_brief(company_id: str, role: str, period: str, *, include_demo:
         if not refresh and key in _cache:
             return {**_cache[key], "from_cache": True}
     llm = llm or AgentLLM()
-    data, meta = llm.json_call("period_brief", _prompt(ctx, role, period, events, bank, exposures), SYSTEM,
-                               max_tokens=1800, temperature=0.2)
-    body = _validate(data, events, bank) if data else None
-    mode = "llm" if body else "deterministic"
-    if not body:
-        body = _rules_brief(ranked, events, bank)
-    out = {**base, **body, "mode": mode, "events": events, "bank": bank, "exposures": exposures,
-           "usage": {"model": meta.get("model"), "cost_rub": meta.get("cost_rub_est", 0.0),
-                     "cached": meta.get("cached", False), "elapsed_sec": meta.get("elapsed_sec", 0.0),
-                     "error": None if mode == "llm" else meta.get("error")},
-           "generated_at": datetime.now().isoformat(timespec="seconds")}
-    out["id"] = "brf_" + hashlib.sha1(f"{key}|{out['generated_at']}".encode()).hexdigest()[:10]
-    save_brief(out)
-    with _lock:
-        _cache[key] = out
-        while len(_cache) > 64:
-            _cache.popitem(last=False)
-    return out
+    generated = datetime.now().isoformat(timespec="seconds")
+    bid = "brf_" + hashlib.sha1(f"{key}|{generated}".encode()).hexdigest()[:10]
+    common = {**base, "id": bid, "events": events, "bank": bank, "exposures": exposures, "generated_at": generated}
+
+    def synthesize() -> dict:
+        data, meta = llm.json_call("period_brief", _prompt(ctx, role, period, events, bank, exposures), SYSTEM,
+                                   max_tokens=1800, temperature=0.2)
+        body = _validate(data, events, bank) if data else None
+        mode = "llm" if body else "deterministic"
+        out = {**common, **(body or _rules_brief(ranked, events, bank)), "mode": mode, "status": "final",
+               "usage": {"model": meta.get("model"), "cost_rub": meta.get("cost_rub_est", 0.0),
+                         "cached": meta.get("cached", False), "elapsed_sec": meta.get("elapsed_sec", 0.0),
+                         "error": None if mode == "llm" else meta.get("error")}}
+        save_brief(out)
+        with _lock:
+            _cache[key] = out
+            while len(_cache) > 64:
+                _cache.popitem(last=False)
+        return out
+
+    if two_phase and llm.available:
+        draft = {**common, **_rules_brief(ranked, events, bank), "mode": "deterministic", "status": "draft",
+                 "caveats": [], "usage": {"model": None, "cost_rub": 0.0, "cached": False, "elapsed_sec": 0.0,
+                                          "error": None}}
+        save_brief(draft)
+        threading.Thread(target=synthesize, daemon=True).start()
+        return draft
+    return synthesize()
 
 
 def save_brief(res: dict) -> None:

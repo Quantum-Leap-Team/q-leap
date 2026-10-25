@@ -873,12 +873,32 @@ async function runBrief(refresh) {
       return;
     }
     renderBrief(data);
+    if (data.status === "draft") pollBrief(data.id, S.brief.key, Date.now());
   } catch (e) {
     if (!document.body.contains(box)) { toast(`Не удалось собрать сводку: ${e.message}`, true); return; }
     box.innerHTML = errorState(`Не удалось собрать сводку: ${e.message}`);
     box.querySelector("[data-retry]").onclick = () => runBrief(true);
   }
   if (document.body.contains(btn)) btn.disabled = false;
+}
+
+// Черновик сводки (правила) показан сразу; AI-синтез приходит в фоне под тем же id — опрашиваем и подменяем.
+function pollBrief(id, key, since) {
+  setTimeout(async () => {
+    let d = null;
+    try { d = await api(`/api/v2/briefs/${encodeURIComponent(id)}`); } catch { /* повторим */ }
+    if (d && d.status !== "draft") {
+      if (S.brief && S.brief.key === key) S.brief.data = d;
+      const box = $("#briefBox");
+      if (box && S.brief && S.brief.key === key && S.brief.data.id === id) { renderBrief(d); toast(d.mode === "llm" ? "Сводка уточнена AI" : "Сводка готова"); }
+      else {
+        toast("Сводка за период готова", false, { href: `#/brief/${id}`, label: "Открыть" });
+        NOTES.add(`Сводка за ${PERIOD_GEN[d.period] || "период"}: ${short(d.headline || "", 90)}`, `#/brief/${id}`);
+      }
+      return;
+    }
+    if (Date.now() - since < 180000) pollBrief(id, key, since);
+  }, 3000);
 }
 
 function briefRefs(d, ev, bk) {
@@ -911,7 +931,7 @@ function renderBrief(d) {
     return;
   }
   const list = (title, xs, origin) => xs.length ? `<div class="brief__col"><h3>${title}</h3>${xs.map((x) => `<div class="claim">${esc(x.text)}${briefRefs(d, x.events, x.bank)}${x.severity ? ` <span class="small muted">${esc(SEV[x.severity] || "")}</span>` : ""}</div>`).join("")}</div>` : "";
-  box.innerHTML = `
+  box.innerHTML = `${d.status === "draft" ? `<div class="banner" role="status"><span class="spinner"></span><div><b>Черновик сводки на правилах.</b> AI собирает связный вывод с позицией банка — обычно до минуты; сводка обновится сама.</div></div>` : ""}
     <div class="panel brief">
       <div class="brief__head">
         <div><div class="brief__kicker">Сводка за ${esc(PERIOD_GEN[d.period])} · ${esc(w(d.window.from))} — ${esc(w(d.window.to))}</div>
@@ -1060,6 +1080,7 @@ async function renderBriefPage(view, id) {
   if (d.company_id !== S.companyId) companyUi && companyUi.set(d.company_id);
   view.innerHTML = `${reportBar("briefs", d.id)}<div id="briefBox"></div>`;
   renderBrief(d);
+  if (d.status === "draft") setTimeout(() => { if (location.hash === `#/brief/${id}`) route(); }, 4000);
 }
 
 // ---------------------------------------------------------------- radar
@@ -1190,6 +1211,12 @@ async function renderRadar(view) {
       else location.hash = `#/event/${card.dataset.open}`;
     }
   };
+  // главные события заранее разбираются в фоне: к моменту клика AI-разбор уже готов (бюджет LLM — 2 разбора)
+  const pfKey = S.companyId + S.period;
+  if (S.status && S.status.llm && S.status.llm.available && !(S.prefetched ||= new Set()).has(pfKey) && all.length) {
+    S.prefetched.add(pfKey);
+    api("/api/v2/insights/prefetch", { method: "POST", body: { company_id: S.companyId, role: S.role, event_ids: all.slice(0, 2).map((x) => x.event.id) } }).catch(() => {});
+  }
   const renderCounts = () => {
     const n = Object.keys(S.saved).length;
     const b = view.querySelector('.tab[data-cat="saved"] sup'); if (b) b.textContent = n;

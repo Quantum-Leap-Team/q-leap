@@ -68,6 +68,13 @@ MODEL_PRICING = {
 }
 
 
+
+# Одно HTTP-соединение на процесс (keep-alive): без нового TLS-рукопожатия на каждый вызов модели.
+# Таймаут: 5 с на подключение, 60 с на ответ — зависший шлюз не держит разбор 2 минуты,
+# сразу переключаемся на резервный.
+_HTTP = requests.Session()
+LLM_TIMEOUT = (5, float(os.environ.get("QLEAP_LLM_TIMEOUT_SEC", "60")))
+
 class LLMClient:
     """Клиент к LLM-шлюзу Альфа-Хак с кешем и mock-режимом."""
 
@@ -158,21 +165,21 @@ class LLMClient:
             url = base.rstrip("/") + "/chat/completions"
             try:
                 t0 = time.time()
-                r = requests.post(
+                r = _HTTP.post(
                     url,
                     json=payload,
                     headers={
                         "Authorization": f"Bearer {self.api_key}",
                         "Content-Type": "application/json",
                     },
-                    timeout=120,
+                    timeout=LLM_TIMEOUT,
                 )
                 elapsed = time.time() - t0
                 if r.status_code in (400, 422) and "reasoning" in payload:
                     # Шлюз не понимает параметр reasoning — запоминаем и повторяем без него.
                     _NO_REASONING_PARAM.add(self.model)
                     payload.pop("reasoning", None)
-                    r = requests.post(url, json=payload, timeout=120, headers={
+                    r = _HTTP.post(url, json=payload, timeout=LLM_TIMEOUT, headers={
                         "Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"})
                     elapsed = time.time() - t0
                 if r.status_code != 200:
