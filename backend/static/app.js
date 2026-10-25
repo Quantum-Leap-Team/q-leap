@@ -1425,6 +1425,7 @@ async function renderRadar(view) {
     ["Выручка", `${c.revenue_fmt}${c.group.size > 1 ? `, группа ${c.group.revenue_fmt}` : ""}`],
     ["ВЭД", c.fts_countries.length ? c.fts_countries.join(", ") : "нет данных ФТС"],
     ["Продукты банка", c.products.join(", ") || "нет"],
+	["Ключевой собственник", (ctx.features || []).some(f => f.key === "key_owner") ? "банк располагает достоверными даннми" : "данные отсутствуют"],
   ];
   const lastAt = S.status && S.status.news_refresh && S.status.news_refresh.last_at;
   const nBy = (imp) => count((x) => (imp === "risk" ? x.impact === "risk" || x.impact === "mixed" : x.impact === imp));

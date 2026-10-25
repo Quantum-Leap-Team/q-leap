@@ -295,6 +295,14 @@ def build_context(uid: str, role: Optional[str] = None,
 
     exposures = eb.build()
 
+    # Канал "собственник" — если у банка есть достоверные данные
+    if r.get("NEGATIVEMARK") == 1 or r.get("NEGATIVEMARK") == 1.0:
+        features.append({
+            "key": "key_owner",
+            "label": "Ключевой собственник",
+            "value": "банк располагает достоверными данными",
+        })
+
     # Роль пользователя меняет приоритеты, но не сами факты.
     lens = ROLE_LENSES.get(role or "", None)
     if lens:
