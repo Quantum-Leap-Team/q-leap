@@ -215,6 +215,7 @@ function scoreBadge(v) {
 }
 
 const impactTag = (i) => `<span class="impact impact--${esc(i)}">${IMPACT[i] || "Под наблюдением"}</span>`;
+const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : "");
 const originTag = (o) => `<span class="origin origin--${esc(o)}">${ORIGIN[o] || o}</span>`;
 
 // Ссылки на основания вывода: вместо кодов (N1, F:okved, X:construction) — понятные подписи.
@@ -635,10 +636,19 @@ async function renderPortfolio(view) {
       </div>
       <div class="hero__card promo">
         <div><h3>Портфель под контролем</h3>
-        <p>Риски по всем компаниям группы на одном экране. Красные счётчики — события с риском; нажмите на компанию, чтобы открыть её ленту.</p></div>
-        <a class="btn btn--small" href="#/radar">Лента текущей компании</a>
+        <p>Риски по всем вашим компаниям на одном экране. Чтобы перейти к одной компании, выберите её ниже или в списке «Мои компании» вверху.</p></div>
+        <a class="btn btn--small" href="#pfCompanies" id="pfJump">Выбрать компанию</a>
       </div>
     </section>
+    <div class="section-head" id="pfCompanies"><h2>Мои компании</h2><span class="small muted">Нажмите на компанию, чтобы открыть её ленту</span></div>
+    <div class="cmp-grid">${d.companies.map((c) => {
+      const full = S.me.companies.find((x) => x.id === c.id) || {};
+      return `<button class="cmp ${c.id === S.companyId ? "is-current" : ""}" type="button" data-go="${esc(c.id)}">
+        <span class="cmp__top"><span class="company__ava">${esc((c.label || "U").replace(/[^A-Za-zА-Яа-яЁё]/g, "").slice(0, 1).toUpperCase())}</span>
+          <span><span class="cmp__name" style="display:block">${esc(c.label)}</span><span class="cmp__id">${esc(c.id)}${full.region ? ` · ${esc(full.region)}` : ""}</span></span></span>
+        <span class="cmp__stat"><span class="dot dot--${c.risk.level}"></span>${esc(RISK_LVL[c.risk.level][0])} · ${c.risks} ${plural(c.risks, "важный риск", "важных риска", "важных рисков")}</span>
+        <span class="cmp__go">Открыть ленту →</span></button>`;
+    }).join("")}</div>
     <div class="tabs">
       <div class="tabs__list">${[["all", "Все", d.items.length], ["multi", "Несколько компаний", d.items.filter((x) => x.strong >= 2).length], ["risk", "Риски", totalRisks]]
         .map(([k, v, n]) => `<button class="tab ${filt === k ? "is-on" : ""}" type="button" data-pf="${k}">${v}<sup>${n}</sup></button>`).join("")}</div>
@@ -651,7 +661,7 @@ async function renderPortfolio(view) {
         return `<article class="item item--${cls}">
           <div class="item__top">${impactTag(x.impact)}${x.strong >= 2 ? `<span class="multi">${x.strong} ${plural(x.strong, "компания", "компании", "компаний")}</span>` : ""}<span>${esc(ev.is_synthetic ? "Демо" : ev.source_tag || "")}</span><span>${fmtDate(ev.published)}</span><span class="item__right">${scoreBadge(x.relevance)}</span></div>
           <a class="item__title" href="#/event/${esc(ev.id)}" data-go="${esc(x.companies[0].id)}">${esc(ev.title)}</a>
-          <div class="hits">${x.companies.slice(0, 7).map((c) => `<a class="hit hit--${esc(c.impact)}" href="#/event/${esc(ev.id)}" data-go="${esc(c.id)}" title="Значимость ${c.relevance}/100, ${esc(IMPACT[c.impact] || "")}">${esc(c.label)} <b>${c.relevance}</b></a>`).join("")}</div>
+          <div class="hits">${x.companies.slice(0, 7).map((c) => `<a class="hit" href="#/event/${esc(ev.id)}" data-go="${esc(c.id)}" title="Значимость ${c.relevance}/100, ${esc(IMPACT[c.impact] || "")}"><span class="dot dot--${esc(c.impact)}"></span>${esc(c.label)} <b>${c.relevance}</b></a>`).join("")}</div>
         </article>`;
       }).join("") : emptyState("Событий нет", "Выберите другой период или вкладку.")}</div>
       <aside class="widgets">${gaugeHtml(d.risk)}
@@ -663,6 +673,7 @@ async function renderPortfolio(view) {
     goCompany(a.dataset.go, evm ? evm[1] : null);
   }));
   view.querySelectorAll("[data-pf]").forEach((b) => (b.onclick = () => { S.pfFilter = b.dataset.pf; renderPortfolio(view); }));
+  $("#pfJump").onclick = (e) => { e.preventDefault(); $("#pfCompanies").scrollIntoView({ behavior: "smooth", block: "start" }); };
   view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => { S.period = b.dataset.period; store.set("qleap.period", S.period); S.feed = null; renderPortfolio(view); }));
   view.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); S.pfFilter = "risk"; renderPortfolio(view); }));
 }
@@ -763,7 +774,7 @@ function renderBrief(d) {
   citeReset();
   if (d.empty) { box.innerHTML = emptyState("Нет событий для сводки", d.message); return; }
   const w = (iso) => fmtDate(iso) + " " + String(iso).slice(11, 16);
-  const list = (title, xs, origin) => xs.length ? `<div class="brief__col"><h3>${title}</h3>${xs.map((x) => `<div class="claim">${originTag(origin)} ${esc(x.text)}${briefRefs(d, x.events, x.bank)}${x.severity ? ` <span class="small muted">${esc(SEV[x.severity] || "")}</span>` : ""}</div>`).join("")}</div>` : "";
+  const list = (title, xs, origin) => xs.length ? `<div class="brief__col"><h3>${title}</h3>${xs.map((x) => `<div class="claim">${esc(x.text)}${briefRefs(d, x.events, x.bank)}${x.severity ? ` <span class="small muted">${esc(SEV[x.severity] || "")}</span>` : ""}</div>`).join("")}</div>` : "";
   box.innerHTML = `
     <div class="panel brief">
       <div class="brief__head">
@@ -771,14 +782,14 @@ function renderBrief(d) {
         <h2>${esc(d.headline)}</h2></div>
         <span class="brief__mode ${d.mode === "llm" ? "is-llm" : ""}" title="${esc(d.usage.error || `Модель ${d.usage.model}, ${d.usage.elapsed_sec} с, ${d.usage.cost_rub} ₽${d.usage.cached ? " (из кеша)" : ""}`)}">${d.mode === "llm" ? "AI-синтез" : "Правила, без LLM"}</span>
       </div>
-      <p class="brief__overview">${originTag("ai")} ${esc(d.overview)}</p>
+      <p class="brief__overview">${esc(d.overview)}</p>
       <div class="brief__themes">${d.themes.map((t) => `
         <div class="theme">
           <div class="theme__row">${impactTag(t.impact)}<strong>${esc(t.title)}</strong></div>
           <p>${esc(t.text)}${briefRefs(d, t.events, t.bank)}</p>
         </div>`).join("")}</div>
       <div class="brief__cols">${list("Риски", d.risks, "ai")}${list("Возможности", d.opportunities, "ai")}${list("Позиция Альфа-Банка", d.bank_view, "bank")}</div>
-      ${d.actions.length ? `<div class="brief__actions"><h3>Что сделать</h3>${d.actions.map((a) => `<div class="action"><div>${originTag("ai")} ${esc(a.text)}${briefRefs(d, a.events, a.bank)}</div><span class="owner">${OWNER[a.owner_role] || ""}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("")}</div>` : ""}
+      ${d.actions.length ? `<div class="brief__actions"><h3>Что сделать</h3>${d.actions.map((a) => `<div class="action"><div>${esc(a.text)}${briefRefs(d, a.events, a.bank)}</div><span class="owner">${OWNER[a.owner_role] || ""}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("")}</div>` : ""}
       ${d.caveats.length ? `<div class="note">${d.caveats.map(esc).join("<br>")}</div>` : ""}
       <details class="brief__src"><summary>Источники сводки: ${Object.keys(d.events).length} событий, ${Object.keys(d.bank).length} отчётов банка</summary>
         <ul>${Object.entries(d.events).sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([k, e]) => `<li>${CITE.map[k] ? `<sup class="cite cite--news">${CITE.map[k]}</sup> ` : ""}<a href="#/event/${esc(e.id)}">${esc(e.title)}</a> <span class="muted small">${esc(e.source_tag || "")}, ${esc(w(e.published))}${e.synthetic ? ", демо" : ""}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">первоисточник</a>` : ""}</span></li>`).join("")}
@@ -1192,7 +1203,7 @@ async function runInsight(view, eventId) {
 function claimList(items, fallbackOrigin) {
   if (!items || !items.length) return `<p class="muted small">Нет данных.</p>`;
   return `<ul class="claims">${items.map((x) => `
-    <li class="claim">${originTag(x.origin || fallbackOrigin)}
+    <li class="claim">${(x.origin || fallbackOrigin) !== fallbackOrigin ? originTag(x.origin) : ""}
       <div><div class="claim__text">${esc(x.text)}${refs(x.evidence, x.text)}</div>
       ${x.mechanism ? `<div class="claim__sub">Механизм: ${esc(x.mechanism)}${x.horizon ? `. Горизонт: ${esc(x.horizon)}` : ""}</div>` : ""}</div></li>`).join("")}</ul>`;
 }
@@ -1217,9 +1228,7 @@ async function renderInsight(view, d) {
       <h1>${esc(d.headline)}</h1>
       <div class="ins-hero__badges">
         ${impactTag(d.impact)}
-        <span class="chip">${SEV[d.severity] || ""}</span>
-        <span class="chip">Горизонт: ${esc(d.horizon)}</span>
-        <span class="chip" title="${esc(d.confidence.reasons.join("\n"))}">Уверенность: ${CONF[d.confidence.level]}</span>
+        <span class="ins-hero__meta">${esc(cap(SEV[d.severity] || ""))} · Горизонт: ${esc(String(d.horizon).replace(/\s*\(.*\)\s*$/, ""))} · <span title="${esc(d.confidence.reasons.join("\n"))}">Уверенность: ${CONF[d.confidence.level].toLowerCase()}</span></span>
       </div>
       ${ev.link ? `<a class="origin-link" href="${esc(ev.link)}" target="_blank" rel="noopener">Читать оригинал новости: ${esc(ev.source_tag || "источник")} ↗</a>` : `<div class="small muted" style="margin-top:10px">${ev.is_synthetic ? "Демонстрационное событие: первоисточника нет." : "Ссылка на оригинал недоступна."}</div>`}
     </section>
@@ -1234,18 +1243,18 @@ async function renderInsight(view, d) {
             ${d.what_happened.unknowns.length ? `<div class="note">Не известно из источника: ${d.what_happened.unknowns.map(esc).join("; ")}</div>` : ""}
           </details>
         </section>
-        <section class="q"><div class="q__head"><span class="q__num">2</span><h2>Почему это важно для ${esc(d.company.id)}</h2></div>
+        <section class="q"><div class="q__head"><span class="q__num">2</span><h2>Почему это важно для ${esc(d.company.id)}</h2><span class="q__src">Вывод AI по данным компании</span></div>
           ${claimList(d.why_it_matters, "ai")}
         </section>
-        <section class="q"><div class="q__head"><span class="q__num">3</span><h2>Какие последствия возможны</h2></div>
+        <section class="q"><div class="q__head"><span class="q__num">3</span><h2>Какие последствия возможны</h2><span class="q__src">Вывод AI, проверен по источникам</span></div>
           <div class="cols">
-            <div><div class="col-title">${impactTag("risk")}</div>${claimList(d.consequences.risks, "ai")}</div>
-            <div><div class="col-title">${impactTag("opportunity")}</div>${claimList(d.consequences.opportunities, "ai")}</div>
+            <div><h3 class="col-title"><span class="dot dot--risk"></span>Риски</h3>${claimList(d.consequences.risks, "ai")}</div>
+            <div><h3 class="col-title"><span class="dot dot--opportunity"></span>Возможности</h3>${claimList(d.consequences.opportunities, "ai")}</div>
           </div>
           ${d.scenarios.length ? `<details class="fold"><summary>Сценарии развития (${d.scenarios.length})</summary><div class="scen">${d.scenarios.map((s) => `<div><b>${esc(s.name)}</b>${esc(s.trigger || "")}${s.effect ? `<div class="muted" style="margin-top:4px">${esc(s.effect)}</div>` : ""}</div>`).join("")}</div></details>` : ""}
         </section>
-        <section class="q"><div class="q__head"><span class="q__num">4</span><h2>Что можно сделать</h2></div>
-          ${actionsNoProduct.map((a) => `<div class="action"><div>${originTag(a.origin || "ai")} ${esc(a.text)}${refs(a.evidence, a.text)}</div><span class="owner">${OWNER[a.owner_role] || esc(a.owner_role || "")}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("") || `<p class="muted small">Нет действий.</p>`}
+        <section class="q"><div class="q__head"><span class="q__num">4</span><h2>Что можно сделать</h2><span class="q__src">Рекомендации AI</span></div>
+          ${actionsNoProduct.map((a) => `<div class="action"><div>${(a.origin || "ai") !== "ai" ? originTag(a.origin) + " " : ""}${esc(a.text)}${refs(a.evidence, a.text)}</div><span class="owner">${OWNER[a.owner_role] || esc(a.owner_role || "")}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("") || `<p class="muted small">Нет действий.</p>`}
           ${products.map((a) => `<div class="product"><div><div class="product__label">Предложение Альфа-Банка</div><div>${esc(a.product)}</div></div><button class="btn btn--small" data-product="${esc(a.product)}">Связаться с менеджером</button></div>`).join("")}
           ${d.open_questions.length ? `<details class="fold"><summary>Что стоит уточнить (${d.open_questions.length})</summary><ul>${d.open_questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ul></details>` : ""}
         </section>
@@ -1258,7 +1267,7 @@ async function renderInsight(view, d) {
         </section>
         <section class="q"><details class="fold fold--plain"><summary><b>Источники и доказательства</b> (${evList.length})</summary>
           <ul class="evidence">${evList.slice().sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([id, v]) => `<li><button data-ev="${esc(id)}"><span class="evidence__id">${CITE.map[id] ? `<sup class="cite cite--${refInfo(id).cls}">${CITE.map[id]}</sup> ` : ""}${esc(refInfo(id).label)}</span><span><span class="evidence__title">${esc(v.title)}</span><br><span class="evidence__meta">${v.cross_source ? `Тот же сюжет: ${esc(v.source || "")}` : evType(v)}${v.date ? `, ${esc(v.date)}` : ""}${v.stale ? ", устарел" : ""}${v.synthetic ? ", демо" : ""}</span></span></button></li>`).join("")}</ul>
-          <div class="legend">Метки: ${originTag("fact")} подтверждено новостью ${originTag("bank")} аналитика банка ${originTag("ai")} вывод модели</div>
+          <div class="legend">Номер у утверждения — ссылка на источник: наведите, чтобы увидеть цитату, нажмите, чтобы открыть.</div>
         </details></section>
 
         <section class="q ask"><div class="q__head"><h2>Уточнить</h2></div>
@@ -1271,7 +1280,7 @@ async function renderInsight(view, d) {
         </section>
       </div>
 
-      <aside class="side">
+      <aside class="ins-side">
         <div class="panel">
           <div class="panel__title">Уверенность в выводе</div>
           <div class="conf"><span class="conf__level">${CONF[d.confidence.level]}</span><span class="muted">${Math.round(d.confidence.score * 100)}/100</span></div>
@@ -1378,7 +1387,7 @@ function graphSvg(ctx, d) {
     <text x="46" y="14" text-anchor="middle" font-size="10" fill="var(--ink-3)">поставщики</text>
     <text x="${W - 46}" y="14" text-anchor="middle" font-size="10" fill="var(--ink-3)">покупатели</text>
     ${nodes.map(line).join("")}
-    <circle cx="${cx}" cy="${cy}" r="30" fill="var(--ai)"/>
+    <circle cx="${cx}" cy="${cy}" r="30" fill="var(--ink)"/>
     <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${esc(ctx.company.id)}</text>
     ${nodes.map(node).join("")}
     ${grp.length ? `<text x="${cx}" y="262" text-anchor="middle" font-size="9" fill="var(--ink-3)">компании вашей группы</text>` : ""}
