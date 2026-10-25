@@ -215,6 +215,7 @@ function scoreBadge(v) {
 }
 
 const impactTag = (i) => `<span class="impact impact--${esc(i)}">${IMPACT[i] || "Под наблюдением"}</span>`;
+const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : "");
 const originTag = (o) => `<span class="origin origin--${esc(o)}">${ORIGIN[o] || o}</span>`;
 
 // Ссылки на основания вывода: вместо кодов (N1, F:okved, X:construction) — понятные подписи.
@@ -465,6 +466,7 @@ async function route() {
   const [page, arg] = h.split("/");
   const view = $("#view");
   NOTES.read(location.hash);
+  paintStrip(page === "radar" ? S.companyId : page === "portfolio" ? "all" : null);
   S.insight = null;
   view.onclick = null;
   clearTimeout(S.pollTimer);
@@ -476,7 +478,7 @@ async function route() {
     else if (page === "history") { setActive("history"); await renderHistory(view); }
     else if (page === "brief") { setActive("radar"); await renderBriefPage(view, arg); }
     else if (page === "quality") { setActive("quality"); await renderQuality(view); }
-    else if (page === "portfolio") { setActive("portfolio"); await renderPortfolio(view); }
+    else if (page === "portfolio") { setActive("radar"); await renderPortfolio(view); }
     else { setActive("home"); await renderHome(view); }
   } catch (e) {
     view.innerHTML = errorState(e.message);
@@ -541,7 +543,7 @@ function gaugeHtml(r) {
     ? (r.events ? `Риск выше, чем у ${r.percentile}% крупных компаний за ${per}` : `За ${per} рисков не найдено`)
     : "Шкала калибруется по крупным компаниям…";
   const top = (r.contributors || []).slice(0, 2).map((c) => `${esc(c.label)} (${c.events} ${plural(c.events, "событие", "события", "событий")})`).join(", ");
-  return `<section class="w gauge" title="Индекс накопленного риска ${r.index}/100 по ${r.events} событиям. Уровень: относительно крупных компаний (медиана — ${r.bands.p50}, 90-й перцентиль — ${r.bands.p90}).">
+  return `<section class="w gauge" title="${esc(note)}.${top ? ` Основной вклад: ${top}.` : ""} Индекс накопленного риска ${r.index}/100 по ${r.events} событиям.">
     <div class="w__head"><h3>Индикатор риска</h3><a href="#/radar" data-gocat="risk" aria-label="Открыть риски">›</a></div>
     <svg viewBox="0 0 240 132" role="img" aria-label="${label}: ${note}">
       ${r.calibrated ? arc(0, 50, "#EEF6E3") + arc(50, 90, "#FFF3DC") + arc(90, 100, "#FFE3E0") : arc(0, 100, "#ECEEF1")}
@@ -550,8 +552,6 @@ function gaugeHtml(r) {
       <text x="120" y="124" text-anchor="middle" class="gauge__of">${r.calibrated ? "перцентиль" : "из 100"}</text>
     </svg>
     <div class="gauge__val gauge__val--${r.level}">${label}</div>
-    <div class="gauge__note">${note}</div>
-    ${top ? `<div class="gauge__note">Основной вклад: ${top}</div>` : ""}
   </section>`;
 }
 
@@ -607,14 +607,50 @@ function bindGoCat(root) {
   root.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = () => { S.filter = a.dataset.gocat; S.shown = 20; }));
 }
 
+// ---------------------------------------------------------------- строка компаний в Бизнес-радаре
+// Всегда видна над лентой (прилипает при прокрутке): «Все компании» и каждая компания пользователя
+// с уровнем риска и числом важных рисков. Переключение — в один клик, без поиска по списку.
+async function loadPf() {
+  const key = S.period + S.demo;
+  if (!S.pf || S.pf.key !== key) S.pf = { key, data: await api(`/api/v2/portfolio?period=${S.period}&demo=${S.demo}&limit=60`) };
+  return S.pf.data;
+}
+
+function paintStrip(active) {
+  const el = $("#strip");
+  if (!el) return;
+  el.hidden = !active;
+  if (!active || !S.me) return;
+  const pf = S.pf && S.pf.key === S.period + S.demo ? S.pf.data : null;
+  const stat = (id) => pf && pf.companies.find((c) => c.id === id);
+  const comps = [...S.me.companies];
+  if (active !== "all" && !comps.some((c) => c.id === active)) comps.push({ id: active, demo_label: `${active} · демо` });
+  el.innerHTML = `<div class="strip__in" role="tablist" aria-label="Компании">
+    <button class="strip__chip ${active === "all" ? "is-on" : ""}" type="button" role="tab" aria-selected="${active === "all"}" data-strip="all">${ico("chart")}Все компании</button>
+    ${comps.map((c) => {
+      const st = stat(c.id);
+      return `<button class="strip__chip ${active === c.id ? "is-on" : ""}" type="button" role="tab" aria-selected="${active === c.id}" data-strip="${esc(c.id)}" title="${esc(c.id)}${st ? ` · ${RISK_LVL[st.risk.level][0].toLowerCase()}` : ""}">
+        ${st ? `<span class="dot dot--${st.risk.level}"></span>` : ""}${esc(short(c.demo_label || c.okved || c.id, 26))}${st && st.risks ? `<span class="strip__n">${st.risks}</span>` : ""}</button>`;
+    }).join("")}</div>`;
+  el.querySelectorAll("[data-strip]").forEach((b) => (b.onclick = () => {
+    const id = b.dataset.strip;
+    if (id === "all") { location.hash = "#/portfolio"; return; }
+    companyUi.set(id);
+    if (location.hash.startsWith("#/radar")) route(); else location.hash = "#/radar";
+  }));
+  const on = el.querySelector(".is-on");
+  if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (!pf) loadPf().then(() => { if (!el.hidden) paintStrip(active); }).catch(() => {});
+}
+
 // ---------------------------------------------------------------- все мои компании
 // Сводная лента холдинга: событие показывается один раз со списком затронутых компаний пользователя.
 async function renderPortfolio(view) {
   if (S.period === "all") S.period = "week";
+  paintStrip("all");
   view.innerHTML = skeleton(1, "skeleton-row--l") + skeleton(4);
   const key = S.period + S.demo;
-  if (!S.pf || S.pf.key !== key) S.pf = { key, data: await api(`/api/v2/portfolio?period=${S.period}&demo=${S.demo}&limit=60`) };
-  const d = S.pf.data;
+  const d = await loadPf();
   const filt = S.pfFilter || "all";
   const items = d.items.filter((x) => filt === "all" || (filt === "multi" ? x.strong >= 2 : isRisk(x)));
   const lead = d.items.find((x) => x.strong >= 2) || d.items[0];
@@ -635,8 +671,7 @@ async function renderPortfolio(view) {
       </div>
       <div class="hero__card promo">
         <div><h3>Портфель под контролем</h3>
-        <p>Риски по всем компаниям группы на одном экране. Красные счётчики — события с риском; нажмите на компанию, чтобы открыть её ленту.</p></div>
-        <a class="btn btn--small" href="#/radar">Лента текущей компании</a>
+        <p>Риски по всем вашим компаниям на одном экране. Чтобы перейти к одной компании, выберите её в строке компаний над этим блоком.</p></div>
       </div>
     </section>
     <div class="tabs">
@@ -651,7 +686,7 @@ async function renderPortfolio(view) {
         return `<article class="item item--${cls}">
           <div class="item__top">${impactTag(x.impact)}${x.strong >= 2 ? `<span class="multi">${x.strong} ${plural(x.strong, "компания", "компании", "компаний")}</span>` : ""}<span>${esc(ev.is_synthetic ? "Демо" : ev.source_tag || "")}</span><span>${fmtDate(ev.published)}</span><span class="item__right">${scoreBadge(x.relevance)}</span></div>
           <a class="item__title" href="#/event/${esc(ev.id)}" data-go="${esc(x.companies[0].id)}">${esc(ev.title)}</a>
-          <div class="hits">${x.companies.slice(0, 7).map((c) => `<a class="hit hit--${esc(c.impact)}" href="#/event/${esc(ev.id)}" data-go="${esc(c.id)}" title="Значимость ${c.relevance}/100, ${esc(IMPACT[c.impact] || "")}">${esc(c.label)} <b>${c.relevance}</b></a>`).join("")}</div>
+          <div class="hits">${x.companies.slice(0, 7).map((c) => `<a class="hit" href="#/event/${esc(ev.id)}" data-go="${esc(c.id)}" title="Значимость ${c.relevance}/100, ${esc(IMPACT[c.impact] || "")}"><span class="dot dot--${esc(c.impact)}"></span>${esc(c.label)} <b>${c.relevance}</b></a>`).join("")}</div>
         </article>`;
       }).join("") : emptyState("Событий нет", "Выберите другой период или вкладку.")}</div>
       <aside class="widgets">${gaugeHtml(d.risk)}
@@ -763,7 +798,7 @@ function renderBrief(d) {
   citeReset();
   if (d.empty) { box.innerHTML = emptyState("Нет событий для сводки", d.message); return; }
   const w = (iso) => fmtDate(iso) + " " + String(iso).slice(11, 16);
-  const list = (title, xs, origin) => xs.length ? `<div class="brief__col"><h3>${title}</h3>${xs.map((x) => `<div class="claim">${originTag(origin)} ${esc(x.text)}${briefRefs(d, x.events, x.bank)}${x.severity ? ` <span class="small muted">${esc(SEV[x.severity] || "")}</span>` : ""}</div>`).join("")}</div>` : "";
+  const list = (title, xs, origin) => xs.length ? `<div class="brief__col"><h3>${title}</h3>${xs.map((x) => `<div class="claim">${esc(x.text)}${briefRefs(d, x.events, x.bank)}${x.severity ? ` <span class="small muted">${esc(SEV[x.severity] || "")}</span>` : ""}</div>`).join("")}</div>` : "";
   box.innerHTML = `
     <div class="panel brief">
       <div class="brief__head">
@@ -771,14 +806,14 @@ function renderBrief(d) {
         <h2>${esc(d.headline)}</h2></div>
         <span class="brief__mode ${d.mode === "llm" ? "is-llm" : ""}" title="${esc(d.usage.error || `Модель ${d.usage.model}, ${d.usage.elapsed_sec} с, ${d.usage.cost_rub} ₽${d.usage.cached ? " (из кеша)" : ""}`)}">${d.mode === "llm" ? "AI-синтез" : "Правила, без LLM"}</span>
       </div>
-      <p class="brief__overview">${originTag("ai")} ${esc(d.overview)}</p>
+      <p class="brief__overview">${esc(d.overview)}</p>
       <div class="brief__themes">${d.themes.map((t) => `
         <div class="theme">
           <div class="theme__row">${impactTag(t.impact)}<strong>${esc(t.title)}</strong></div>
           <p>${esc(t.text)}${briefRefs(d, t.events, t.bank)}</p>
         </div>`).join("")}</div>
       <div class="brief__cols">${list("Риски", d.risks, "ai")}${list("Возможности", d.opportunities, "ai")}${list("Позиция Альфа-Банка", d.bank_view, "bank")}</div>
-      ${d.actions.length ? `<div class="brief__actions"><h3>Что сделать</h3>${d.actions.map((a) => `<div class="action"><div>${originTag("ai")} ${esc(a.text)}${briefRefs(d, a.events, a.bank)}</div><span class="owner">${OWNER[a.owner_role] || ""}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("")}</div>` : ""}
+      ${d.actions.length ? `<div class="brief__actions"><h3>Что сделать</h3>${d.actions.map((a) => `<div class="action"><div>${esc(a.text)}${briefRefs(d, a.events, a.bank)}</div><span class="owner">${OWNER[a.owner_role] || ""}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("")}</div>` : ""}
       ${d.caveats.length ? `<div class="note">${d.caveats.map(esc).join("<br>")}</div>` : ""}
       <details class="brief__src"><summary>Источники сводки: ${Object.keys(d.events).length} событий, ${Object.keys(d.bank).length} отчётов банка</summary>
         <ul>${Object.entries(d.events).sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([k, e]) => `<li>${CITE.map[k] ? `<sup class="cite cite--news">${CITE.map[k]}</sup> ` : ""}<a href="#/event/${esc(e.id)}">${esc(e.title)}</a> <span class="muted small">${esc(e.source_tag || "")}, ${esc(w(e.published))}${e.synthetic ? ", демо" : ""}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">первоисточник</a>` : ""}</span></li>`).join("")}
@@ -909,6 +944,7 @@ async function renderBriefPage(view, id) {
 // ---------------------------------------------------------------- radar
 async function renderRadar(view) {
   if (S.period === "all") { S.period = "month"; store.set("qleap.period", S.period); S.feed = null; }
+  paintStrip(S.companyId);
   view.innerHTML = skeleton(1, "skeleton-row--s") + skeleton(4);
   const [feed, ctx] = await Promise.all([loadFeed(), getCtx(S.companyId)]);
   const c = ctx.company;
@@ -1192,7 +1228,7 @@ async function runInsight(view, eventId) {
 function claimList(items, fallbackOrigin) {
   if (!items || !items.length) return `<p class="muted small">Нет данных.</p>`;
   return `<ul class="claims">${items.map((x) => `
-    <li class="claim">${originTag(x.origin || fallbackOrigin)}
+    <li class="claim">${(x.origin || fallbackOrigin) !== fallbackOrigin ? originTag(x.origin) : ""}
       <div><div class="claim__text">${esc(x.text)}${refs(x.evidence, x.text)}</div>
       ${x.mechanism ? `<div class="claim__sub">Механизм: ${esc(x.mechanism)}${x.horizon ? `. Горизонт: ${esc(x.horizon)}` : ""}</div>` : ""}</div></li>`).join("")}</ul>`;
 }
@@ -1217,9 +1253,7 @@ async function renderInsight(view, d) {
       <h1>${esc(d.headline)}</h1>
       <div class="ins-hero__badges">
         ${impactTag(d.impact)}
-        <span class="chip">${SEV[d.severity] || ""}</span>
-        <span class="chip">Горизонт: ${esc(d.horizon)}</span>
-        <span class="chip" title="${esc(d.confidence.reasons.join("\n"))}">Уверенность: ${CONF[d.confidence.level]}</span>
+        <span class="ins-hero__meta">${esc(cap(SEV[d.severity] || ""))} · Горизонт: ${esc(String(d.horizon).replace(/\s*\(.*\)\s*$/, ""))} · <span title="${esc(d.confidence.reasons.join("\n"))}">Уверенность: ${CONF[d.confidence.level].toLowerCase()}</span></span>
       </div>
       ${ev.link ? `<a class="origin-link" href="${esc(ev.link)}" target="_blank" rel="noopener">Читать оригинал новости: ${esc(ev.source_tag || "источник")} ↗</a>` : `<div class="small muted" style="margin-top:10px">${ev.is_synthetic ? "Демонстрационное событие: первоисточника нет." : "Ссылка на оригинал недоступна."}</div>`}
     </section>
@@ -1234,18 +1268,18 @@ async function renderInsight(view, d) {
             ${d.what_happened.unknowns.length ? `<div class="note">Не известно из источника: ${d.what_happened.unknowns.map(esc).join("; ")}</div>` : ""}
           </details>
         </section>
-        <section class="q"><div class="q__head"><span class="q__num">2</span><h2>Почему это важно для ${esc(d.company.id)}</h2></div>
+        <section class="q"><div class="q__head"><span class="q__num">2</span><h2>Почему это важно для ${esc(d.company.id)}</h2><span class="q__src">Вывод AI по данным компании</span></div>
           ${claimList(d.why_it_matters, "ai")}
         </section>
-        <section class="q"><div class="q__head"><span class="q__num">3</span><h2>Какие последствия возможны</h2></div>
+        <section class="q"><div class="q__head"><span class="q__num">3</span><h2>Какие последствия возможны</h2><span class="q__src">Вывод AI, проверен по источникам</span></div>
           <div class="cols">
-            <div><div class="col-title">${impactTag("risk")}</div>${claimList(d.consequences.risks, "ai")}</div>
-            <div><div class="col-title">${impactTag("opportunity")}</div>${claimList(d.consequences.opportunities, "ai")}</div>
+            <div><h3 class="col-title"><span class="dot dot--risk"></span>Риски</h3>${claimList(d.consequences.risks, "ai")}</div>
+            <div><h3 class="col-title"><span class="dot dot--opportunity"></span>Возможности</h3>${claimList(d.consequences.opportunities, "ai")}</div>
           </div>
           ${d.scenarios.length ? `<details class="fold"><summary>Сценарии развития (${d.scenarios.length})</summary><div class="scen">${d.scenarios.map((s) => `<div><b>${esc(s.name)}</b>${esc(s.trigger || "")}${s.effect ? `<div class="muted" style="margin-top:4px">${esc(s.effect)}</div>` : ""}</div>`).join("")}</div></details>` : ""}
         </section>
-        <section class="q"><div class="q__head"><span class="q__num">4</span><h2>Что можно сделать</h2></div>
-          ${actionsNoProduct.map((a) => `<div class="action"><div>${originTag(a.origin || "ai")} ${esc(a.text)}${refs(a.evidence, a.text)}</div><span class="owner">${OWNER[a.owner_role] || esc(a.owner_role || "")}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("") || `<p class="muted small">Нет действий.</p>`}
+        <section class="q"><div class="q__head"><span class="q__num">4</span><h2>Что можно сделать</h2><span class="q__src">Рекомендации AI</span></div>
+          ${actionsNoProduct.map((a) => `<div class="action"><div>${(a.origin || "ai") !== "ai" ? originTag(a.origin) + " " : ""}${esc(a.text)}${refs(a.evidence, a.text)}</div><span class="owner">${OWNER[a.owner_role] || esc(a.owner_role || "")}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("") || `<p class="muted small">Нет действий.</p>`}
           ${products.map((a) => `<div class="product"><div><div class="product__label">Предложение Альфа-Банка</div><div>${esc(a.product)}</div></div><button class="btn btn--small" data-product="${esc(a.product)}">Связаться с менеджером</button></div>`).join("")}
           ${d.open_questions.length ? `<details class="fold"><summary>Что стоит уточнить (${d.open_questions.length})</summary><ul>${d.open_questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ul></details>` : ""}
         </section>
@@ -1258,7 +1292,7 @@ async function renderInsight(view, d) {
         </section>
         <section class="q"><details class="fold fold--plain"><summary><b>Источники и доказательства</b> (${evList.length})</summary>
           <ul class="evidence">${evList.slice().sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([id, v]) => `<li><button data-ev="${esc(id)}"><span class="evidence__id">${CITE.map[id] ? `<sup class="cite cite--${refInfo(id).cls}">${CITE.map[id]}</sup> ` : ""}${esc(refInfo(id).label)}</span><span><span class="evidence__title">${esc(v.title)}</span><br><span class="evidence__meta">${v.cross_source ? `Тот же сюжет: ${esc(v.source || "")}` : evType(v)}${v.date ? `, ${esc(v.date)}` : ""}${v.stale ? ", устарел" : ""}${v.synthetic ? ", демо" : ""}</span></span></button></li>`).join("")}</ul>
-          <div class="legend">Метки: ${originTag("fact")} подтверждено новостью ${originTag("bank")} аналитика банка ${originTag("ai")} вывод модели</div>
+          <div class="legend">Номер у утверждения — ссылка на источник: наведите, чтобы увидеть цитату, нажмите, чтобы открыть.</div>
         </details></section>
 
         <section class="q ask"><div class="q__head"><h2>Уточнить</h2></div>
@@ -1271,7 +1305,7 @@ async function renderInsight(view, d) {
         </section>
       </div>
 
-      <aside class="side">
+      <aside class="ins-side">
         <div class="panel">
           <div class="panel__title">Уверенность в выводе</div>
           <div class="conf"><span class="conf__level">${CONF[d.confidence.level]}</span><span class="muted">${Math.round(d.confidence.score * 100)}/100</span></div>
@@ -1378,7 +1412,7 @@ function graphSvg(ctx, d) {
     <text x="46" y="14" text-anchor="middle" font-size="10" fill="var(--ink-3)">поставщики</text>
     <text x="${W - 46}" y="14" text-anchor="middle" font-size="10" fill="var(--ink-3)">покупатели</text>
     ${nodes.map(line).join("")}
-    <circle cx="${cx}" cy="${cy}" r="30" fill="var(--ai)"/>
+    <circle cx="${cx}" cy="${cy}" r="30" fill="var(--ink)"/>
     <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${esc(ctx.company.id)}</text>
     ${nodes.map(node).join("")}
     ${grp.length ? `<text x="${cx}" y="262" text-anchor="middle" font-size="9" fill="var(--ink-3)">компании вашей группы</text>` : ""}
