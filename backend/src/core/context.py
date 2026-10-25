@@ -301,6 +301,7 @@ def build_context(uid: str, role: Optional[str] = None,
             "key": "key_owner",
             "label": "Ключевой собственник",
             "value": "банк располагает достоверными данными",
+            "source": "NEGATIVEMARK",
         })
 
     # Роль пользователя меняет приоритеты, но не сами факты.

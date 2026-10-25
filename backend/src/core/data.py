@@ -181,6 +181,8 @@ def _enrich(df: pd.DataFrame) -> pd.DataFrame:
             df[col] = df[col].apply(as_list)
     if "REVENUE_COMPANY" in df.columns:
         df["REVENUE_COMPANY"] = pd.to_numeric(df["REVENUE_COMPANY"], errors="coerce")
+        # 1000 — техническая заглушка (c Q&A сессии), считаем как null
+        df.loc[df["REVENUE_COMPANY"] == 1000, "REVENUE_COMPANY"] = np.nan
     if "MAINOKVED_CODE" in df.columns:
         df["MAINOKVED_CODE"] = df["MAINOKVED_CODE"].astype(str).replace({"nan": None, "None": None})
 

@@ -16,12 +16,16 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from functools import lru_cache
 from typing import Sequence
 
 os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "60")
 os.environ.setdefault("TRANSFORMERS_OFFLINE", "0")
+
+_embedder = None
+_embedder_lock = threading.Lock()
 
 # Конфиг моделей: (model_name, embed_dim).
 # Размерность нужно знать заранее, чтобы FAISS-индекс пересобрался при смене модели.
@@ -46,17 +50,28 @@ MODEL_NAME, EMBED_DIM = _get_profile()
 
 @lru_cache(maxsize=1)
 def get_embedder():
-    """Возвращает singleton sentence-transformers model."""
-    from sentence_transformers import SentenceTransformer
+    """Возвращает singleton embedding-модель.
 
-    print(f"[embeddings] Загрузка модели {MODEL_NAME}...")
-    t0 = time.time()
-    model = SentenceTransformer(MODEL_NAME, device="cpu")
-    print(
-        f"[embeddings] Модель загружена за {time.time()-t0:.1f} сек. "
-        f"dim={model.get_embedding_dimension()}"
-    )
-    return model
+    Только один поток грузит модель, остальные ждут.
+    Без этого при параллельных запросах модель грузится несколько раз одновременно.
+    """
+    global _embedder
+    if _embedder is not None:
+        return _embedder
+    with _embedder_lock:
+        if _embedder is not None:  # double-check после ожидания lock
+            return _embedder
+        from sentence_transformers import SentenceTransformer
+
+        print(f"[embeddings] Загрузка модели {MODEL_NAME}...")
+        t0 = time.time()
+        model = SentenceTransformer(MODEL_NAME, device="cpu")
+        print(
+            f"[embeddings] Модель загружена за {time.time()-t0:.1f} сек. "
+            f"dim={model.get_embedding_dimension()}"
+        )
+        _embedder = model
+        return _embedder
 
 
 def embed_texts(
