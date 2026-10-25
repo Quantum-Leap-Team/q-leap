@@ -15,7 +15,9 @@ from datetime import datetime
 from typing import Optional
 
 import pandas as pd
-from fastapi import APIRouter, HTTPException, Query
+from urllib.parse import quote
+
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from ...agent.insight_agent import INSIGHTS_DIR, InsightAgent, ask, find_insight, load_insight, save_insight
@@ -248,6 +250,30 @@ def get_brief(bid: str):
     if res is None:
         raise HTTPException(404, "Сводка не найдена")
     return res
+
+
+def _pdf_response(data: bytes, name: str) -> Response:
+    ascii_name = "radar-" + (re.sub(r"[^A-Za-z0-9._-]+", "", name) or "report.pdf").lstrip("_.-")
+    return Response(content=data, media_type="application/pdf", headers={
+        "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"})
+
+
+@router.get("/briefs/{bid}/pdf")
+def brief_pdf_file(bid: str):
+    from ...core.pdf_report import brief_pdf
+    res = load_brief(bid)
+    if res is None:
+        raise HTTPException(404, "Сводка не найдена")
+    return _pdf_response(brief_pdf(res), f"Сводка_{res.get('company_id', '')}_{res.get('period', '')}.pdf")
+
+
+@router.get("/insights/{iid}/pdf")
+def insight_pdf_file(iid: str):
+    from ...core.pdf_report import insight_pdf
+    res = load_insight(iid)
+    if res is None:
+        raise HTTPException(404, "Инсайт не найден")
+    return _pdf_response(insight_pdf(res), f"Разбор_{res.get('company_id', '')}_{iid[:8]}.pdf")
 
 
 @router.get("/history")

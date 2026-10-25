@@ -26,6 +26,9 @@ langgraph==0.2.62
 feedparser==6.0.14
 beautifulsoup4==4.14.3
 
+# PDF-отчёты
+reportlab==5.1.0
+
 # API
 fastapi==0.128.0
 uvicorn==0.44.0
