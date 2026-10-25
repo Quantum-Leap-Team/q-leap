@@ -60,8 +60,7 @@ DEMO_TARGETS = [
 # Интерфейс присылает заголовок X-Qleap-Scope: «mine» — только свои компании, «all» — демо-режим жюри (вся база).
 ACCESS_SCOPE: contextvars.ContextVar[str] = contextvars.ContextVar("qleap_scope", default="all")
 DEMO_USER = {"id": "user-demo", "name": "Иванов Виктор Петрович", "short": "Иванов В. П.", "initials": "ИВ"}
-# Роль по умолчанию в каждой компании: один человек может быть финдиректором в одной компании и собственником в другой
-DEFAULT_ROLES = ["cfo", "owner", "ceo", "cfo", "treasurer", "accountant", "cfo"]
+DEMO_ROLE = "cfo"  # роль демо-пользователя фиксирована: финансовый директор
 
 
 @functools.lru_cache(maxsize=1)
@@ -174,38 +173,26 @@ def _pick_demo() -> list[dict]:
     return picks
 
 
-def _role_info(role: str) -> dict:
-    lens = ROLE_LENSES[role]
-    top = sorted(lens["weights"].items(), key=lambda kv: -kv[1])[:4]
-    return {"label": lens["label"], "focus": lens.get("focus", ""),
-            "factors": [FACTORS[f]["short"] for f, _ in top if f in FACTORS]}
-
-
 @router.get("/me")
 def me():
-    """Профиль пользователя: физлицо, его компании и роль в каждой (мок интернет-банка)."""
-    items = user_companies()
-    for i, x in enumerate(items):
-        x["role"] = DEFAULT_ROLES[i % len(DEFAULT_ROLES)]
+    """Профиль пользователя: физлицо и компании, к которым у него есть доступ (мок интернет-банка)."""
     return {"user": DEMO_USER, "auth": "Полномочия подтверждены при входе в интернет-банк Альфа-Бизнес",
-            "companies": items, "roles": {k: _role_info(k) for k in ROLE_LENSES}}
+            "role": DEMO_ROLE, "companies": user_companies()}
 
 
 @router.get("/portfolio")
-def portfolio(roles: str = Query("", description="Роли по компаниям: U_1:cfo,U_2:owner"),
-              period: str = Query(DEFAULT_PERIOD), demo: bool = True, limit: int = Query(40, ge=1, le=100)):
+def portfolio(period: str = Query(DEFAULT_PERIOD), demo: bool = True, limit: int = Query(40, ge=1, le=100)):
     """Сводная лента по всем компаниям пользователя: одно событие — один раз, с перечнем затронутых компаний."""
     t0 = time.time()
     period = norm_period(period)
-    asked = dict(p.split(":", 1) for p in roles.split(",") if ":" in p)
-    comps = me()["companies"]
+    comps = user_companies()
     all_ev = all_events(include_demo=demo)
     now = now_utc()
     events = in_window(all_ev, period, now)
     by_event: dict[str, dict] = {}
     summary = []
     for c in comps:
-        role = _role(asked.get(c["id"], c["role"]))
+        role = DEMO_ROLE
         ranked = rank_events(build_context(c["id"], role=role), events, now=now if period != "all" else None)
         rel = [x for x in ranked if x["relevance"] >= WEAK_RELEVANCE]
         risks = sorted((x["relevance"] for x in rel if x["impact"] in ("risk", "mixed")), reverse=True)
