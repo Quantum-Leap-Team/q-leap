@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 from .news_service import all_events
 from .research import BM25, _tokens, get_research

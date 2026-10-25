@@ -14,7 +14,6 @@ import os
 import re
 import threading
 from datetime import date
-from pathlib import Path
 from typing import Any, Optional
 
 from .llm_client import LLMClient, LLM_CACHE_DIR
@@ -40,7 +39,8 @@ def sanitize_external(text: str, limit: int = 2500) -> tuple[str, bool]:
     flagged = bool(INJECTION_RE.search(text))
     if flagged:
         text = INJECTION_RE.sub("[удалено фильтром]", text)
-    return text.replace("```", "'''"), flagged
+    # угловые скобки — чтобы текст не мог «закрыть» обёртку <news>…</news> и выдать себя за инструкцию
+    return text.replace("```", "'''").replace("<", "‹").replace(">", "›"), flagged
 
 
 def extract_json(text: str) -> Optional[Any]:

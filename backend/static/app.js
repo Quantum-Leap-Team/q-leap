@@ -45,6 +45,8 @@ const $ = (sel, root = document) => root.querySelector(sel);
 // HTML-сущности из RSS (&laquo; …) в старых сохранённых данных сначала превращаем в символы, затем экранируем
 const ENT = { laquo: "«", raquo: "»", quot: '"', amp: "&", nbsp: " ", mdash: "—", ndash: "–", hellip: "…", apos: "'", lt: "<", gt: ">" };
 const unent = (s) => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (m, d, h, n) => (d ? String.fromCharCode(+d) : h ? String.fromCharCode(parseInt(h, 16)) : ENT[n.toLowerCase()] ?? m));
+// внешние ссылки (первоисточники из RSS и от пользователя): только http(s), иначе «#»
+const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "").trim()) ? esc(String(u).trim()) : "#");
 const esc = (s) => unent(unent(String(s ?? ""))).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -200,7 +202,7 @@ const Chat = {
       return x ? `<sup class="cite" tabindex="0" data-tt="${esc(short(x.title, 90))}" data-tq="${esc(short(x.quote, 240))}">${n}</sup>` : "";
     }).replace(/\n/g, "<br>");
     return `<div class="chat__a"><div>${text}</div>
-      ${(r.sources || []).length ? `<details class="chat__src"><summary>Источники · ${r.sources.length}</summary><ol>${r.sources.map((x) => `<li><span class="cite">${x.n}</span> ${x.event_id ? `<a href="#/event/${esc(x.event_id)}">${esc(short(x.title, 90))}</a>` : esc(short(x.title, 90))}${x.link ? ` · <a href="${esc(x.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}<span class="muted"> ${esc(x.source || "")}${x.date ? `, ${esc(String(x.date).slice(0, 10))}` : ""}</span></li>`).join("")}</ol></details>` : ""}</div>`;
+      ${(r.sources || []).length ? `<details class="chat__src"><summary>Источники · ${r.sources.length}</summary><ol>${r.sources.map((x) => `<li><span class="cite">${x.n}</span> ${x.event_id ? `<a href="#/event/${esc(x.event_id)}">${esc(short(x.title, 90))}</a>` : esc(short(x.title, 90))}${x.link ? ` · <a href="${safeUrl(x.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}<span class="muted"> ${esc(x.source || "")}${x.date ? `, ${esc(String(x.date).slice(0, 10))}` : ""}</span></li>`).join("")}</ol></details>` : ""}</div>`;
   },
   async send(q) {
     if (this.busy) return;
@@ -929,7 +931,7 @@ function renderBrief(d) {
       ${d.actions.length ? `<div class="brief__actions"><h3>Что сделать</h3>${d.actions.map((a) => `<div class="action"><div>${esc(a.text)}${briefRefs(d, a.events, a.bank)}</div><span class="owner">${OWNER[a.owner_role] || ""}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("")}</div>` : ""}
       ${d.caveats.length ? `<div class="note">${d.caveats.map(esc).join("<br>")}</div>` : ""}
       <details class="brief__src"><summary>Источники сводки: ${Object.keys(d.events).length} событий, ${Object.keys(d.bank).length} отчётов банка</summary>
-        <ul>${Object.entries(d.events).sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([k, e]) => `<li>${CITE.map[k] ? `<sup class="cite cite--news">${CITE.map[k]}</sup> ` : ""}<a href="#/event/${esc(e.id)}">${esc(e.title)}</a> <span class="muted small">${esc(e.source_tag || "")}, ${esc(w(e.published))}${e.synthetic ? ", демо" : ""}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">первоисточник</a>` : ""}</span></li>`).join("")}
+        <ul>${Object.entries(d.events).sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([k, e]) => `<li>${CITE.map[k] ? `<sup class="cite cite--news">${CITE.map[k]}</sup> ` : ""}<a href="#/event/${esc(e.id)}">${esc(e.title)}</a> <span class="muted small">${esc(e.source_tag || "")}, ${esc(w(e.published))}${e.synthetic ? ", демо" : ""}${e.link ? ` · <a href="${safeUrl(e.link)}" target="_blank" rel="noopener">первоисточник</a>` : ""}</span></li>`).join("")}
         ${Object.entries(d.bank).sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([k, b]) => `<li>${CITE.map[k] ? `<sup class="cite cite--bank">${CITE.map[k]}</sup> ` : ""}${esc(b.title)} <span class="muted small">${esc(b.date)}${b.stale ? ", устарел" : ""}</span></li>`).join("")}</ul>
       </details>
       <div class="brief__foot"><span class="small muted">Событий в окне: ${d.counts.in_window}, в сводку отобрано ${d.counts.considered}. ${d.dropped_unsupported ? `Отброшено утверждений без источника: ${d.dropped_unsupported}.` : ""}</span><span class="no-print"><a class="btn btn--ghost btn--small" href="#/brief/${esc(d.id)}">Открыть отдельно</a> <button class="btn btn--ghost btn--small" id="briefRe">Пересобрать</button> <a class="btn btn--small" href="/api/v2/briefs/${encodeURIComponent(d.id)}/pdf" download>Скачать PDF</a></span></div>
@@ -962,7 +964,7 @@ function answerHtml(r) {
     <div class="answer__src"><div class="panel__title">Источники</div>
       ${r.sources.map((x) => `<div class="src" id="src-${x.n}"><sup class="cite cite--${x.type === "bank" ? "bank" : "news"}">${x.n}</sup>
         <div><div class="src__title">${x.event_id ? `<a href="#/event/${esc(x.event_id)}">${esc(x.title)}</a>` : esc(x.title)}</div>
-        <div class="small muted">${esc(x.source || "")}${x.date ? ` · ${esc(String(x.date).slice(0, 10))}` : ""}${x.link ? ` · <a href="${esc(x.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}</div>
+        <div class="small muted">${esc(x.source || "")}${x.date ? ` · ${esc(String(x.date).slice(0, 10))}` : ""}${x.link ? ` · <a href="${safeUrl(x.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}</div>
         <div class="src__quote">«${esc(short(x.quote, 280))}»</div></div></div>`).join("")}</div></div>`;
 }
 
@@ -1010,7 +1012,7 @@ async function renderSearch(view) {
             <p class="result__snippet">${hiTerms(x.snippet, q)}</p>
             ${x.k === "bank" ? `<div class="result__foot"><details class="fold"><summary>Показать фрагмент отчёта</summary><div class="drawer__text">${hiTerms(x.text || x.snippet, q)}</div></details>
               <span class="result__actions"><button class="btn btn--small" data-ask-about="${esc(x.title)}">Что это значит для моей компании</button>
-              <button class="btn btn--ghost btn--small" data-news-about="${esc(x.title)}">Связанные новости</button></span></div>` : `<div class="result__foot">${x.link ? `<a class="btn btn--text" href="${esc(x.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}<a class="btn btn--small" href="#/event/${esc(x.id)}">Разобрать для компании</a></div>`}
+              <button class="btn btn--ghost btn--small" data-news-about="${esc(x.title)}">Связанные новости</button></span></div>` : `<div class="result__foot">${x.link ? `<a class="btn btn--text" href="${safeUrl(x.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}<a class="btn btn--small" href="#/event/${esc(x.id)}">Разобрать для компании</a></div>`}
           </article>`).join("")}</div>`;
       } catch (e) { out.innerHTML = errorState(e.message); out.querySelector("[data-retry]").onclick = run; }
     };
@@ -1314,7 +1316,7 @@ function previewHtml(x) {
   const sum = String(ev.summary || "").trim();
   return `<div class="preview__head">${impactTag(x.impact)}${scoreBadge(x.relevance)}<button class="preview__close" id="previewClose" aria-label="Закрыть предпросмотр">×</button></div>
     <h3 class="preview__title">${esc(ev.title)}</h3>
-    <div class="small muted">${esc(ev.is_synthetic ? "Демо-событие" : ev.source_tag || "")} · ${esc(fmtDate(ev.published))}${ev.link ? ` · <a href="${esc(ev.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}</div>
+    <div class="small muted">${esc(ev.is_synthetic ? "Демо-событие" : ev.source_tag || "")} · ${esc(fmtDate(ev.published))}${ev.link ? ` · <a href="${safeUrl(ev.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}</div>
     <div class="preview__block"><div class="preview__label">Почему это про вас</div><p>${esc(whyLine(x))}</p></div>
     ${sum ? `<div class="preview__block"><div class="preview__label">Суть</div><p>${esc(short(sum, 460))}</p></div>` : ""}
     ${(ev.factors || []).length ? `<div class="chips">${ev.factors.slice(0, 5).map((f) => `<span class="chip${isWatched(f.factor) ? " chip--watch" : ""}">${esc(f.label)}</span>`).join("")}</div>` : ""}
@@ -1409,7 +1411,7 @@ async function renderInsight(view, d) {
         ${impactTag(d.impact)}
         <span class="ins-hero__meta">${esc(cap(SEV[d.severity] || ""))} · Горизонт: ${esc(String(d.horizon).replace(/\s*\(.*\)\s*$/, ""))} · <span title="${esc(d.confidence.reasons.join("\n"))}">Уверенность: ${CONF[d.confidence.level].toLowerCase()}</span></span>
       </div>
-      ${ev.link ? `<a class="origin-link" href="${esc(ev.link)}" target="_blank" rel="noopener">Читать оригинал новости: ${esc(ev.source_tag || "источник")} ↗</a>` : `<div class="small muted" style="margin-top:10px">${ev.is_synthetic ? "Демонстрационное событие: первоисточника нет." : "Ссылка на оригинал недоступна."}</div>`}
+      ${ev.link ? `<a class="origin-link" href="${safeUrl(ev.link)}" target="_blank" rel="noopener">Читать оригинал новости: ${esc(ev.source_tag || "источник")} ↗</a>` : `<div class="small muted" style="margin-top:10px">${ev.is_synthetic ? "Демонстрационное событие: первоисточника нет." : "Ссылка на оригинал недоступна."}</div>`}
     </section>
 
     <div class="ins-grid">
@@ -1593,7 +1595,7 @@ async function openEvidence(id, claim = "") {
     body += `<div class="drawer__text">${hi(v.text)}</div>`;
   }
   if (v.field || v.fields) body += `<p class="small muted">Поля данных: ${esc(v.field || (v.fields || []).join(", "))}</p>`;
-  if (v.link) body += `<p><a class="btn btn--ghost" href="${esc(v.link)}" target="_blank" rel="noopener">Открыть первоисточник</a></p>`;
+  if (v.link) body += `<p><a class="btn btn--ghost" href="${safeUrl(v.link)}" target="_blank" rel="noopener">Открыть первоисточник</a></p>`;
   if (v.event_id) body += `<p><a class="btn btn--ghost" href="#/event/${esc(v.event_id)}" onclick="closeDrawer()">Разобрать это событие</a></p>`;
   $("#drawerBody").innerHTML = body;
   $("#drawer").classList.add("is-open");
