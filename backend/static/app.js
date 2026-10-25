@@ -408,6 +408,12 @@ async function init() {
   $("#drawerClose").onclick = closeDrawer;
   initCitePopup();
   document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) document.querySelectorAll(".menu__panel").forEach((p) => (p.hidden = true)); });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-gaugeinfo]");
+    if (!b) return;
+    const box = b.closest(".gauge").querySelector(".gauge__info");
+    box.hidden = !box.hidden; b.setAttribute("aria-expanded", String(!box.hidden));
+  });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".menu__panel").forEach((p) => (p.hidden = true)); });
   const markSeen = () => store.set("qleap.seen", isoNow());
   window.addEventListener("pagehide", markSeen);
@@ -630,19 +636,21 @@ function gaugeHtml(r) {
   if (!r) return "";
   const [label, col] = RISK_LVL[r.level];
   const v = r.calibrated ? r.percentile : r.index;
-  const arc = (from, to, color, w = 14) => `<path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="${color}" stroke-width="${w}" pathLength="100" stroke-dasharray="0 ${from} ${to - from} 100"/>`;
   const per = esc(PERIOD_GEN[S.period]);
-  const note = r.calibrated
-    ? (r.events ? `Риск выше, чем у ${r.percentile}% крупных компаний за ${per}` : `За ${per} рисков не найдено`)
-    : "Шкала калибруется по крупным компаниям…";
   const top = (r.contributors || []).slice(0, 2).map((c) => `${esc(c.label)} (${c.events} ${plural(c.events, "событие", "события", "событий")})`).join(", ");
-  return `<section class="w gauge" title="${esc(note)}.${top ? ` Основной вклад: ${top}.` : ""} Индекс накопленного риска ${r.index}/100 по ${r.events} событиям.">
-    <div class="w__head"><h3>Индикатор риска</h3><a href="#/radar" data-gocat="risk" aria-label="Открыть риски">›</a></div>
-    <svg viewBox="0 0 240 132" role="img" aria-label="${label}: ${note}">
-      ${r.calibrated ? arc(0, 50, "#EEF6E3") + arc(50, 90, "#FFF3DC") + arc(90, 100, "#FFE3E0") : arc(0, 100, "#ECEEF1")}
-      <path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.max(v, 1)} 100"/>
-      <text x="120" y="104" text-anchor="middle" class="gauge__num">${v}${r.calibrated ? "%" : ""}</text>
-      <text x="120" y="124" text-anchor="middle" class="gauge__of">${r.calibrated ? "перцентиль" : "из 100"}</text>
+  const arc = `M24 118 A96 96 0 0 1 216 118`;
+  return `<section class="w gauge">
+    <div class="w__head"><h3>Индикатор риска</h3><button class="info-btn" type="button" data-gaugeinfo aria-expanded="false" aria-label="Как считается индикатор">i</button></div>
+    <div class="gauge__info" hidden>
+      <p>Показывает, насколько велик риск для компании за ${per} по сравнению с другими крупными компаниями.</p>
+      <p>Учитываются события с негативным влиянием на компанию: чем сильнее, свежее и ближе к её бизнесу событие, тем больше вклад. Несколько сильных событий усиливают друг друга, много слабых — почти нет.</p>
+      ${r.calibrated ? `<p>${r.percentile}% — риск выше, чем у ${r.percentile}% крупных компаний. До 50% — низкий, до 90% — умеренный, выше — высокий.</p>` : "<p>Шкала ещё калибруется по крупным компаниям.</p>"}
+      ${top ? `<p>Основной вклад: ${top}.</p>` : ""}
+    </div>
+    <svg viewBox="0 0 240 130" role="img" aria-label="${label}">
+      <path d="${arc}" fill="none" stroke="#ECEEF1" stroke-width="12" stroke-linecap="round"/>
+      <path d="${arc}" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.max(v, 0.5)} 100"/>
+      <text x="120" y="112" text-anchor="middle" class="gauge__num">${v}${r.calibrated ? "%" : ""}</text>
     </svg>
     <div class="gauge__val gauge__val--${r.level}">${label}</div>
   </section>`;
@@ -955,10 +963,11 @@ async function renderSearch(view) {
     ${mode === "find" ? `
       <form class="searchbar" id="findForm"><input class="alfa-input" id="findQ" placeholder="Например: ключевая ставка, пошлины на импорт, юань" value="${esc(S.findQ || "")}" aria-label="Запрос" /><button class="btn">Найти</button></form>
       <div class="filters" role="group" style="margin-bottom:12px">${[["all", "Всё"], ["news", "Новости"], ["bank", "Аналитика банка"]].map(([k, v]) => `<button class="filter ${(S.findKind || "all") === k ? "is-on" : ""}" data-kind="${k}">${v}</button>`).join("")}</div>
+      <div id="findHist" class="find-hist"></div>
       <div id="findOut"></div>` : `
       <form class="searchbar" id="askForm2"><textarea class="alfa-input" id="askQ" rows="2" placeholder="Задайте вопрос о влиянии событий на компанию ${esc(S.companyId)}" aria-label="Вопрос">${esc(S.askQ || "")}</textarea><button class="btn">Спросить</button></form>
       <div class="chips" style="margin-bottom:12px">${examples.map((x) => `<button class="filter" data-example="${esc(x)}">${esc(x)}</button>`).join("")}</div>
-      <div id="askOut"></div>`}`;
+      <div id="askOut"></div><div id="askHist"></div>`}`;
   view.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { S.searchMode = b.dataset.mode; renderSearch(view); }));
   view.onclick = (e) => {
     const ab = e.target.closest("[data-ask-about]");
@@ -971,6 +980,7 @@ async function renderSearch(view) {
   if (mode === "find") {
     const run = async () => {
       const q = $("#findQ").value.trim(); S.findQ = q;
+      if (q.length >= 2) { store.set("qleap.findHist", JSON.stringify([q, ...loadJSON("qleap.findHist", []).filter((x) => x !== q)].slice(0, 8))); paintFindHist(); }
       const out = $("#findOut");
       if (q.length < 2) { out.innerHTML = emptyState("Введите запрос", "Минимум два символа. Поиск идёт по новостям и отчётам Центра макроэкономических исследований банка."); return; }
       out.innerHTML = skeleton(3);
@@ -990,6 +1000,13 @@ async function renderSearch(view) {
           </article>`).join("")}</div>`;
       } catch (e) { out.innerHTML = errorState(e.message); out.querySelector("[data-retry]").onclick = run; }
     };
+    const paintFindHist = () => {
+      const xs = loadJSON("qleap.findHist", []);
+      $("#findHist").innerHTML = xs.length ? `<span class="small muted">Недавние запросы:</span>${xs.map((x) => `<button class="filter" type="button" data-findh="${esc(x)}">${esc(short(x, 40))}</button>`).join("")}<button class="btn btn--text small" type="button" data-findclear>Очистить</button>` : "";
+      $("#findHist").querySelectorAll("[data-findh]").forEach((b) => (b.onclick = () => { $("#findQ").value = b.dataset.findh; run(); }));
+      const c = $("#findHist").querySelector("[data-findclear]"); if (c) c.onclick = () => { store.set("qleap.findHist", "[]"); paintFindHist(); };
+    };
+    paintFindHist();
     $("#findForm").onsubmit = (e) => { e.preventDefault(); run(); };
     view.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { S.findKind = b.dataset.kind; view.querySelectorAll("[data-kind]").forEach((x) => x.classList.toggle("is-on", x === b)); run(); }));
     if (S.findQ) run();
@@ -999,11 +1016,28 @@ async function renderSearch(view) {
       const out = $("#askOut");
       if (q.length < 5) { out.innerHTML = emptyState("Задайте вопрос", "Например: «Как ключевая ставка влияет на нашу компанию?»"); return; }
       out.innerHTML = `<div class="panel brief--loading"><span class="spinner"></span> Ищу в новостях и отчётах банка и формулирую ответ…</div>`;
-      try { out.innerHTML = answerHtml(await api("/api/v2/assist", { method: "POST", body: { company_id: S.companyId, question: q, role: S.role } })); }
-      catch (e) { out.innerHTML = errorState(e.message); out.querySelector("[data-retry]").onclick = ask; }
+      try {
+        const r = await api("/api/v2/assist", { method: "POST", body: { company_id: S.companyId, question: q, role: S.role } });
+        // вопрос и ответ сохраняются в общую историю переписки с AI по этой компании (раздел «Чаты»)
+        const xs = Chat.log(); xs.push({ role: "user", text: q, t: isoNow() }, { role: "ai", r, t: isoNow() }); Chat.save(xs);
+        out.innerHTML = ""; $("#askQ").value = ""; S.askQ = "";
+        paintAskHist(true);
+      } catch (e) { out.innerHTML = errorState(e.message); out.querySelector("[data-retry]").onclick = ask; }
+    };
+    // история вопросов по компании: новые сверху, последний ответ раскрыт
+    const paintAskHist = (openFirst) => {
+      const xs = Chat.log(), pairs = [];
+      xs.forEach((m, i) => { if (m.role === "user") pairs.push([m, xs[i + 1] && xs[i + 1].role !== "user" ? xs[i + 1] : null]); });
+      const when = (iso) => (iso ? new Date(iso + "Z").toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+      $("#askHist").innerHTML = pairs.length ? `<div class="section-head"><h2>История вопросов · ${pairs.length}</h2><a class="btn btn--text" href="#/chat">Открыть в чатах →</a></div>
+        <div class="qa-hist">${pairs.reverse().map(([u, a], i) => `<details class="qa-hist__item" ${openFirst && i === 0 ? "open" : ""}>
+          <summary><span>${esc(u.text)}</span><small>${esc(when(u.t))}</small></summary>
+          ${a ? Chat.answer(a) : `<div class="chat__a chat__a--err">Ответа нет</div>`}</details>`).join("")}</div>`
+        : `<p class="small muted" style="margin-top:16px">Здесь появится история ваших вопросов по компании ${esc(S.companyId)}. Она же доступна в разделе «Чаты».</p>`;
     };
     $("#askForm2").onsubmit = (e) => { e.preventDefault(); ask(); };
     view.querySelectorAll("[data-example]").forEach((b) => (b.onclick = () => { $("#askQ").value = b.dataset.example; ask(); }));
+    paintAskHist(false);
     if (S.autoAsk) { S.autoAsk = false; ask(); }
   }
 }
