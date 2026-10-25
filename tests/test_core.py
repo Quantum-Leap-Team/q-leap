@@ -124,7 +124,8 @@ class AgentTests(unittest.TestCase):
         res = InsightAgent().run(uid, ev["id"], role="cfo")
         for key in ("what_happened", "why_it_matters", "consequences", "actions", "bank_view", "evidence", "trace"):
             self.assertIn(key, res)
-        self.assertTrue(res["what_happened"]["facts"])
+        # факты, повторяющие заголовок, убираются; суть события остаётся в summary
+        self.assertTrue(res["what_happened"]["facts"] or res["what_happened"]["summary"])
         self.assertTrue(res["why_it_matters"])
         for item in res["why_it_matters"] + res["actions"]:
             for e in item["evidence"]:
@@ -372,3 +373,19 @@ class RiskIndexTests(unittest.TestCase):
         self.assertLess(risk_index([ev(32)] * 10)["index"], two)          # десяток слабых < двух сильных
         self.assertEqual(risk_index([ev(90, "opportunity"), ev(25)])["index"], 0)  # возможности и шум не в счёт
         self.assertEqual(risk_index([ev(80)])["contributors"][0]["label"], "Ставка")
+
+
+class TextCleanupTests(unittest.TestCase):
+    def test_html_entities_and_duplicate_facts(self):
+        from backend.src.core.events import classify
+        from backend.src.agent.insight_agent import dedupe_facts
+        ev = classify("Агентство &laquo;Синьхуа&raquo; сообщило", "Лидер уехал &amp;quot;по мосту&amp;quot;")
+        self.assertIn("«Синьхуа»", ev["title"])
+        self.assertNotIn("&", ev["summary"])
+        title = "Ким Чен Ын уехал в КНДР из Китая по новому мосту"
+        facts = [{"text": "Ким Чен Ын уехал в КНДР из Китая по новому мосту."},
+                 {"text": "Мост через реку Ялуцзян открыт для движения в 2026 году, строительство заняло 12 лет."},
+                 {"text": "Мост через реку Ялуцзян открыт для движения в 2026 году."}]
+        out = dedupe_facts(facts, [title])
+        self.assertEqual(len(out), 1)
+        self.assertIn("12 лет", out[0]["text"])

@@ -694,6 +694,9 @@ class InsightAgent:
             for x in xs:
                 x.pop("_unsupported", None)
 
+        d["what_happened"]["facts"] = dedupe_facts(d["what_happened"]["facts"],
+                                                   [ev.get("title", ""), d["what_happened"].get("summary", "")])
+
         used = {e for _, xs in self._claims(d) for x in xs for e in x.get("evidence", [])}
         evidence = {k: {**v, "used": k in used} for k, v in E.items()}
 
@@ -737,6 +740,23 @@ def _readable(t: str) -> bool:
         return False
     letters = sum(ch.isalpha() for ch in t)
     return letters / max(len(t), 1) > 0.6
+
+
+def _words(t: str) -> set[str]:
+    return {w[:6] for w in re.findall(r"[а-яёa-z0-9]{4,}", (t or "").lower())}
+
+
+def dedupe_facts(facts: list[dict], seen_texts: list[str], overlap: float = 0.7) -> list[dict]:
+    """Убирает факты, которые повторяют заголовок, краткое содержание или друг друга."""
+    seen = [_words(t) for t in seen_texts if t]
+    out = []
+    for f in facts:
+        w = _words(f.get("text", ""))
+        if not w or any(len(w & s) / len(w) >= overlap for s in seen):
+            continue
+        out.append(f)
+        seen.append(w)
+    return out
 
 
 def _strip(d: dict) -> dict:

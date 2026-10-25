@@ -42,7 +42,10 @@ const CONF = { high: "Высокая", medium: "Средняя", low: "Низк�
 
 // ---------------------------------------------------------------- utils
 const $ = (sel, root = document) => root.querySelector(sel);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// HTML-сущности из RSS (&laquo; …) в старых сохранённых данных сначала превращаем в символы, затем экранируем
+const ENT = { laquo: "«", raquo: "»", quot: '"', amp: "&", nbsp: " ", mdash: "—", ndash: "–", hellip: "…", apos: "'", lt: "<", gt: ">" };
+const unent = (s) => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (m, d, h, n) => (d ? String.fromCharCode(+d) : h ? String.fromCharCode(parseInt(h, 16)) : ENT[n.toLowerCase()] ?? m));
+const esc = (s) => unent(unent(String(s ?? ""))).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } },
@@ -899,18 +902,27 @@ function renderBrief(d) {
   citeReset();
   if (d.empty) { box.innerHTML = emptyState("Нет событий для сводки", d.message); return; }
   const w = (iso) => fmtDate(iso) + " " + String(iso).slice(11, 16);
+  const onRadar = !location.hash.startsWith("#/brief");
+  // скрытая сводка остаётся одной строкой: её можно снова раскрыть, не пересобирая
+  if (onRadar && S.briefHidden === d.id) {
+    box.innerHTML = `<div class="brief-mini"><span class="dot dot--low"></span><span><b>Сводка за ${esc(PERIOD_GEN[d.period])} готова</b> · ${esc(short(d.headline, 90))}</span>
+      <button class="btn btn--ghost btn--small" type="button" id="briefShow">Показать</button></div>`;
+    $("#briefShow").onclick = () => { S.briefHidden = null; renderBrief(d); };
+    return;
+  }
   const list = (title, xs, origin) => xs.length ? `<div class="brief__col"><h3>${title}</h3>${xs.map((x) => `<div class="claim">${esc(x.text)}${briefRefs(d, x.events, x.bank)}${x.severity ? ` <span class="small muted">${esc(SEV[x.severity] || "")}</span>` : ""}</div>`).join("")}</div>` : "";
   box.innerHTML = `
     <div class="panel brief">
       <div class="brief__head">
         <div><div class="brief__kicker">Сводка за ${esc(PERIOD_GEN[d.period])} · ${esc(w(d.window.from))} — ${esc(w(d.window.to))}</div>
         <h2>${esc(d.headline)}</h2></div>
-        <span class="brief__mode ${d.mode === "llm" ? "is-llm" : ""}" title="${esc(d.usage.error || `Модель ${d.usage.model}, ${d.usage.elapsed_sec} с, ${d.usage.cost_rub} ₽${d.usage.cached ? " (из кеша)" : ""}`)}">${d.mode === "llm" ? "AI-синтез" : "Правила, без LLM"}</span>
+        <span class="brief__side"><span class="brief__mode ${d.mode === "llm" ? "is-llm" : ""}" title="${esc(d.usage.error || `Модель ${d.usage.model}, ${d.usage.elapsed_sec} с, ${d.usage.cost_rub} ₽${d.usage.cached ? " (из кеша)" : ""}`)}">${d.mode === "llm" ? "AI-синтез" : "Правила, без LLM"}</span>
+        ${onRadar ? `<button class="btn btn--ghost btn--small" type="button" id="briefHide">Скрыть</button>` : ""}</span>
       </div>
       <p class="brief__overview">${esc(d.overview)}</p>
       <div class="brief__themes">${d.themes.map((t) => `
         <div class="theme">
-          <div class="theme__row">${impactTag(t.impact)}<strong>${esc(t.title)}</strong></div>
+          <div class="theme__row"><span class="dot dot--${esc(t.impact)}" title="${esc(IMPACT[t.impact] || "")}"></span><strong>${esc(t.title)}</strong></div>
           <p>${esc(t.text)}${briefRefs(d, t.events, t.bank)}</p>
         </div>`).join("")}</div>
       <div class="brief__cols">${list("Риски", d.risks, "ai")}${list("Возможности", d.opportunities, "ai")}${list("Позиция Альфа-Банка", d.bank_view, "bank")}</div>
@@ -923,6 +935,8 @@ function renderBrief(d) {
       <div class="brief__foot"><span class="small muted">Событий в окне: ${d.counts.in_window}, в сводку отобрано ${d.counts.considered}. ${d.dropped_unsupported ? `Отброшено утверждений без источника: ${d.dropped_unsupported}.` : ""}</span><span class="no-print"><a class="btn btn--ghost btn--small" href="#/brief/${esc(d.id)}">Открыть отдельно</a> <button class="btn btn--ghost btn--small" id="briefRe">Пересобрать</button> <a class="btn btn--small" href="/api/v2/briefs/${encodeURIComponent(d.id)}/pdf" download>Скачать PDF</a></span></div>
     </div>`;
   $("#briefRe").onclick = () => runBrief(true);
+  const hide = $("#briefHide");
+  if (hide) hide.onclick = () => { S.briefHidden = d.id; renderBrief(d); };
 }
 
 // ---------------------------------------------------------------- поиск и вопросы к корпусу
@@ -1352,6 +1366,18 @@ async function runInsight(view, eventId) {
   }
 }
 
+// Факты, повторяющие заголовок, краткое содержание или друг друга, не показываем (и в ранее сохранённых разборах)
+function dedupeFacts(facts, seenTexts) {
+  const words = (t) => new Set((String(t || "").toLowerCase().match(/[а-яёa-z0-9]{4,}/g) || []).map((w) => w.slice(0, 6)));
+  const seen = seenTexts.filter(Boolean).map(words), out = [];
+  for (const f of facts || []) {
+    const w = words(f.text);
+    if (!w.size || seen.some((s) => [...w].filter((x) => s.has(x)).length / w.size >= 0.7)) continue;
+    out.push(f); seen.push(w);
+  }
+  return out;
+}
+
 function claimList(items, fallbackOrigin) {
   if (!items || !items.length) return `<p class="muted small">Нет данных.</p>`;
   return `<ul class="claims">${items.map((x) => `
@@ -1371,6 +1397,7 @@ async function renderInsight(view, d) {
   const actionsNoProduct = d.actions.filter((a) => !a.product);
   const products = d.actions.filter((a) => a.product);
   const evList = Object.entries(d.evidence).filter(([, v]) => v.used);
+  const facts = dedupeFacts(d.what_happened.facts, [ev.title, d.what_happened.summary]);
 
   view.innerHTML = `
     ${reportBar("insights", d.id)}
@@ -1389,11 +1416,11 @@ async function renderInsight(view, d) {
       <div>
         <section class="q"><div class="q__head"><span class="q__num">1</span><h2>Что произошло</h2></div>
           <p style="margin:0 0 6px">${esc(d.what_happened.summary)}</p>
-          <details class="fold"><summary>Ключевые факты и что неизвестно (${d.what_happened.facts.length})</summary>
+          ${facts.length || d.what_happened.unknowns.length ? `<details class="fold"><summary>${facts.length ? `Подробности из статьи (${facts.length})` : "Что неизвестно"}</summary>
             ${articleNote(d)}
-            ${claimList(d.what_happened.facts, "fact")}
+            ${facts.length ? claimList(facts, "fact") : ""}
             ${d.what_happened.unknowns.length ? `<div class="note">Не известно из источника: ${d.what_happened.unknowns.map(esc).join("; ")}</div>` : ""}
-          </details>
+          </details>` : ""}
         </section>
         <section class="q"><div class="q__head"><span class="q__num">2</span><h2>Почему это важно для ${esc(d.company.id)}</h2><span class="q__src">Вывод AI по данным компании</span></div>
           ${claimList(d.why_it_matters, "ai")}
@@ -1490,7 +1517,7 @@ function reportBar(kind, id) {
 
 function articleNote(d) {
   const a = d.article || {};
-  const link = d.event.link ? ` <a href="${esc(d.event.link)}" target="_blank" rel="noopener">Оригинал</a>` : "";
+  const link = "";  // ссылка на оригинал уже есть в шапке разбора
   let txt = "";
   if (a.method === "llm") txt = `Выжимка полного текста статьи, сделанная LLM; цифры в фактах сверены с текстом${a.dropped_facts ? `, отброшено неподтверждённых фактов: ${a.dropped_facts}` : ""}.`;
   else if (a.full_text_loaded || a.from_cache) txt = "Ключевые предложения из полного текста статьи.";
