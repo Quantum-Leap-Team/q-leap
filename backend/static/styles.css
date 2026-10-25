@@ -799,3 +799,24 @@ h3.col-title { display: flex; align-items: center; gap: 8px; font-size: 14px; fo
 .chats__top small { flex: none; font-size: 11px; color: var(--ink-3); }
 .chats__prev { display: block; font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 @media (max-width: 1024px) { .chats { grid-template-columns: 1fr; height: auto; } .chats__list { max-height: 240px; } .chats .chat--page { height: 70vh; } }
+.info-btn { width: 24px; height: 24px; flex: none; border: 1.5px solid var(--ink-3); border-radius: 50%; background: none; color: var(--ink-3); font: 700 13px/1 Georgia, "Times New Roman", serif; font-style: italic; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.info-btn:hover, .info-btn[aria-expanded="true"] { border-color: var(--ink); color: var(--ink); }
+.gauge__info { text-align: left; font-size: 13px; line-height: 1.5; color: var(--ink-2); background: var(--bg); border-radius: 12px; padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); }
+.gauge__info p + p { margin-top: 6px; }
+.gauge svg { max-width: 220px; }
+.gauge__num { font-size: 44px; }
+.gauge__val { margin-top: 4px; }
+.find-hist { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: var(--sp-3); }
+.find-hist:empty { display: none; }
+.qa-hist { display: flex; flex-direction: column; gap: var(--sp-2); }
+.qa-hist__item { background: var(--surface); border-radius: 16px; }
+.qa-hist__item > summary { list-style: none; display: flex; justify-content: space-between; gap: var(--sp-3); align-items: baseline; padding: var(--sp-3) var(--sp-4); cursor: pointer; font-weight: 600; }
+.qa-hist__item > summary::-webkit-details-marker { display: none; }
+.qa-hist__item > summary small { flex: none; font-weight: 400; font-size: 12px; color: var(--ink-3); }
+.qa-hist__item > summary:hover span { color: var(--red); }
+.qa-hist__item .chat__a { max-width: none; border-radius: 0 0 16px 16px; padding-top: 0; }
+.brief__side { display: flex; align-items: center; gap: var(--sp-2); flex: none; }
+.brief-mini { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--surface); border-radius: 16px; font-size: 14px; }
+.brief-mini > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brief-mini .btn { flex: none; }
+.dot--watch, .dot--uncertain { background: var(--ink-3); }

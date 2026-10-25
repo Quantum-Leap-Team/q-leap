@@ -42,7 +42,10 @@ const CONF = { high: "Высокая", medium: "Средняя", low: "Низк�
 
 // ---------------------------------------------------------------- utils
 const $ = (sel, root = document) => root.querySelector(sel);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// HTML-сущности из RSS (&laquo; …) в старых сохранённых данных сначала превращаем в символы, затем экранируем
+const ENT = { laquo: "«", raquo: "»", quot: '"', amp: "&", nbsp: " ", mdash: "—", ndash: "–", hellip: "…", apos: "'", lt: "<", gt: ">" };
+const unent = (s) => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (m, d, h, n) => (d ? String.fromCharCode(+d) : h ? String.fromCharCode(parseInt(h, 16)) : ENT[n.toLowerCase()] ?? m));
+const esc = (s) => unent(unent(String(s ?? ""))).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } },
@@ -408,6 +411,12 @@ async function init() {
   $("#drawerClose").onclick = closeDrawer;
   initCitePopup();
   document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) document.querySelectorAll(".menu__panel").forEach((p) => (p.hidden = true)); });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-gaugeinfo]");
+    if (!b) return;
+    const box = b.closest(".gauge").querySelector(".gauge__info");
+    box.hidden = !box.hidden; b.setAttribute("aria-expanded", String(!box.hidden));
+  });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".menu__panel").forEach((p) => (p.hidden = true)); });
   const markSeen = () => store.set("qleap.seen", isoNow());
   window.addEventListener("pagehide", markSeen);
@@ -630,19 +639,21 @@ function gaugeHtml(r) {
   if (!r) return "";
   const [label, col] = RISK_LVL[r.level];
   const v = r.calibrated ? r.percentile : r.index;
-  const arc = (from, to, color, w = 14) => `<path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="${color}" stroke-width="${w}" pathLength="100" stroke-dasharray="0 ${from} ${to - from} 100"/>`;
   const per = esc(PERIOD_GEN[S.period]);
-  const note = r.calibrated
-    ? (r.events ? `Риск выше, чем у ${r.percentile}% крупных компаний за ${per}` : `За ${per} рисков не найдено`)
-    : "Шкала калибруется по крупным компаниям…";
   const top = (r.contributors || []).slice(0, 2).map((c) => `${esc(c.label)} (${c.events} ${plural(c.events, "событие", "события", "событий")})`).join(", ");
-  return `<section class="w gauge" title="${esc(note)}.${top ? ` Основной вклад: ${top}.` : ""} Индекс накопленного риска ${r.index}/100 по ${r.events} событиям.">
-    <div class="w__head"><h3>Индикатор риска</h3><a href="#/radar" data-gocat="risk" aria-label="Открыть риски">›</a></div>
-    <svg viewBox="0 0 240 132" role="img" aria-label="${label}: ${note}">
-      ${r.calibrated ? arc(0, 50, "#EEF6E3") + arc(50, 90, "#FFF3DC") + arc(90, 100, "#FFE3E0") : arc(0, 100, "#ECEEF1")}
-      <path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.max(v, 1)} 100"/>
-      <text x="120" y="104" text-anchor="middle" class="gauge__num">${v}${r.calibrated ? "%" : ""}</text>
-      <text x="120" y="124" text-anchor="middle" class="gauge__of">${r.calibrated ? "перцентиль" : "из 100"}</text>
+  const arc = `M24 118 A96 96 0 0 1 216 118`;
+  return `<section class="w gauge">
+    <div class="w__head"><h3>Индикатор риска</h3><button class="info-btn" type="button" data-gaugeinfo aria-expanded="false" aria-label="Как считается индикатор">i</button></div>
+    <div class="gauge__info" hidden>
+      <p>Показывает, насколько велик риск для компании за ${per} по сравнению с другими крупными компаниями.</p>
+      <p>Учитываются события с негативным влиянием на компанию: чем сильнее, свежее и ближе к её бизнесу событие, тем больше вклад. Несколько сильных событий усиливают друг друга, много слабых — почти нет.</p>
+      ${r.calibrated ? `<p>${r.percentile}% — риск выше, чем у ${r.percentile}% крупных компаний. До 50% — низкий, до 90% — умеренный, выше — высокий.</p>` : "<p>Шкала ещё калибруется по крупным компаниям.</p>"}
+      ${top ? `<p>Основной вклад: ${top}.</p>` : ""}
+    </div>
+    <svg viewBox="0 0 240 130" role="img" aria-label="${label}">
+      <path d="${arc}" fill="none" stroke="#ECEEF1" stroke-width="12" stroke-linecap="round"/>
+      <path d="${arc}" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.max(v, 0.5)} 100"/>
+      <text x="120" y="112" text-anchor="middle" class="gauge__num">${v}${r.calibrated ? "%" : ""}</text>
     </svg>
     <div class="gauge__val gauge__val--${r.level}">${label}</div>
   </section>`;
@@ -891,18 +902,27 @@ function renderBrief(d) {
   citeReset();
   if (d.empty) { box.innerHTML = emptyState("Нет событий для сводки", d.message); return; }
   const w = (iso) => fmtDate(iso) + " " + String(iso).slice(11, 16);
+  const onRadar = !location.hash.startsWith("#/brief");
+  // скрытая сводка остаётся одной строкой: её можно снова раскрыть, не пересобирая
+  if (onRadar && S.briefHidden === d.id) {
+    box.innerHTML = `<div class="brief-mini"><span class="dot dot--low"></span><span><b>Сводка за ${esc(PERIOD_GEN[d.period])} готова</b> · ${esc(short(d.headline, 90))}</span>
+      <button class="btn btn--ghost btn--small" type="button" id="briefShow">Показать</button></div>`;
+    $("#briefShow").onclick = () => { S.briefHidden = null; renderBrief(d); };
+    return;
+  }
   const list = (title, xs, origin) => xs.length ? `<div class="brief__col"><h3>${title}</h3>${xs.map((x) => `<div class="claim">${esc(x.text)}${briefRefs(d, x.events, x.bank)}${x.severity ? ` <span class="small muted">${esc(SEV[x.severity] || "")}</span>` : ""}</div>`).join("")}</div>` : "";
   box.innerHTML = `
     <div class="panel brief">
       <div class="brief__head">
         <div><div class="brief__kicker">Сводка за ${esc(PERIOD_GEN[d.period])} · ${esc(w(d.window.from))} — ${esc(w(d.window.to))}</div>
         <h2>${esc(d.headline)}</h2></div>
-        <span class="brief__mode ${d.mode === "llm" ? "is-llm" : ""}" title="${esc(d.usage.error || `Модель ${d.usage.model}, ${d.usage.elapsed_sec} с, ${d.usage.cost_rub} ₽${d.usage.cached ? " (из кеша)" : ""}`)}">${d.mode === "llm" ? "AI-синтез" : "Правила, без LLM"}</span>
+        <span class="brief__side"><span class="brief__mode ${d.mode === "llm" ? "is-llm" : ""}" title="${esc(d.usage.error || `Модель ${d.usage.model}, ${d.usage.elapsed_sec} с, ${d.usage.cost_rub} ₽${d.usage.cached ? " (из кеша)" : ""}`)}">${d.mode === "llm" ? "AI-синтез" : "Правила, без LLM"}</span>
+        ${onRadar ? `<button class="btn btn--ghost btn--small" type="button" id="briefHide">Скрыть</button>` : ""}</span>
       </div>
       <p class="brief__overview">${esc(d.overview)}</p>
       <div class="brief__themes">${d.themes.map((t) => `
         <div class="theme">
-          <div class="theme__row">${impactTag(t.impact)}<strong>${esc(t.title)}</strong></div>
+          <div class="theme__row"><span class="dot dot--${esc(t.impact)}" title="${esc(IMPACT[t.impact] || "")}"></span><strong>${esc(t.title)}</strong></div>
           <p>${esc(t.text)}${briefRefs(d, t.events, t.bank)}</p>
         </div>`).join("")}</div>
       <div class="brief__cols">${list("Риски", d.risks, "ai")}${list("Возможности", d.opportunities, "ai")}${list("Позиция Альфа-Банка", d.bank_view, "bank")}</div>
@@ -915,6 +935,8 @@ function renderBrief(d) {
       <div class="brief__foot"><span class="small muted">Событий в окне: ${d.counts.in_window}, в сводку отобрано ${d.counts.considered}. ${d.dropped_unsupported ? `Отброшено утверждений без источника: ${d.dropped_unsupported}.` : ""}</span><span class="no-print"><a class="btn btn--ghost btn--small" href="#/brief/${esc(d.id)}">Открыть отдельно</a> <button class="btn btn--ghost btn--small" id="briefRe">Пересобрать</button> <a class="btn btn--small" href="/api/v2/briefs/${encodeURIComponent(d.id)}/pdf" download>Скачать PDF</a></span></div>
     </div>`;
   $("#briefRe").onclick = () => runBrief(true);
+  const hide = $("#briefHide");
+  if (hide) hide.onclick = () => { S.briefHidden = d.id; renderBrief(d); };
 }
 
 // ---------------------------------------------------------------- поиск и вопросы к корпусу
@@ -955,10 +977,11 @@ async function renderSearch(view) {
     ${mode === "find" ? `
       <form class="searchbar" id="findForm"><input class="alfa-input" id="findQ" placeholder="Например: ключевая ставка, пошлины на импорт, юань" value="${esc(S.findQ || "")}" aria-label="Запрос" /><button class="btn">Найти</button></form>
       <div class="filters" role="group" style="margin-bottom:12px">${[["all", "Всё"], ["news", "Новости"], ["bank", "Аналитика банка"]].map(([k, v]) => `<button class="filter ${(S.findKind || "all") === k ? "is-on" : ""}" data-kind="${k}">${v}</button>`).join("")}</div>
+      <div id="findHist" class="find-hist"></div>
       <div id="findOut"></div>` : `
       <form class="searchbar" id="askForm2"><textarea class="alfa-input" id="askQ" rows="2" placeholder="Задайте вопрос о влиянии событий на компанию ${esc(S.companyId)}" aria-label="Вопрос">${esc(S.askQ || "")}</textarea><button class="btn">Спросить</button></form>
       <div class="chips" style="margin-bottom:12px">${examples.map((x) => `<button class="filter" data-example="${esc(x)}">${esc(x)}</button>`).join("")}</div>
-      <div id="askOut"></div>`}`;
+      <div id="askOut"></div><div id="askHist"></div>`}`;
   view.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { S.searchMode = b.dataset.mode; renderSearch(view); }));
   view.onclick = (e) => {
     const ab = e.target.closest("[data-ask-about]");
@@ -971,6 +994,7 @@ async function renderSearch(view) {
   if (mode === "find") {
     const run = async () => {
       const q = $("#findQ").value.trim(); S.findQ = q;
+      if (q.length >= 2) { store.set("qleap.findHist", JSON.stringify([q, ...loadJSON("qleap.findHist", []).filter((x) => x !== q)].slice(0, 8))); paintFindHist(); }
       const out = $("#findOut");
       if (q.length < 2) { out.innerHTML = emptyState("Введите запрос", "Минимум два символа. Поиск идёт по новостям и отчётам Центра макроэкономических исследований банка."); return; }
       out.innerHTML = skeleton(3);
@@ -990,6 +1014,13 @@ async function renderSearch(view) {
           </article>`).join("")}</div>`;
       } catch (e) { out.innerHTML = errorState(e.message); out.querySelector("[data-retry]").onclick = run; }
     };
+    const paintFindHist = () => {
+      const xs = loadJSON("qleap.findHist", []);
+      $("#findHist").innerHTML = xs.length ? `<span class="small muted">Недавние запросы:</span>${xs.map((x) => `<button class="filter" type="button" data-findh="${esc(x)}">${esc(short(x, 40))}</button>`).join("")}<button class="btn btn--text small" type="button" data-findclear>Очистить</button>` : "";
+      $("#findHist").querySelectorAll("[data-findh]").forEach((b) => (b.onclick = () => { $("#findQ").value = b.dataset.findh; run(); }));
+      const c = $("#findHist").querySelector("[data-findclear]"); if (c) c.onclick = () => { store.set("qleap.findHist", "[]"); paintFindHist(); };
+    };
+    paintFindHist();
     $("#findForm").onsubmit = (e) => { e.preventDefault(); run(); };
     view.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { S.findKind = b.dataset.kind; view.querySelectorAll("[data-kind]").forEach((x) => x.classList.toggle("is-on", x === b)); run(); }));
     if (S.findQ) run();
@@ -999,11 +1030,28 @@ async function renderSearch(view) {
       const out = $("#askOut");
       if (q.length < 5) { out.innerHTML = emptyState("Задайте вопрос", "Например: «Как ключевая ставка влияет на нашу компанию?»"); return; }
       out.innerHTML = `<div class="panel brief--loading"><span class="spinner"></span> Ищу в новостях и отчётах банка и формулирую ответ…</div>`;
-      try { out.innerHTML = answerHtml(await api("/api/v2/assist", { method: "POST", body: { company_id: S.companyId, question: q, role: S.role } })); }
-      catch (e) { out.innerHTML = errorState(e.message); out.querySelector("[data-retry]").onclick = ask; }
+      try {
+        const r = await api("/api/v2/assist", { method: "POST", body: { company_id: S.companyId, question: q, role: S.role } });
+        // вопрос и ответ сохраняются в общую историю переписки с AI по этой компании (раздел «Чаты»)
+        const xs = Chat.log(); xs.push({ role: "user", text: q, t: isoNow() }, { role: "ai", r, t: isoNow() }); Chat.save(xs);
+        out.innerHTML = ""; $("#askQ").value = ""; S.askQ = "";
+        paintAskHist(true);
+      } catch (e) { out.innerHTML = errorState(e.message); out.querySelector("[data-retry]").onclick = ask; }
+    };
+    // история вопросов по компании: новые сверху, последний ответ раскрыт
+    const paintAskHist = (openFirst) => {
+      const xs = Chat.log(), pairs = [];
+      xs.forEach((m, i) => { if (m.role === "user") pairs.push([m, xs[i + 1] && xs[i + 1].role !== "user" ? xs[i + 1] : null]); });
+      const when = (iso) => (iso ? new Date(iso + "Z").toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+      $("#askHist").innerHTML = pairs.length ? `<div class="section-head"><h2>История вопросов · ${pairs.length}</h2><a class="btn btn--text" href="#/chat">Открыть в чатах →</a></div>
+        <div class="qa-hist">${pairs.reverse().map(([u, a], i) => `<details class="qa-hist__item" ${openFirst && i === 0 ? "open" : ""}>
+          <summary><span>${esc(u.text)}</span><small>${esc(when(u.t))}</small></summary>
+          ${a ? Chat.answer(a) : `<div class="chat__a chat__a--err">Ответа нет</div>`}</details>`).join("")}</div>`
+        : `<p class="small muted" style="margin-top:16px">Здесь появится история ваших вопросов по компании ${esc(S.companyId)}. Она же доступна в разделе «Чаты».</p>`;
     };
     $("#askForm2").onsubmit = (e) => { e.preventDefault(); ask(); };
     view.querySelectorAll("[data-example]").forEach((b) => (b.onclick = () => { $("#askQ").value = b.dataset.example; ask(); }));
+    paintAskHist(false);
     if (S.autoAsk) { S.autoAsk = false; ask(); }
   }
 }
@@ -1318,6 +1366,18 @@ async function runInsight(view, eventId) {
   }
 }
 
+// Факты, повторяющие заголовок, краткое содержание или друг друга, не показываем (и в ранее сохранённых разборах)
+function dedupeFacts(facts, seenTexts) {
+  const words = (t) => new Set((String(t || "").toLowerCase().match(/[а-яёa-z0-9]{4,}/g) || []).map((w) => w.slice(0, 6)));
+  const seen = seenTexts.filter(Boolean).map(words), out = [];
+  for (const f of facts || []) {
+    const w = words(f.text);
+    if (!w.size || seen.some((s) => [...w].filter((x) => s.has(x)).length / w.size >= 0.7)) continue;
+    out.push(f); seen.push(w);
+  }
+  return out;
+}
+
 function claimList(items, fallbackOrigin) {
   if (!items || !items.length) return `<p class="muted small">Нет данных.</p>`;
   return `<ul class="claims">${items.map((x) => `
@@ -1337,6 +1397,7 @@ async function renderInsight(view, d) {
   const actionsNoProduct = d.actions.filter((a) => !a.product);
   const products = d.actions.filter((a) => a.product);
   const evList = Object.entries(d.evidence).filter(([, v]) => v.used);
+  const facts = dedupeFacts(d.what_happened.facts, [ev.title, d.what_happened.summary]);
 
   view.innerHTML = `
     ${reportBar("insights", d.id)}
@@ -1355,11 +1416,11 @@ async function renderInsight(view, d) {
       <div>
         <section class="q"><div class="q__head"><span class="q__num">1</span><h2>Что произошло</h2></div>
           <p style="margin:0 0 6px">${esc(d.what_happened.summary)}</p>
-          <details class="fold"><summary>Ключевые факты и что неизвестно (${d.what_happened.facts.length})</summary>
+          ${facts.length || d.what_happened.unknowns.length ? `<details class="fold"><summary>${facts.length ? `Подробности из статьи (${facts.length})` : "Что неизвестно"}</summary>
             ${articleNote(d)}
-            ${claimList(d.what_happened.facts, "fact")}
+            ${facts.length ? claimList(facts, "fact") : ""}
             ${d.what_happened.unknowns.length ? `<div class="note">Не известно из источника: ${d.what_happened.unknowns.map(esc).join("; ")}</div>` : ""}
-          </details>
+          </details>` : ""}
         </section>
         <section class="q"><div class="q__head"><span class="q__num">2</span><h2>Почему это важно для ${esc(d.company.id)}</h2><span class="q__src">Вывод AI по данным компании</span></div>
           ${claimList(d.why_it_matters, "ai")}
@@ -1456,7 +1517,7 @@ function reportBar(kind, id) {
 
 function articleNote(d) {
   const a = d.article || {};
-  const link = d.event.link ? ` <a href="${esc(d.event.link)}" target="_blank" rel="noopener">Оригинал</a>` : "";
+  const link = "";  // ссылка на оригинал уже есть в шапке разбора
   let txt = "";
   if (a.method === "llm") txt = `Выжимка полного текста статьи, сделанная LLM; цифры в фактах сверены с текстом${a.dropped_facts ? `, отброшено неподтверждённых фактов: ${a.dropped_facts}` : ""}.`;
   else if (a.full_text_loaded || a.from_cache) txt = "Ключевые предложения из полного текста статьи.";

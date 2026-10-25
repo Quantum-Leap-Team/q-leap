@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 from datetime import datetime
 from typing import Iterable, Optional
@@ -104,9 +105,17 @@ def _direction(factor: str, ctx: str) -> tuple[float, str]:
     return 0.0, "направление не определено"
 
 
+def clean_text(s: str) -> str:
+    """HTML-сущности из RSS (&laquo;, &amp;quot; …) и остатки тегов — в обычный текст."""
+    s = html.unescape(html.unescape(s or ""))
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s)).strip()
+
+
 def classify(title: str, summary: str = "", *, source: str = "", source_tag: str = "",
              link: str = "", published: Optional[str] = None, kind: str = "rss",
              regions: Iterable[str] = (), extra: Optional[dict] = None) -> dict:
+    raw_title = title  # идентификатор события считается по исходному заголовку: ссылки на него не меняются
+    title, summary = clean_text(title), clean_text(summary)
     text = f"{title}. {summary}".strip()
     low = text.lower()
 
@@ -174,7 +183,7 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
 
     sents = _sentences(text)
     card = {
-        "id": event_id(title, link),
+        "id": event_id(raw_title, link),
         "title": title.strip(),
         "summary": (summary or "").strip(),
         "source": source,
