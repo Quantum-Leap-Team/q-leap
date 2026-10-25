@@ -7,9 +7,7 @@ PDF-отчёты: разбор события и сводка за период.
 from __future__ import annotations
 
 import io
-from datetime import datetime
 from pathlib import Path
-from typing import Optional
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -33,6 +31,12 @@ ORIGIN = {"fact": ("Факт", "#3C4B5C"), "bank": ("Альфа-Банк", "#D52
 
 _ready = False
 
+
+
+def _href(url) -> str:
+    """Ссылка в PDF: только http(s), кавычки экранированы (атрибут в одинарных кавычках)."""
+    u = str(url or "").strip()
+    return escape(u, {"'": "&apos;", '"': "&quot;"}) if u.lower().startswith(("http://", "https://")) else ""
 
 def _fonts() -> None:
     global _ready
@@ -104,8 +108,8 @@ def _sources_block(S: dict, cites: _Cites, st: dict, title: str = "Источн�
         meta = " · ".join(x for x in [s.get("source") or s.get("kind_label"), str(s.get("date") or "")[:10]] if x)
         if meta:
             line += f" <font color='#6F7A86'>({_p(meta)})</font>"
-        if s.get("link"):
-            line += f" <link href='{escape(s['link'])}' color='#EF3124'>оригинал</link>"
+        if _href(s.get("link")):
+            line += f" <link href='{_href(s['link'])}' color='#EF3124'>оригинал</link>"
         rows.append(Paragraph(line, st["src"]))
     return rows
 
@@ -160,7 +164,7 @@ def insight_pdf(d: dict) -> bytes:
              Spacer(1, 6)]
     if ev.get("title"):
         src = f"{_p(ev.get('source_tag') or '')}, {_p(str(ev.get('published') or '')[:10])}"
-        link = f" · <link href='{escape(ev['link'])}' color='#EF3124'>читать оригинал новости</link>" if ev.get("link") else ""
+        link = f" · <link href='{_href(ev['link'])}' color='#EF3124'>читать оригинал новости</link>" if _href(ev.get("link")) else ""
         story.append(Paragraph(f"<b>Событие:</b> {_p(ev['title'])} <font color='#6F7A86'>({src})</font>{link}", st["body"]))
 
     wh = d.get("what_happened") or {}
