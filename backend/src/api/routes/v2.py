@@ -8,12 +8,16 @@ from __future__ import annotations
 import json
 import contextvars
 import functools
+import hashlib
+import hmac
+import os
+import secrets
 import re
 import threading
 import time
 import uuid
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 import pandas as pd
@@ -22,9 +26,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
-from ...agent.insight_agent import INSIGHTS_DIR, InsightAgent, ask, find_insight, load_insight, save_insight
+from ...agent.insight_agent import INSIGHTS_DIR, InsightAgent, ask, find_insight, find_snapshot, load_insight, save_insight
 from ...agent.llm import AgentLLM
 from ...agent.tools import AUDIT_FILE, REGISTRY
+from ...core import actions as acts
 from ...core.context import build_context, fmt_rub
 from ...core.data import DATA_DIR, RUNTIME_DIR, clean, get_store
 from ...core.news_service import REFRESH_STATUS, add_user_event, all_events, get_event, refresh_rss
@@ -60,17 +65,82 @@ DEMO_TARGETS = [
 # проверены при входе в интернет-банк; здесь — мок профиля и проверка, что компания входит в список пользователя.
 # Интерфейс присылает заголовок X-Qleap-Scope: «mine» — только свои компании, «all» — демо-режим жюри (вся база).
 ACCESS_SCOPE: contextvars.ContextVar[str] = contextvars.ContextVar("qleap_scope", default="all")
-DEMO_USER = {"id": "user-demo", "name": "Иванов Виктор Петрович", "short": "Иванов В. П.", "initials": "ИВ"}
-DEMO_ROLE = "cfo"  # роль демо-пользователя фиксирована: финансовый директор
+# Демо-учётки интернет-банка (вымышленные физлица): у каждой свой набор компаний и роль по умолчанию.
+# Компании подобраны из данных кейса: демо-набор отраслей и компании одной группы.
+CURRENT_USER: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("qleap_user", default=None)
+DEMO_PASSWORD = os.environ.get("QLEAP_DEMO_PASSWORD", "alfa2026")
+_SECRET = (os.environ.get("QLEAP_SECRET") or secrets.token_hex(16)).encode()
+DEFAULT_LOGIN = "ivanov"
+USER_SPECS = [
+    # логин, ФИО, роль по умолчанию, какие компании видит
+    ("ivanov", "Иванов Виктор Петрович", "cfo", ("demo", None)),
+    ("petrova", "Петрова Анна Сергеевна", "owner", ("group", "Импорт из Китая")),
+    ("smirnov", "Смирнов Дмитрий Олегович", "treasurer", ("group", "Металлургия / сырьё")),
+    ("orlov", "Орлов Максим Андреевич", "ceo", ("one", "Транспорт и логистика")),
+    ("kuznetsova", "Кузнецова Елена Игоревна", "accountant", ("one", "Ритейл")),
+]
+DEMO_ROLE = "cfo"
+
+
+def _initials(name: str) -> str:
+    p = name.split()
+    return (p[0][:1] + (p[1][:1] if len(p) > 1 else "")).upper()
 
 
 @functools.lru_cache(maxsize=1)
-def _user_companies_cached(source: str) -> tuple:
-    return tuple(_pick_demo())
+def _users_cached(source: str) -> tuple:
+    demo = _pick_demo()
+    by_label = {x["demo_label"]: x for x in demo}
+    df = get_store().profiles
+    out = []
+    for login, name, role, (kind, label) in USER_SPECS:
+        if kind == "demo":
+            comps = demo
+        elif kind == "one":
+            comps = [by_label[label]] if label in by_label else demo[:1]
+        else:  # головная часть группы компании: 4 крупнейших юрлица
+            head = by_label.get(label) or demo[0]
+            gid = df.loc[head["id"]].get("GROUP_ID") if "GROUP_ID" in df.columns else None
+            rows = df[df["GROUP_ID"] == gid].sort_values("REVENUE_COMPANY", ascending=False).head(4) if gid is not None else df.loc[[head["id"]]]
+            comps = []
+            for _, r in rows.iterrows():
+                it = _company_item(r)
+                it["demo_label"] = by_label[label]["demo_label"] if it["id"] == head["id"] else short_okved(it.get("okved"))
+                comps.append(it)
+            if head["id"] not in {c["id"] for c in comps}:
+                comps.insert(0, head)
+        short_name = f"{name.split()[0]} {name.split()[1][0]}. {name.split()[2][0]}."
+        out.append({"login": login, "name": name, "short": short_name, "initials": _initials(name), "role": role,
+                    "role_label": ROLE_LENSES[role]["label"], "companies": comps})
+    return tuple(out)
+
+
+def short_okved(name) -> str:
+    n = str(name or "Компания группы")
+    return n if len(n) <= 34 else n[:33].rstrip() + "…"
+
+
+def demo_users() -> list[dict]:
+    return [dict(u, companies=[dict(c) for c in u["companies"]]) for u in _users_cached(get_store().source)]
+
+
+def make_token(login: str) -> str:
+    return f"{login}.{hmac.new(_SECRET, login.encode(), hashlib.sha256).hexdigest()[:32]}"
+
+
+def login_from_token(token: str) -> Optional[str]:
+    login, _, sig = (token or "").partition(".")
+    return login if sig and hmac.compare_digest(make_token(login), token) else None
+
+
+def current_user() -> dict:
+    login = CURRENT_USER.get() or DEFAULT_LOGIN
+    users = demo_users()
+    return next((u for u in users if u["login"] == login), users[0])
 
 
 def user_companies() -> list[dict]:
-    return [dict(x) for x in _user_companies_cached(get_store().source)]
+    return current_user()["companies"]
 
 
 def _check_uid(uid: str) -> None:
@@ -174,11 +244,271 @@ def _pick_demo() -> list[dict]:
     return picks
 
 
+@router.get("/sources")
+def news_sources():
+    """Источники живого потока: уровень доверия, итог последнего опроса, сколько новостей пришло,
+    сколько попало в ленту, сколько склеено как повторы и сколько ушло в шум."""
+    from ...core.news_service import is_noise
+    from ...news.rss_parser import RSS_FEEDS, feed_enabled, load_feed_health
+    events = all_events(include_demo=False)
+    live, dup, noise = Counter(), Counter(), Counter()
+    for e in events:
+        sid = e.get("source")
+        (dup if e.get("duplicate_of") else live)[sid] += 1
+        if is_noise(e) and not e.get("duplicate_of"):
+            noise[sid] += 1
+    health = load_feed_health()
+    items = []
+    for sid, cfg in RSS_FEEDS.items():
+        h = health.get(sid) or {}
+        on = feed_enabled(sid)
+        items.append({"id": sid, "title": cfg["title"], "tag": cfg["tag"], "home": cfg.get("home"), "trust": cfg["trust"],
+                      "lang": cfg.get("lang", "ru"), "enabled": on, "off_reason": None if on else cfg.get("off_reason"),
+                      "status": "off" if not on else ("ok" if h.get("ok") else "error" if h else "wait"),
+                      "error": h.get("error"), "polled_at": h.get("polled_at"), "ms": h.get("ms"),
+                      "received": h.get("received"), "offtopic": h.get("offtopic"),
+                      "events": live.get(sid, 0), "merged": dup.get(sid, 0), "noise": noise.get(sid, 0)})
+    market = [e for e in events if e.get("kind") == "market"]
+    demo = [e for e in all_events(include_demo=True) if e.get("is_synthetic")]
+    return {"refresh": REFRESH_STATUS, "items": items, "market_events": len(market), "demo_events": len(demo),
+            "live_events": sum(live.values()), "merged": sum(dup.values()), "noise": sum(noise.values())}
+
+
+# ---------------------------------------------------------------- «Мои действия» и обращения в банк
+def _my_scope() -> Optional[set[str]]:
+    """Компании, чьи действия видит пользователь; None — демо-режим «все компании базы»."""
+    return {x["id"] for x in user_companies()} if ACCESS_SCOPE.get() == "mine" else None
+
+
+def _event_title(event_id: Optional[str]) -> str:
+    ev = get_event(event_id) if event_id else None
+    return ev["title"] if ev else ""
+
+
+class TaskIn(BaseModel):
+    company_id: str
+    text: str = Field(..., min_length=3, max_length=500)
+    owner: str = Field("", max_length=60)
+    due: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    priority: Optional[str] = None
+    event_id: Optional[str] = Field(None, max_length=80)
+    insight_id: Optional[str] = Field(None, max_length=80)
+
+
+class TaskPatch(BaseModel):
+    status: Optional[str] = Field(None, pattern="^(todo|doing|done)$")
+    owner: Optional[str] = Field(None, max_length=60)
+    due: Optional[str] = Field(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
+
+
+@router.get("/tasks")
+def list_tasks():
+    """Действия по всем компаниям пользователя: открытые сверху, по сроку."""
+    return {"tasks": acts.list_tasks(_my_scope()), "statuses": {"todo": "Сделать", "doing": "В работе", "done": "Готово"}}
+
+
+@router.post("/tasks")
+def create_task(body: TaskIn):
+    _check_uid(body.company_id)
+    task, dup = acts.add_task(body.company_id, body.text.strip(), owner=body.owner.strip(),
+                              due=body.due or acts.default_due(body.priority), event_id=body.event_id or "",
+                              event_title=_event_title(body.event_id), insight_id=body.insight_id or "",
+                              created_by=current_user()["login"])
+    return {"task": task, "duplicate": dup}
+
+
+@router.patch("/tasks/{task_id}")
+def patch_task(task_id: int, body: TaskPatch):
+    task = acts.update_task(task_id, _my_scope(), status=body.status,
+                            owner=None if body.owner is None else body.owner.strip(), due=body.due)
+    if not task:
+        raise HTTPException(404, "Действие не найдено")
+    return {"task": task}
+
+
+@router.delete("/tasks/{task_id}")
+def remove_task(task_id: int):
+    if not acts.delete_task(task_id, _my_scope()):
+        raise HTTPException(404, "Действие не найдено")
+    return {"ok": True}
+
+
+class RequestIn(BaseModel):
+    company_id: str
+    kind: str = Field(..., pattern="^(manager|callback|application)$")
+    product: str = Field("", max_length=200)
+    comment: str = Field("", max_length=1000)
+    event_id: Optional[str] = Field(None, max_length=80)
+
+
+class RequestPatch(BaseModel):
+    status: str = Field(..., pattern="^(accepted|resolved|cancelled)$")
+
+
+@router.get("/requests")
+def list_requests():
+    """Мои обращения в банк: номер, тип, продукт, событие, статус."""
+    return {"items": acts.list_requests(_my_scope()), "statuses": acts.REQUEST_STATUS}
+
+
+@router.post("/requests")
+def create_request(body: RequestIn):
+    """Обращение к менеджеру после разбора. В прототипе сохраняется; в банке уходит в CRM менеджеру клиента."""
+    _check_uid(body.company_id)
+    req = acts.add_request(body.company_id, body.kind, product=body.product.strip(), comment=body.comment.strip(),
+                           event_id=body.event_id or "", event_title=_event_title(body.event_id),
+                           created_by=current_user()["login"])
+    return {"request": req, "message": "Менеджер свяжется в течение рабочего дня. В демо обращение сохранено со статусом «принято»."}
+
+
+@router.patch("/requests/{req_id}")
+def patch_request(req_id: int, body: RequestPatch):
+    req = acts.update_request(req_id, _my_scope(), body.status)
+    if not req:
+        raise HTTPException(404, "Обращение не найдено")
+    return {"request": req}
+
+
+_VIEW_CHANGE = re.compile(r"мен(яем|яет) (наш )?взгляд|пересматрива|повыша(ем|ет) (наш )?прогноз|понижа(ем|ет) (наш )?прогноз|"
+                          r"улучша(ем|ет) прогноз|ухудша(ем|ет) прогноз|смещает прогноз", re.I)
+
+
+@router.get("/forecasts")
+def bank_forecasts(company_id: str, limit_topics: int = Query(6, ge=1, le=12)):
+    """Позиция Альфа-Банка по темам, к которым чувствительна компания: тезисы отчётов ЦМИ по датам
+    и отметка «банк изменил взгляд», если в тексте отчёта прямо сказано о пересмотре прогноза."""
+    _check_uid(company_id)
+    ctx = build_context(company_id)
+    topics = []
+    for e in ctx["exposures"][:limit_topics]:
+        hits = search_corpus(e["label"], kind="bank")["bank"]
+        seen, views = set(), []
+        for b in hits:
+            if not b.get("has_view") or b["title"] in seen:
+                continue
+            seen.add(b["title"])
+            views.append({"title": b["title"], "date": b.get("date"), "stale": b.get("stale"), "quote": b["snippet"][:320],
+                          "changed": bool(_VIEW_CHANGE.search(b.get("text") or b["snippet"]))})
+        if views:
+            views.sort(key=lambda v: str(v.get("date") or ""), reverse=True)
+            topics.append({"factor": e["factor"], "label": e["label"], "short": e.get("short"), "weight": e["weight"],
+                           "direction": e.get("direction_text"), "views": views[:4]})
+    return {"company_id": company_id, "topics": topics,
+            "changed": [{"topic": t["short"] or t["label"], **v} for t in topics for v in t["views"] if v["changed"]][:5]}
+
+
+def _rate_view() -> Optional[str]:
+    """Свежий тезис Альфа-Банка о ключевой ставке — целыми предложениями, не длиннее ~220 символов."""
+    hit = next((b for b in search_corpus("ключевая ставка прогноз", kind="bank")["bank"]
+                if b.get("has_view") and not b.get("stale")), None)
+    if not hit:
+        return None
+    text, out = re.sub(r"\s+", " ", hit["snippet"]).strip(), ""
+    for sent in re.split(r"(?<=[.!?])\s+", text):
+        if out and len(out) + len(sent) > 220:
+            break
+        out = f"{out} {sent}".strip()
+    return f"Альфа-Банк, {hit.get('date')}: {out[:240]}"
+
+
+@router.get("/digest")
+def digest(company_id: str, period: str = Query("week", pattern="^(day|week)$"), role: Optional[str] = None,
+           demo: bool = True):
+    """Дайджест под роль за день или неделю без LLM: главное, цифры периода, сроки вступления в силу,
+    сюжеты из нескольких источников и пересмотры прогнозов Альфа-Банка."""
+    _check_uid(company_id)
+    role = _role(role)
+    ctx = build_context(company_id, role=role)
+    now = now_utc()
+    ranked = [x for x in rank_events(ctx, all_events(include_demo=demo), now=now, diverse=False) if x["relevance"] >= 45]
+    fresh = [x for x in ranked if in_window([x["event"]], period, now)]
+    top = (fresh or ranked)[:5]
+    today = now.date().isoformat()
+    dates = sorted(({"date": d, "days": (datetime.fromisoformat(d).date() - now.date()).days, "event_id": x["event"]["id"],
+                     "title": x["event"]["title"]} for x in ranked for d in x["event"].get("effective_dates") or [] if d >= today),
+                   key=lambda z: z["date"])
+    stories = [{"event_id": x["event"]["id"], "title": x["event"]["title"],
+                "sources": sorted({a.get("source_tag") for a in x["event"]["also_reported_by"]} | {x["event"].get("source_tag")} - {None})}
+               for x in (fresh or ranked) if len(x["event"].get("also_reported_by") or []) >= 1][:3]
+    counts = Counter(x["impact"] for x in fresh)
+    return {
+        "period": period, "role": role, "role_label": ROLE_LENSES[role]["label"], "focus": ROLE_LENSES[role].get("focus", ""),
+        "company": ctx["company"], "quiet": not fresh,
+        "counts": {k: counts.get(k, 0) for k in ("risk", "opportunity", "mixed", "watch")},
+        "top": [{"event_id": x["event"]["id"], "title": x["event"]["title"], "published": x["event"].get("published"),
+                 "impact": x["impact"], "relevance": x["relevance"], "why": x.get("why"),
+                 "demo": bool(x["event"].get("is_synthetic"))} for x in top],
+        "dates": dates[:5], "stories": stories,
+        "bank_revisions": list({r["title"]: r for r in reversed(bank_forecasts(company_id, limit_topics=6)["changed"])}.values())[::-1][:3],
+    }
+
+
+@router.get("/calendar")
+def calendar(company_id: Optional[str] = None, days: int = Query(90, ge=7, le=366), demo: bool = True):
+    """Календарь компании на горизонт: заседания Банка России по ставке (с позицией Альфа-Банка), даты вступления
+    в силу норм и изменений из новостей, которые касаются компании, и сроки «Моих действий» (просроченные тоже)."""
+    try:
+        cal = json.loads((DATA_DIR / "calendar" / "cbr_meetings.json").read_text(encoding="utf-8"))
+    except Exception:
+        cal = {}
+    today = datetime.now().date().isoformat()
+    until = (datetime.now().date() + timedelta(days=days)).isoformat()
+    meetings = [m if isinstance(m, dict) else {"date": m} for m in cal.get("meetings", [])]
+    meetings = [m for m in meetings if today <= m["date"] <= until]
+    view = _rate_view() if meetings else None
+    items = [{"date": m["date"], "kind": "cbr", "note": view,
+              "title": "Решение Банка России по ключевой ставке" + (" и среднесрочный прогноз" if m.get("core") else "")}
+             for m in meetings]
+    if company_id:
+        _check_uid(company_id)
+        upcoming = lambda e: [d for d in e.get("effective_dates") or [] if today <= d <= until]  # noqa: E731
+        dated = [e for e in all_events(include_demo=demo) if not e.get("duplicate_of") and upcoming(e)]
+        for x in rank_events(build_context(company_id), dated, now=now_utc(), diverse=False) if dated else []:
+            if x["relevance"] >= 30:  # только то, что касается компании
+                items.append({"date": upcoming(x["event"])[0], "kind": "norm", "title": x["event"]["title"],
+                              "note": x.get("why"), "event_id": x["event"]["id"], "impact": x["impact"],
+                              "relevance": x["relevance"], "demo": bool(x["event"].get("is_synthetic"))})
+        for t in acts.list_tasks(_my_scope()):
+            if t["company_id"] == company_id and t["status"] != "done" and t.get("due") and t["due"] <= until:
+                items.append({"date": t["due"], "kind": "task", "title": t["text"], "task_id": t["id"],
+                              "note": f"Исполнитель: {t['owner']}" if t.get("owner") else "", "late": t["due"] < today,
+                              "event_id": t.get("event_id") or None})
+    items.sort(key=lambda x: (x["date"], ["task", "cbr", "norm"].index(x["kind"])))
+    return {"today": today, "until": until, "horizon_days": days, "items": items,
+            "source": cal.get("source"), "source_url": cal.get("source_url")}
+
+
+@router.get("/demo-users")
+def list_demo_users():
+    """Демо-учётки для экрана входа (пароль у всех один — см. README)."""
+    return {"password_hint": "alfa2026", "items": [
+        {"login": u["login"], "name": u["name"], "initials": u["initials"], "role": u["role"], "role_label": u["role_label"],
+         "companies": [c.get("demo_label") or c.get("okved") for c in u["companies"]]} for u in demo_users()],
+        "roles": {k: v["label"] for k, v in ROLE_LENSES.items()}}
+
+
+class LoginIn(BaseModel):
+    login: str = Field(..., max_length=40)
+    password: str = Field(..., max_length=100)
+
+
+@router.post("/login")
+def login(body: LoginIn):
+    """Вход демо-учёткой. В продукте вход выполняет интернет-банк; здесь — мок с подписанным токеном."""
+    user = next((u for u in demo_users() if u["login"] == body.login.strip().lower()), None)
+    if user is None or not hmac.compare_digest(body.password, DEMO_PASSWORD):
+        raise HTTPException(401, "Неверный логин или пароль")
+    return {"token": make_token(user["login"]), "login": user["login"], "role": user["role"]}
+
+
 @router.get("/me")
 def me():
     """Профиль пользователя: физлицо и компании, к которым у него есть доступ (мок интернет-банка)."""
-    return {"user": DEMO_USER, "auth": "Полномочия подтверждены при входе в интернет-банк Альфа-Бизнес",
-            "role": DEMO_ROLE, "companies": user_companies()}
+    u = current_user()
+    return {"user": {"id": u["login"], "name": u["name"], "short": u["short"], "initials": u["initials"]},
+            "auth": "Полномочия подтверждены при входе в интернет-банк Альфа-Бизнес",
+            "role": u["role"], "role_label": u["role_label"], "companies": u["companies"],
+            "roles": {k: v["label"] for k, v in ROLE_LENSES.items()}}
 
 
 _PF_CACHE: dict[tuple, tuple] = {}
@@ -194,7 +524,7 @@ def portfolio(period: str = Query(DEFAULT_PERIOD), demo: bool = True, limit: int
     now = now_utc()
     events = in_window(all_ev, period, now)
     # 7 компаний × ранжирование ≈ 1,5 с: результат кешируем до обновления новостей (и не дольше 5 минут)
-    ckey = (period, demo, limit, len(events), max((e.get("id") or "" for e in events), default=""))
+    ckey = (current_user()["login"], period, demo, limit, len(events), max((e.get("id") or "" for e in events), default=""))
     hit = _PF_CACHE.get(ckey)
     if hit and time.time() - hit[0] < 300:
         return {**hit[1], "elapsed_ms": int((time.time() - t0) * 1000), "cached": True}
@@ -281,7 +611,7 @@ def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=
                    "event": {k: x["event"].get(k) for k in
                              ("id", "title", "summary", "source_tag", "link", "published", "kind",
                               "is_synthetic", "category", "factors", "sectors", "importance", "numbers",
-                              "also_reported_by")}}
+                              "also_reported_by", "effective_dates")}}
                   for x in top],
         "elapsed_ms": int((time.time() - t0) * 1000),
     }
@@ -468,6 +798,10 @@ def create_insight(body: InsightIn):
         cached = find_insight(body.company_id, body.event_id, role)
         if cached:
             return cached
+    if not body.offline and not body.refresh and not AgentLLM().available:
+        snap = find_snapshot(body.company_id, body.event_id, role)
+        if snap:
+            return snap
     if body.offline or body.sync or not AgentLLM().available:
         return InsightAgent(llm=AgentLLM(force_offline=body.offline)).run(
             body.company_id, body.event_id, role=role, status="final")
@@ -604,7 +938,25 @@ def metrics():
             "positive_share": avg([1.0 if f["rating"] > 0 else 0.0 for f in fb]),
             "by_section": dict(Counter(f.get("section") or "общая" for f in fb if f["rating"] < 0)),
         },
+        "offline_eval": _read_json(DATA_DIR / "eval" / "baseline.json"),
+        "judges": _judges_summary(),
     }
+
+
+def _read_json(path) -> Optional[dict]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _judges_summary() -> Optional[dict]:
+    """Итоги независимых LLM-судей (scripts/llm_judge.py), если их запускали."""
+    j = _read_json(DATA_DIR / "eval" / "judges.json")
+    if not j:
+        return None
+    return {k: j.get(k) for k in ("generated_at", "insights", "axes", "summary", "cost_rub")} | {
+        "issues": [i for r in j.get("rows", []) for i in r.get("issues", [])][:8]}
 
 
 @router.post("/news/refresh")

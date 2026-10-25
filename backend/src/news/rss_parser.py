@@ -6,15 +6,12 @@
   - Бесплатно и без API-ключей.
   - Релевантно для бизнес-сценариев клиентов Альфа-Бизнеса.
 
-Источники (можно расширять):
-  - ЦБ РФ: пресс-релизы по ДКП, валюте, банкам
-  - Минфин: бюджетные новости
-  - banki.ru: новости банковского сектора
-  - РБК Бизнес: общие бизнес-новости
-  - ТАСС: экономика (если RSS доступен)
+Источники (RSS_FEEDS ниже, новый источник — одна строка): регуляторы и органы власти, информагентства,
+деловые СМИ и отраслевые рубрики под отрасли клиентов; у каждого — уровень доверия trust.
 
 Кеш:
-  data/news_cache/feed_<source>.json — последние N новостей по каждому источнику.
+  data/news_cache/feed_<source>.json — последние N новостей по каждому источнику;
+  data/news_cache/feed_health.json — итог последнего опроса каждого фида (для страницы «Источники»).
 
 Соблюдение правил (по ответу организаторов msg 8053 от 21.10 16:08):
   "Вы можете самостоятельно выбирать источники. Главное — соблюдать правила
@@ -29,6 +26,7 @@ import json
 import os
 import re
 import sys
+import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -40,6 +38,16 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 NEWS_CACHE_DIR = PROJECT_ROOT / "data" / "news_cache"
 # Накопительный архив всех когда-либо скачанных новостей (для разметки и оценки фильтра шума).
 NEWS_ARCHIVE = PROJECT_ROOT / "data" / "news_archive" / "news_archive.jsonl"
+# Итог последнего опроса по каждому фиду: время, ответ, сколько пришло и сколько отсеяно не по теме.
+FEED_HEALTH_FILE = NEWS_CACHE_DIR / "feed_health.json"
+FEED_HEALTH: dict[str, dict] = {}
+
+
+def load_feed_health() -> dict[str, dict]:
+    try:
+        return json.loads(FEED_HEALTH_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def append_to_archive(items: list) -> int:
@@ -65,51 +73,103 @@ def append_to_archive(items: list) -> int:
             added += 1
     return added
 
-# Источники RSS. URL проверены — это публичные фиды.
-# Если какой-то фид упадёт, парсер просто пропустит его и продолжит.
+# Источники RSS: только публичные фиды. Если фид не ответит, парсер пропустит его и продолжит.
+# trust — уровень доверия, показывается в интерфейсе и влияет на обработку:
+#   official — регулятор и органы власти: событие не уходит в шум, даже если правила не нашли фактор;
+#   agency   — информагентства: быстро и фактологично;
+#   media    — деловые и отраслевые СМИ: контекст, мнения, прогнозы.
+# tag — подпись на карточке (бренд), title — точное название фида на странице «Источники».
+def _feed(url, tag, trust, title=None, category="business", home=None, **kw):
+    return {"url": url, "tag": tag, "title": title or tag, "trust": trust, "category": category,
+            "home": home, **kw}
+
+
+_VED = "https://www.vedomosti.ru"
+_KOM = "https://www.kommersant.ru"
 RSS_FEEDS = {
-    # ---- Регуляторы и органы власти (публичная официальная информация) ----
-    "cbr_press": {"timeout": 30, "url": "http://www.cbr.ru/rss/RssPress", "tag": "ЦБ РФ", "category": "regulator",
-                  "home": "https://www.cbr.ru"},
-    "cbr_events": {"timeout": 30, "url": "http://www.cbr.ru/rss/eventrss", "tag": "ЦБ РФ", "category": "regulator",
-                   "home": "https://www.cbr.ru"},
-    "cbr_news": {"timeout": 30, "url": "http://www.cbr.ru/rss/RssNews", "tag": "ЦБ РФ", "category": "regulator",
-                 "home": "https://www.cbr.ru"},
-    "government": {"url": "http://government.ru/all/rss/", "alt": ["http://government.ru/news/rss/"],
-                   "tag": "Правительство РФ", "category": "regulator", "home": "http://government.ru"},
-    "regulation": {"enabled": False, "url": "https://regulation.gov.ru/rss", "alt": ["https://regulation.gov.ru/projects/rss"],
-                   "tag": "Проекты НПА (regulation.gov.ru)", "category": "regulator",
-                   "home": "https://regulation.gov.ru"},
-    "minfin_news": {"enabled": False, "url": "https://minfin.gov.ru/common/rss/", "alt": ["https://minfin.gov.ru/ru/press-center/?rss=Y"],
-                    "tag": "Минфин", "category": "regulator", "home": "https://minfin.gov.ru"},
-    "economy": {"enabled": False, "url": "https://www.economy.gov.ru/material/news/rss/", "tag": "Минэкономразвития",
-                "category": "regulator", "home": "https://www.economy.gov.ru"},
-    "minpromtorg": {"enabled": False, "url": "https://minpromtorg.gov.ru/press-centre/news/rss/", "tag": "Минпромторг",
-                    "category": "regulator", "home": "https://minpromtorg.gov.ru"},
-    "mcx": {"enabled": False, "url": "https://mcx.gov.ru/press-service/news/rss/", "tag": "Минсельхоз", "category": "regulator",
-            "home": "https://mcx.gov.ru"},
-    "fas": {"enabled": False, "url": "https://fas.gov.ru/news.rss", "tag": "ФАС", "category": "regulator", "home": "https://fas.gov.ru"},
-    "rosstat": {"enabled": False, "url": "https://rosstat.gov.ru/folder/313/rss", "tag": "Росстат", "category": "statistics",
-                "home": "https://rosstat.gov.ru"},
-    # ---- Деловые СМИ: официальные RSS-экспорты ----
-    "interfax": {"url": "https://www.interfax.ru/rss.asp", "tag": "Интерфакс", "category": "business",
-                 "home": "https://www.interfax.ru"},
-    "rbc_news": {"url": "https://rssexport.rbc.ru/rbcnews/news/30/full.rss", "tag": "РБК", "category": "business",
-                 "home": "https://www.rbc.ru"},
-    "kommersant_economy": {"url": "https://www.kommersant.ru/RSS/section-economics.xml",
-                           "alt": ["https://www.kommersant.ru/RSS/news.xml"], "tag": "Коммерсантъ",
-                           "category": "business", "home": "https://www.kommersant.ru"},
-    "tass": {"url": "https://tass.ru/rss/v2.xml", "tag": "ТАСС", "category": "business", "home": "https://tass.ru"},
-    "ria_economy": {"enabled": False, "url": "https://ria.ru/export/rss2/economy/index.xml", "tag": "РИА Новости",
-                    "category": "business", "home": "https://ria.ru"},
-    "prime": {"url": "https://1prime.ru/export/rss2/index.xml", "tag": "ПРАЙМ", "category": "business",
-              "home": "https://1prime.ru"},
-    "vedomosti": {"url": "https://www.vedomosti.ru/rss/rubric/economics", "alt": ["https://www.vedomosti.ru/rss/news"],
-                  "tag": "Ведомости", "category": "business", "home": "https://www.vedomosti.ru"},
+    # ---- Регуляторы и органы власти ----
+    "cbr_press": _feed("http://www.cbr.ru/rss/RssPress", "ЦБ РФ", "official", "Банк России — пресс-релизы",
+                       "regulator", "https://www.cbr.ru", timeout=30),
+    "cbr_events": _feed("http://www.cbr.ru/rss/eventrss", "ЦБ РФ", "official", "Банк России — события",
+                        "regulator", "https://www.cbr.ru", timeout=30),
+    "cbr_news": _feed("http://www.cbr.ru/rss/RssNews", "ЦБ РФ", "official", "Банк России — новости",
+                      "regulator", "https://www.cbr.ru", timeout=30),
+    "government": _feed("http://government.ru/all/rss/", "Правительство РФ", "official", "Правительство России",
+                        "regulator", "http://government.ru", alt=["http://government.ru/news/rss/"]),
+    "kremlin": _feed("http://kremlin.ru/events/all/feed", "Президент России", "official", "Президент России — события",
+                     "regulator", "http://kremlin.ru", enabled=False,
+                     off_reason="много протокольных новостей; включается при необходимости"),
+    "regulation": _feed("https://regulation.gov.ru/rss", "Проекты НПА", "official", "Проекты НПА (regulation.gov.ru)",
+                        "regulator", "https://regulation.gov.ru", alt=["https://regulation.gov.ru/projects/rss"],
+                        enabled=False),
+    "minfin_news": _feed("https://minfin.gov.ru/common/rss/", "Минфин", "official", category="regulator",
+                         home="https://minfin.gov.ru", alt=["https://minfin.gov.ru/ru/press-center/?rss=Y"], enabled=False),
+    "economy": _feed("https://www.economy.gov.ru/material/news/rss/", "Минэкономразвития", "official",
+                     category="regulator", home="https://www.economy.gov.ru", enabled=False),
+    "minpromtorg": _feed("https://minpromtorg.gov.ru/press-centre/news/rss/", "Минпромторг", "official",
+                         category="regulator", home="https://minpromtorg.gov.ru", enabled=False),
+    "mcx": _feed("https://mcx.gov.ru/press-service/news/rss/", "Минсельхоз", "official", category="regulator",
+                 home="https://mcx.gov.ru", enabled=False),
+    "fas": _feed("https://fas.gov.ru/news.rss", "ФАС", "official", category="regulator", home="https://fas.gov.ru",
+                 enabled=False),
+    "rosstat": _feed("https://rosstat.gov.ru/folder/313/rss", "Росстат", "official", category="statistics",
+                     home="https://rosstat.gov.ru", enabled=False),
+    # ---- Информагентства ----
+    "interfax": _feed("https://www.interfax.ru/rss.asp", "Интерфакс", "agency", home="https://www.interfax.ru"),
+    "tass": _feed("https://tass.ru/rss/v2.xml", "ТАСС", "agency", home="https://tass.ru"),
+    "ria": _feed("https://ria.ru/export/rss2/archive/index.xml", "РИА Новости", "agency", home="https://ria.ru",
+                 alt=["https://ria.ru/export/rss2/economy/index.xml"]),
+    "prime": _feed("https://1prime.ru/export/rss2/index.xml", "ПРАЙМ", "agency", home="https://1prime.ru"),
+    # ---- Деловые СМИ ----
+    "rbc_news": _feed("https://rssexport.rbc.ru/rbcnews/news/30/full.rss", "РБК", "media", home="https://www.rbc.ru"),
+    "kommersant_economy": _feed(f"{_KOM}/RSS/section-economics.xml", "Коммерсантъ", "media", "Коммерсантъ — экономика",
+                                home=_KOM),
+    "kommersant_business": _feed(f"{_KOM}/RSS/section-business.xml", "Коммерсантъ", "media", "Коммерсантъ — бизнес",
+                                 home=_KOM),
+    "kommersant_finance": _feed(f"{_KOM}/RSS/section-finance.xml", "Коммерсантъ", "media", "Коммерсантъ — финансы",
+                                home=_KOM),
+    "kommersant": _feed(f"{_KOM}/RSS/news.xml", "Коммерсантъ", "media", "Коммерсантъ — главное", home=_KOM),
+    "vedomosti": _feed(f"{_VED}/rss/rubric/economics", "Ведомости", "media", "Ведомости — экономика", home=_VED),
+    "vedomosti_news": _feed(f"{_VED}/rss/news", "Ведомости", "media", "Ведомости — главное", home=_VED),
+    "lenta_economics": _feed("https://lenta.ru/rss/news/economics", "Лента.ру", "media", "Лента.ру — экономика",
+                             home="https://lenta.ru"),
+    "rg": _feed("https://rg.ru/xml/index.xml", "Российская газета", "media", home="https://rg.ru"),
+    "pnp": _feed("https://www.pnp.ru/rss/index.xml", "Парламентская газета", "media", "Парламентская газета — законы",
+                 home="https://www.pnp.ru"),
+    "banki": _feed("https://www.banki.ru/xml/news.rss", "Банки.ру", "media", "Банки.ру — новости",
+                   home="https://www.banki.ru"),
+    "frank": _feed("https://frankmedia.ru/feed", "Frank Media", "media", "Frank Media — банки и финансы",
+                   home="https://frankmedia.ru"),
+    # ---- Отраслевые: под отрасли клиентов (недвижимость, ритейл, промышленность, ТЭК, логистика, агро, ИТ, стройка) ----
+    "vedomosti_realty": _feed(f"{_VED}/rss/rubric/realty", "Ведомости", "media", "Ведомости — недвижимость", home=_VED),
+    "vedomosti_retail": _feed(f"{_VED}/rss/rubric/business/retail", "Ведомости", "media",
+                              "Ведомости — потребительский рынок", home=_VED),
+    "vedomosti_industry": _feed(f"{_VED}/rss/rubric/business/industry", "Ведомости", "media",
+                                "Ведомости — промышленность", home=_VED),
+    "vedomosti_energy": _feed(f"{_VED}/rss/rubric/business/energy", "Ведомости", "media", "Ведомости — ТЭК", home=_VED),
+    "vedomosti_transport": _feed(f"{_VED}/rss/rubric/business/transport", "Ведомости", "media",
+                                 "Ведомости — транспорт и логистика", home=_VED),
+    "vedomosti_agro": _feed(f"{_VED}/rss/rubric/business/agriculture", "Ведомости", "media", "Ведомости — агробизнес",
+                            home=_VED),
+    "cnews": _feed("https://www.cnews.ru/inc/rss/news.xml", "CNews", "media", "CNews — ИТ-рынок",
+                   home="https://www.cnews.ru"),
+    "stroygaz": _feed("https://www.stroygaz.ru/rss/", "Строительная газета", "media", home="https://www.stroygaz.ru"),
+    # ---- Мировые (англоязычные): для ВЭД — Китай и ОАЭ. Выключены: правила классификатора русскоязычные,
+    # включать вместе с LLM-переводом заголовка (QLEAP_ENABLED_FEEDS=scmp_economy,...) ----
+    "scmp_economy": _feed("https://www.scmp.com/rss/12/feed", "SCMP", "media", "South China Morning Post — мировая экономика",
+                          home="https://www.scmp.com", lang="en", enabled=False, off_reason="англоязычный"),
+    "scmp_china_economy": _feed("https://www.scmp.com/rss/318421/feed", "SCMP", "media",
+                                "South China Morning Post — экономика Китая", home="https://www.scmp.com", lang="en",
+                                enabled=False, off_reason="англоязычный"),
+    "thenational_business": _feed("https://www.thenationalnews.com/arc/outboundfeeds/rss/category/business/?outputType=xml",
+                                  "The National", "media", "The National (ОАЭ) — бизнес",
+                                  home="https://www.thenationalnews.com", lang="en", enabled=False,
+                                  off_reason="англоязычный"),
 }
 
 # enabled=False — источник не ответил при проверке 24.10.2026 (403/503/таймаут/SSL; часть госсайтов
-# недоступна из-за пределов РФ или требует сертификат НУЦ Минцифры). scripts/check_sources.py
+# недоступна из-за пределов РФ или требует сертификат НУЦ Минцифры). Эти же сайты не подключены и в других
+# решениях кейса: регуляторные новости приходят через ЦБ, Правительство, Интерфакс, ТАСС и Парламентскую газету. scripts/check_sources.py
 # проверяет и их; включить обратно — QLEAP_ENABLED_FEEDS=economy,rosstat,...
 DISABLED_FEEDS = set(filter(None, os.environ.get("QLEAP_DISABLED_FEEDS", "").split(",")))
 ENABLED_FEEDS = set(filter(None, os.environ.get("QLEAP_ENABLED_FEEDS", "").split(",")))
@@ -127,7 +187,7 @@ def feed_enabled(sid: str) -> bool:
     return cfg.get("enabled", True) or sid in ENABLED_FEEDS
 UA = "Mozilla/5.0 (compatible; QLeapNewsBot/1.0; +hackathon prototype)"
 # Честный User-Agent бота + обычные заголовки; блокировки сайтов не обходим.
-HEADERS = {"User-Agent": UA, "Accept": "application/rss+xml, application/xml, text/xml, text/html;q=0.8, */*;q=0.5",
+HEADERS = {"User-Agent": UA, "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5",
            "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.5"}
 
 
@@ -148,6 +208,16 @@ class NewsItem:
         return asdict(self)
 
 
+def _parse_feed(raw: bytes):
+    """Разбор ленты. Некоторые сайты отдают её оборванной (без закрывающих тегов): тогда берём целые <item> до обрыва."""
+    parsed = feedparser.parse(raw)
+    end = raw.rfind(b"</item>")
+    if not parsed.bozo or end < 0:
+        return parsed
+    cut = feedparser.parse(raw[:end + 7] + b"</channel></rss>")
+    return cut if cut.entries else parsed
+
+
 def parse_one_feed(
     source_id: str, feed_config: dict, timeout: int = 15
 ) -> list[NewsItem]:
@@ -159,31 +229,48 @@ def parse_one_feed(
     # feedparser сам делает HTTP-запрос без таймаута, поэтому скачиваем requests'ом.
     import requests
 
-    parsed = None
+    parsed, error = None, None
+    t0 = time.time()
+    health = {"polled_at": datetime.now().isoformat(timespec="seconds"), "ok": False}
     for url in [feed_config["url"]] + list(feed_config.get("alt", [])):
         try:
-            r = requests.get(url, timeout=feed_config.get("timeout", timeout), headers=HEADERS)
+            r = requests.get(url, timeout=feed_config.get("timeout", timeout), headers=HEADERS, allow_redirects=True)
+            if r.status_code >= 500:  # временный сбой сайта — одна повторная попытка
+                time.sleep(1)
+                r = requests.get(url, timeout=feed_config.get("timeout", timeout), headers=HEADERS, allow_redirects=True)
             if r.status_code != 200:
-                print(f"  [{source_id}] HTTP {r.status_code}: {url}")
+                error = f"HTTP {r.status_code}"
+                print(f"  [{source_id}] {error}: {url}")
                 continue
-            candidate = feedparser.parse(r.content)
+            candidate = _parse_feed(r.content)
             if candidate.entries:
                 parsed = candidate
                 break
+            error = "пустой фид"
             print(f"  [{source_id}] пустой фид: {url}")
         except Exception as exc:
+            name = type(exc).__name__
+            error = "таймаут" if "Timeout" in name else "ошибка SSL" if "SSL" in name else "нет соединения"
             print(f"  [{source_id}] ERROR {url}: {exc}")
+    health["ms"] = int((time.time() - t0) * 1000)
+    FEED_HEALTH[source_id] = health
     if parsed is None:
+        health["error"] = error or "нет ответа"
         return items
 
     if parsed.bozo and not parsed.entries:
         print(f"  [{source_id}] Bozo: {parsed.bozo_exception}")
         return items
 
+    offtopic = 0
     for entry in parsed.entries[:30]:  # берём до 30 последних
         title = (entry.get("title") or "").strip()
         link = (entry.get("link") or "").strip()
         summary = (entry.get("summary") or entry.get("description") or "").strip()
+        # лид пустой или короче полного текста из ленты (content:encoded, полный текст РБК) — берём начало полного текста
+        full = next((c.get("value") for c in entry.get("content") or [] if c.get("value")), "") or entry.get("rbc_news_full-text", "")
+        if full and len(summary) < 80:
+            summary = full.strip()
         # Убираем HTML из summary (feedparser не всегда это делает).
         if summary and "<" in summary:
             from bs4 import BeautifulSoup
@@ -207,6 +294,7 @@ def parse_one_feed(
         if not title:
             continue
         if link and NON_BUSINESS_URL.search(link):
+            offtopic += 1
             continue
         items.append(
             NewsItem(
@@ -220,6 +308,7 @@ def parse_one_feed(
             )
         )
 
+    health.update(ok=True, received=len(items) + offtopic, offtopic=offtopic)
     print(f"  [{source_id}] OK: {len(items)} новостей")
     return items
 
@@ -230,6 +319,7 @@ def fetch_all_feeds(sources: Optional[list[str]] = None) -> list[NewsItem]:
     targets = sources or [k for k in RSS_FEEDS if feed_enabled(k)]
 
     all_items: list[NewsItem] = []
+    FEED_HEALTH.clear()
     print(f"\n=== Загрузка RSS из {len(targets)} источников ===\n")
     from concurrent.futures import ThreadPoolExecutor
     known = [sid for sid in targets if sid in RSS_FEEDS]
@@ -247,6 +337,7 @@ def fetch_all_feeds(sources: Optional[list[str]] = None) -> list[NewsItem]:
                 encoding="utf-8",
             )
 
+    FEED_HEALTH_FILE.write_text(json.dumps(FEED_HEALTH, ensure_ascii=False, indent=1), encoding="utf-8")
     # Общий файл со всеми новостями. Если сеть недоступна — старый кеш не затираем.
     all_path = NEWS_CACHE_DIR / "all_news.json"
     if not all_items:

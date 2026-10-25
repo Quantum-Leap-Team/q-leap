@@ -57,12 +57,15 @@ app.add_middleware(
 
 @app.middleware("http")
 async def access_scope(request, call_next):
-    """Режим доступа из интерфейса: «mine» — только компании пользователя, «all» — демо-режим (вся база)."""
+    """Пользователь (токен демо-входа) и режим доступа: «mine» — только его компании, «all» — демо-режим (вся база)."""
     token = v2.ACCESS_SCOPE.set("mine" if request.headers.get("x-qleap-scope") == "mine" else "all")
+    auth = request.headers.get("authorization", "")
+    user = v2.CURRENT_USER.set(v2.login_from_token(auth[7:]) if auth.lower().startswith("bearer ") else None)
     try:
         return await call_next(request)
     finally:
         v2.ACCESS_SCOPE.reset(token)
+        v2.CURRENT_USER.reset(user)
 
 
 app.include_router(companies.router, prefix="/api/companies", tags=["companies"])

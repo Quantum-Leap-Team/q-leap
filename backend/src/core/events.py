@@ -21,6 +21,7 @@ import re
 from datetime import datetime
 from typing import Iterable, Optional
 
+from .dates import effective_dates
 from .taxonomy import FACTOR_PATTERNS, FACTORS, OKVED_KEYWORDS, SECTION_KEYWORDS
 
 UP = r"повыс|повышени|рост|вырос|растут|растёт|увелич|подорож|ужесточ|ускор|расшир|введ|ввод|продл|максимум|превыс|подскоч|взлет|взлёт"
@@ -193,6 +194,7 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
         "kind": kind,
         "is_synthetic": kind == "demo",
         "noise_source": "rules",
+        "effective_dates": effective_dates(text, published),
         "category": category,
         "factors": flist,
         "sectors": sectors,

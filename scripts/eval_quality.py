@@ -60,13 +60,16 @@ def main() -> int:
     df = get_store().profiles
     events = all_events()
     pool = df[df["is_large_business"]] if df["is_large_business"].sum() >= args.companies else df
-    pool = pool.sort_values("group_revenue", ascending=False)
-    # Разнообразие: не более одной компании на 2-значный ОКВЭД.
-    picked, seen = [], set()
-    for uid, code in zip(pool.index, pool["MAINOKVED_CODE"].astype(str)):
-        if code[:2] in seen:
+    # при равной выручке группы — по ID: выборка одна и та же на любой машине (порядок равных у sort_values не задан)
+    pool = pool.assign(_uid=pool.index).sort_values(["group_revenue", "_uid"], ascending=[False, True], kind="mergesort")
+    # Разнообразие: не более одной компании на 2-значный ОКВЭД и на группу (компании одной группы видят общие события).
+    picked, seen, groups = [], set(), set()
+    for uid, code, grp in zip(pool.index, pool["MAINOKVED_CODE"].astype(str), pool["GROUP_ID"]):
+        if code[:2] in seen or (grp == grp and grp in groups):  # grp == grp — не NaN
             continue
         seen.add(code[:2])
+        if grp == grp:
+            groups.add(grp)
         picked.append(uid)
         if len(picked) >= args.companies:
             break
@@ -102,7 +105,8 @@ def main() -> int:
         for x in rank_events(build_context(u, role="cfo"), events)[: args.events]:
             t0 = time.time()
             res = InsightAgent(llm=AgentLLM(force_offline=not args.llm)).run(u, x["event"]["id"], role="cfo")
-            complete = all([res["what_happened"]["facts"], res["why_it_matters"],
+            # «что произошло»: факты или краткое содержание (факты-повторы заголовка отбрасываются)
+            complete = all([res["what_happened"]["facts"] or res["what_happened"]["summary"], res["why_it_matters"],
                             res["consequences"]["risks"] or res["consequences"]["opportunities"],
                             res["actions"], res["evidence"]])
             runs.append({

@@ -15,12 +15,13 @@ const S = {
   demo: true,
   period: store_get("qleap.period") || "week",
   brief: null,
-  histAll: false,
+  histCompany: "",  // "" — все компании пользователя
   quick: {},
   search: "",
   shown: 20,
   autoBrief: false,
   ownOpen: false,
+  actCompany: "",
   preview: null,
   seenPrev: store_get("qleap.seen"),
   saved: loadJSON("qleap.saved", {}),
@@ -53,7 +54,8 @@ const store = {
 
 async function api(path, opts = {}) {
   const r = await fetch(path, {
-    headers: { "Content-Type": "application/json", "X-Qleap-Scope": S.scope === "all" ? "all" : "mine" },
+    headers: { "Content-Type": "application/json", "X-Qleap-Scope": S.scope === "all" ? "all" : "mine",
+      ...(store.get("qleap.token") ? { Authorization: `Bearer ${store.get("qleap.token")}` } : {}) },
     ...opts,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
@@ -104,6 +106,7 @@ const NOTES = {
   add(title, href) {
     const xs = [{ title, href, t: isoNow(), unread: true }, ...this.get()].slice(0, 30);
     store.set(this.key, JSON.stringify(xs)); this.paint();
+    browserNotify(title, href);
   },
   readAll() { store.set(this.key, JSON.stringify(this.get().map((x) => ({ ...x, unread: false })))); this.paint(); hideToast(); },
   read(href) {
@@ -123,17 +126,58 @@ function openDrawer(html) {
   $("#drawer").classList.add("is-open"); $("#drawer").setAttribute("aria-hidden", "false"); $("#drawerClose").focus();
 }
 
+// Уведомления в браузере (Notification API): готовые отчёты и новые сильные риски, когда вкладка в фоне
+function browserNotify(title, href) {
+  try {
+    if (!("Notification" in window) || Notification.permission !== "granted" || !document.hidden) return;
+    const n = new Notification("Бизнес-радар", { body: title, tag: href, icon: "/favicon.ico" });
+    n.onclick = () => { window.focus(); location.hash = href; n.close(); };
+  } catch { /* браузер без поддержки */ }
+}
+// Новые сильные риски (значимость от 70) после обновления ленты — в колокольчик и уведомление браузера
+function checkNewRisks(feed) {
+  const key = `qleap.riskseen.${S.companyId}`, seen = new Set(loadJSON(key, []));
+  const fresh = feed.items.filter((x) => (x.impact === "risk" || x.impact === "mixed") && x.relevance >= 70 && !x.event.is_synthetic && !seen.has(x.event.id));
+  if (seen.size) fresh.slice(0, 3).forEach((x) => NOTES.add(`Новый риск для ${S.companyId}: ${short(x.event.title, 100)}`, `#/event/${x.event.id}`));
+  fresh.forEach((x) => seen.add(x.event.id));
+  store.set(key, JSON.stringify([...seen].slice(-300)));
+}
+
 function openNotes() {
   const xs = NOTES.get();
   const when = (iso) => new Date(iso + "Z").toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const pending = Object.values(BG.get());
+  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  const due = ACTIONS.open().filter((x) => ACTIONS.late(x) || ACTIONS.soon(x)).slice(0, 5);
   openDrawer(`<div class="small muted">Альфа-Бизнес</div><h2 id="drawerTitle">Уведомления</h2>
+    ${perm === "default" ? `<p><button class="btn btn--ghost btn--small" id="notifOn">🔔 Включить уведомления в браузере</button> <span class="small muted">о готовых отчётах и новых сильных рисках</span></p>`
+      : perm === "granted" ? `<p class="small muted">Уведомления в браузере включены: придут, когда вкладка в фоне. <button class="btn btn--text small" id="notifTest">Отправить тестовое</button></p>` : ""}
     ${pending.length ? `<div class="banner"><span class="spinner"></span><div>AI готовит ${pending.length > 1 ? `отчёты: ${pending.length}` : "разбор"}. Можно продолжать работу: сообщим, когда будет готово.</div></div>` : ""}
+    ${due.length ? `<div class="panel__title">Сроки по моим действиям</div><ul class="notes">${due.map((x) => { const n = daysTo(x.due);
+      return `<li class="${ACTIONS.late(x) ? "is-new" : ""}"><span class="notes__dot"></span><div><div class="notes__t"><a href="#/actions" data-close>${esc(short(x.text, 100))}</a></div><div class="small ${ACTIONS.late(x) ? "bad" : "muted"}">${n < 0 ? `срок прошёл ${-n} ${plural(-n, "день", "дня", "дней")} назад` : n === 0 ? "срок сегодня" : `через ${n} ${plural(n, "день", "дня", "дней")}`}${x.owner ? ` · ${esc(x.owner)}` : ""}</div></div></li>`; }).join("")}</ul><div class="panel__title">Уведомления</div>` : ""}
     ${xs.length ? `<ul class="notes">${xs.map((x) => `<li class="${x.unread ? "is-new" : ""}"><span class="notes__dot"></span><div><div class="notes__t"><a href="${esc(x.href)}" data-close>${esc(x.title)}</a></div><div class="small muted">${esc(when(x.t))}</div></div></li>`).join("")}</ul>`
       : `<p class="muted">Пока ничего нет. Когда AI закончит разбор или сводку в фоне, уведомление появится здесь.</p>`}`);
   $("#drawerBody").querySelectorAll("[data-close]").forEach((a) => (a.onclick = closeDrawer));
+  const on = $("#notifOn"); if (on) on.onclick = async () => { const r = await Notification.requestPermission(); toast(r === "granted" ? "Уведомления в браузере включены" : "Браузер не разрешил уведомления"); openNotes(); };
+  const tst = $("#notifTest"); if (tst) tst.onclick = () => { try { new Notification("Бизнес-радар", { body: "Тестовое уведомление: всё работает" }); } catch { toast("Браузер не показал уведомление", true); } };
   NOTES.readAll();
 }
+
+// Тема оформления: системная → светлая → тёмная (по кругу); выбор хранится в браузере
+const THEME = {
+  order: ["auto", "light", "dark"],
+  label: { auto: "Тема: как в системе", light: "Тема: светлая", dark: "Тема: тёмная" },
+  get() { return store.get("qleap.theme") || "auto"; },
+  apply(t) {
+    if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+    const b = $("#themeBtn");
+    if (b) { b.title = this.label[t]; b.setAttribute("aria-label", this.label[t]); }
+  },
+  next() {
+    const t = this.order[(this.order.indexOf(this.get()) + 1) % this.order.length];
+    store.set("qleap.theme", t); this.apply(t); toast(this.label[t]);
+  },
+};
 
 // AI-ассистент: небольшое окно чата в углу, как поддержка в интернет-магазине. Можно развернуть
 // или открыть в отдельной вкладке (#/chat). История хранится в браузере отдельно для каждой компании.
@@ -406,15 +450,181 @@ const emptyState = (title, text, action = "") => `<div class="state"><h3>${esc(t
 const errorState = (msg) => `<div class="state state--error" role="alert"><h3>Не удалось загрузить данные</h3><p>${esc(msg)}</p>
   <button class="btn" data-retry>Повторить</button> <a class="btn btn--ghost" href="#/home">На главную</a></div>`;
 
+// ---------------------------------------------------------------- тур по сервису для жюри
+// Подсвечивает элемент и объясняет его; «Авто» листает шаги сам.
+const TOUR = {
+  steps: [
+    { hash: "#/home", sel: '.side-nav [data-route="radar"]', t: "Точка входа", x: "Бизнес-радар — пункт меню интернет-банка Альфа-Бизнес с пометкой «Новое» и числом важных событий." },
+    { hash: "#/home", sel: ".hero", t: "Главная", x: "Выручка компании и группы, что требует внимания и промо радара." },
+    { hash: "#/radar", sel: "#strip", t: "Ваши компании", x: "Пользователь — физлицо с доступом к нескольким компаниям. Переключение в один клик, у каждой — уровень риска." },
+    { hash: "#/radar", sel: ".hero .todo", t: "Требует внимания", x: "Только сильные события (значимость от 60): по замерам 1–4 риска в неделю на компанию." },
+    { hash: "#/radar", sel: ".feed .item", t: "Почему это про вас", x: "Оценка связи с компанией, тип источника и объяснение: какой фактор и через какой признак компании. «×» — не про мой бизнес: похожие опустятся ниже." },
+    { hash: "#/radar", sel: ".gauge", t: "Индикатор риска", x: "Накопленный риск за период относительно крупных компаний. Кнопка «i» объясняет расчёт." },
+    { hash: "#/radar", sel: "#briefBtn", t: "Сводка за период", x: "Черновик за секунду, AI-синтез с позицией банка — в фоне. Можно скачать PDF." },
+    { hash: "#/portfolio", sel: ".hits", t: "Все компании", x: "Одно событие — один раз, с влиянием на каждую компанию группы." },
+    { hash: "event", sel: ".imap", t: "Карта влияния", x: "Событие → фактор → признак компании → эффект: как новость доходит до бизнеса." },
+    { hash: "event", sel: ".whatif", t: "Что если", x: "Калькулятор допущений: двигайте ставку и курс, подставьте свой долг и импорт — эффект в рублях." },
+    { hash: "event", sel: "[data-act]", t: "Мои действия", x: "Любой шаг из разбора — в доску «сделать → в работе → готово» с исполнителем и сроком; обращение к менеджеру с сообщением по разбору." },
+    { hash: "#/actions", sel: ".kanban, .state", t: "Мои действия", x: "Сроки, поручения ролям, перетаскивание, все сроки в календарь одним файлом, отчёт для руководителя и статусы обращений в банк." },
+    { hash: "event", sel: ".ins-side", t: "Трассировка", x: "Уверенность, цепочка контрагентов и «Как агент пришёл к выводу»: план, инструменты, критик." },
+    { hash: null, sel: "#fab", t: "AI-ассистент", x: "Вопросы о компании со ссылками на источники; история — в разделе «Чаты»." },
+  ],
+  i: 0, timer: null,
+  start() { this.i = 0; this.show(); },
+  stop() { clearInterval(this.timer); this.timer = null; const o = $("#tour"); if (o) o.remove(); },
+  async show() {
+    const st = this.steps[this.i];
+    if (!st) return this.stop();
+    if (st.hash === "event") {
+      const first = S.feed && S.feed.items[0];
+      if (first && !location.hash.startsWith("#/event/") && !location.hash.startsWith("#/insight/")) location.hash = `#/event/${first.event.id}`;
+    } else if (st.hash && location.hash !== st.hash) location.hash = st.hash;
+    let el = null;
+    for (let k = 0; k < 40 && !(el = document.querySelector(st.sel)); k++) await new Promise((r) => setTimeout(r, 200));
+    let o = $("#tour");
+    if (!o) { o = document.createElement("div"); o.id = "tour"; o.className = "tour"; document.body.appendChild(o); }
+    if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+    await new Promise((r) => setTimeout(r, 350));
+    const r = el ? el.getBoundingClientRect() : { left: innerWidth / 2 - 100, top: innerHeight / 2 - 40, width: 200, height: 80 };
+    const below = r.top + r.height + 190 < innerHeight;
+    o.innerHTML = `<div class="tour__hole" style="left:${r.left - 6}px;top:${r.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px"></div>
+      <div class="tour__pop" style="left:${Math.max(12, Math.min(r.left, innerWidth - 372))}px;top:${below ? r.top + r.height + 14 : Math.max(12, r.top - 184)}px">
+        <div class="small muted">Шаг ${this.i + 1} из ${this.steps.length}</div><b>${esc(st.t)}</b><p>${esc(st.x)}</p>
+        <div class="tour__btns"><button class="btn btn--ghost btn--small" data-t="stop">Закрыть</button><span style="flex:1"></span>
+          ${this.i ? `<button class="btn btn--ghost btn--small" data-t="prev">←</button>` : ""}
+          <button class="btn btn--ghost btn--small" data-t="auto">${this.timer ? "❚❚ Пауза" : "▶ Авто"}</button>
+          <button class="btn btn--small" data-t="next">${this.i === this.steps.length - 1 ? "Готово" : "Далее →"}</button></div></div>`;
+    o.querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => {
+      const a = b.dataset.t;
+      if (a === "stop") this.stop();
+      else if (a === "prev") { this.i--; this.show(); }
+      else if (a === "next") { this.i++; this.show(); }
+      else if (a === "auto") { if (this.timer) { clearInterval(this.timer); this.timer = null; } else this.timer = setInterval(() => { this.i++; this.show(); }, 5000); this.show(); }
+    }));
+  },
+};
+
+// ---------------------------------------------------------------- глобус сигналов
+// Страны из текста событий и ВЭД компании → точки на глобусе, дуги к компании. Canvas, без библиотек.
+const GEO = {
+  places: [
+    [/Кита|КНР|юан|Пекин|Шанха/i, "Китай", 35, 105], [/США|Америк|Вашингтон|ФРС|Трамп/i, "США", 39, -98], [/Европ|\bЕС\b|евро(?!вид)/i, "Европа", 50, 10],
+    [/Герман/i, "Германия", 51, 10], [/Турци/i, "Турция", 39, 35], [/Инди/i, "Индия", 21, 78], [/Япони/i, "Япония", 36, 138],
+    [/Британ|Лондон/i, "Великобритания", 54, -2], [/Казахстан/i, "Казахстан", 48, 67], [/Беларус|Белорус/i, "Беларусь", 53, 28],
+    [/ОАЭ|Эмират|Дубай/i, "ОАЭ", 24, 54], [/Иран/i, "Иран", 32, 53], [/Венесуэл/i, "Венесуэла", 7, -66], [/Испани/i, "Испания", 40, -4],
+    [/Франци/i, "Франция", 46, 2], [/Бразили/i, "Бразилия", -10, -55], [/Саудов/i, "Саудовская Аравия", 24, 45], [/Коре/i, "Корея", 36, 128],
+    [/Вьетнам/i, "Вьетнам", 16, 107], [/Узбекистан/i, "Узбекистан", 41, 64], [/ОПЕК|нефт/i, "Ближний Восток", 26, 50],
+  ],
+  home: [55.75, 37.6],
+  regionHome: { "Санкт-Петербург": [59.9, 30.3], "Приморский край": [43.1, 131.9], "Свердловская область": [56.8, 60.6], "Краснодарский край": [45, 39] },
+  fromItems(items, ctx) {
+    const pts = new Map();
+    for (const x of items) {
+      const t = `${x.event.title} ${x.event.summary || ""}`;
+      for (const [re, name, lat, lon] of this.places) if (re.test(t)) {
+        const p = pts.get(name) || { name, lat, lon, n: 0, risk: 0 };
+        p.n++; if (x.impact === "risk" || x.impact === "mixed") p.risk++;
+        pts.set(name, p); break;
+      }
+    }
+    for (const c of (ctx && ctx.company.fts_countries) || []) {
+      const hit = this.places.find(([re]) => re.test(c));
+      if (hit && !pts.has(hit[1])) pts.set(hit[1], { name: hit[1], lat: hit[2], lon: hit[3], n: 0, risk: 0, partner: true });
+    }
+    return [...pts.values()];
+  },
+  demoPoints() { return this.places.slice(0, 9).map(([, name, lat, lon], i) => ({ name, lat, lon, n: 1 + (i % 3), risk: i % 2 })); },
+};
+
+function drawGlobe(canvas, points, home = GEO.home) {
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d"), W = canvas.width, H = canvas.height, R = Math.min(W, H) / 2 - 8, cx = W / 2, cy = H / 2;
+  const rad = Math.PI / 180, tilt = 20 * rad;
+  let rot = -home[1] * rad + 0.6;
+  const proj = (lat, lon) => {
+    const la = lat * rad, lo = lon * rad + rot;
+    const x = Math.cos(la) * Math.sin(lo), y0 = Math.sin(la), z0 = Math.cos(la) * Math.cos(lo);
+    const y = y0 * Math.cos(tilt) - z0 * Math.sin(tilt), z = y0 * Math.sin(tilt) + z0 * Math.cos(tilt);
+    return [cx + R * x, cy - R * y, z];
+  };
+  const css = getComputedStyle(document.documentElement);
+  const frame = () => {
+    if (!canvas.isConnected) return;
+    const dark = css.getPropertyValue("color-scheme").trim() === "dark" || canvas.closest(".login, .hero");
+    ctx.clearRect(0, 0, W, H);
+    const g = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.4, R * 0.1, cx, cy, R);
+    g.addColorStop(0, dark ? "#2a3240" : "#ffffff"); g.addColorStop(1, dark ? "#11151b" : "#e7eaef");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+    ctx.strokeStyle = dark ? "rgba(255,255,255,0.08)" : "rgba(11,31,53,0.08)"; ctx.lineWidth = 1;
+    for (let lat = -60; lat <= 60; lat += 30) { ctx.beginPath(); let on = false; for (let lon = -180; lon <= 180; lon += 4) { const [x, y, z] = proj(lat, lon); if (z > 0) { on ? ctx.lineTo(x, y) : ctx.moveTo(x, y); on = true; } else on = false; } ctx.stroke(); }
+    for (let lon = -180; lon < 180; lon += 30) { ctx.beginPath(); let on = false; for (let lat = -88; lat <= 88; lat += 4) { const [x, y, z] = proj(lat, lon); if (z > 0) { on ? ctx.lineTo(x, y) : ctx.moveTo(x, y); on = true; } else on = false; } ctx.stroke(); }
+    const [hx, hy, hz] = proj(home[0], home[1]);
+    for (const p of points) {
+      const col = p.partner ? "#2F80ED" : p.risk ? "#EF3124" : "#F0A000";
+      ctx.strokeStyle = col + "AA"; ctx.lineWidth = 1.5; ctx.beginPath(); let on = false;
+      for (let t = 0; t <= 1.0001; t += 0.04) { // дуга по большому кругу с подъёмом над поверхностью
+        const lat = p.lat + (home[0] - p.lat) * t, lon = p.lon + (home[1] - p.lon) * t;
+        const [x, y, z] = proj(lat, lon), lift = 1 + 0.18 * Math.sin(Math.PI * t);
+        const X = cx + (x - cx) * lift, Y = cy + (y - cy) * lift;
+        if (z > -0.05) { on ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); on = true; } else on = false;
+      }
+      ctx.stroke();
+      const [x, y, z] = proj(p.lat, p.lon);
+      if (z > 0) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, 3 + Math.min(p.n, 5), 0, 7); ctx.fill();
+        ctx.fillStyle = dark ? "#E8ECF1" : "#0B1F35"; ctx.font = "11px system-ui"; ctx.fillText(p.name, x + 8, y - 6); }
+    }
+    if (hz > 0) { ctx.fillStyle = "#EF3124"; ctx.beginPath(); ctx.arc(hx, hy, 6, 0, 7); ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke(); }
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) rot += 0.0025;
+    requestAnimationFrame(frame);
+  };
+  frame();
+}
+
+function globeWidget(items, ctx) {
+  const pts = GEO.fromItems(items, ctx);
+  return `<section class="w globe"><div class="w__head"><h3>Глобус сигналов</h3><button class="info-btn" type="button" data-globeinfo aria-label="Что на глобусе">i</button></div>
+    <canvas id="globeCanvas" width="300" height="300" aria-label="Страны, о которых события ленты: ${esc(pts.map((p) => p.name).join(", ") || "нет")}"></canvas>
+    <div class="globe__legend small muted"><span><i style="background:#EF3124"></i>риск</span><span><i style="background:#F0A000"></i>наблюдение</span><span><i style="background:#2F80ED"></i>партнёры ВЭД</span></div>
+    <div class="gauge__info" hidden>Страны, о которых идут события ленты, и страны ВЭД компании (данные ФТС). Дуги ведут к вашей компании; размер точки — число событий.</div></section>`;
+}
+
+// ---------------------------------------------------------------- деньги на кону: чувствительность по рычагам
+function moneyWidget(items, ctx) {
+  if (!ctx) return "";
+  const c = ctx.company, rev = c.revenue || 0;
+  if (!rev) return "";
+  const mln = (v) => (v / 1e6).toLocaleString("ru-RU", { maximumFractionDigits: v >= 1e9 ? 0 : 1 });
+  const credit = (c.products || []).some((p) => /кредит|лизинг|овердрафт|гарант/i.test(p)), fts = (c.fts_countries || []).length > 0;
+  const cnt = (re) => items.filter((x) => (x.reasons || []).some((r) => r.type === "factor" && re.test(r.factor)) && (x.impact === "risk" || x.impact === "mixed")).length;
+  const rows = [];
+  if (credit) rows.push(["Ставка +1 п.п.", -rev * 0.15 * 0.01, "долг ≈15% выручки", cnt(/key_rate|bond/)]);
+  if (fts) rows.push(["Рубль слабее на 10%", -rev * 0.2 * 0.1, "импорт ≈20% выручки", cnt(/fx_|import/)]);
+  rows.push(["Спрос −5%", -rev * 0.05 * 0.1, "маржа ≈10%", cnt(/demand|growth/)]);
+  return `<section class="w money"><div class="w__head"><h3>Деньги на кону</h3><button class="info-btn" type="button" data-moneyinfo aria-label="Как считается">i</button></div>
+    <ul class="money__list">${rows.map(([k, v, a, n]) => `<li><div><b>${k}</b><small>${a}${n ? ` · рисков в ленте: ${n}` : ""}</small></div><span class="money__v">−${mln(Math.abs(v))} млн ₽</span></li>`).join("")}</ul>
+    <div class="gauge__info" hidden>Чувствительность прибыли компании за год к типовым сдвигам. Долг, импорт и маржа — допущения от выручки (в данных кейса их нет); подставьте свои цифры в калькуляторе «Что если» в разборе события.</div></section>`;
+}
+
+// ---------------------------------------------------------------- ближайшие даты на главной
+async function calendarWidget() {
+  let d;
+  try { d = await api(`/api/v2/calendar?company_id=${encodeURIComponent(S.companyId)}&days=90&demo=${S.demo}`); } catch { return ""; }
+  const xs = d.items.filter((x) => x.date >= d.today || x.late).slice(0, 5);
+  if (!xs.length) return "";
+  return `<section class="w cal"><div class="w__head"><h3>Ближайшие даты</h3><a href="#/calendar" aria-label="Календарь">›</a></div>
+    <ul class="w__list">${xs.map((x) => `<li><div class="cal__row ${calCls(x)}"><span class="cal__date">${esc(fmtDay(x.date))}<small class="${x.late ? "bad" : ""}">${x.late ? "срок прошёл" : calWhen(x.date)}</small></span>
+      <span><span class="cal-pill">${esc(CAL_KIND[x.kind][0])}</span> ${calHref(x) ? `<a href="${esc(calHref(x))}">${esc(short(x.title, 90))}</a>` : `<b>${esc(short(x.title, 90))}</b>`}</span></div></li>`).join("")}</ul></section>`;
+}
+
 // ---------------------------------------------------------------- init
 async function init() {
   $("#drawerClose").onclick = closeDrawer;
   initCitePopup();
   document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) document.querySelectorAll(".menu__panel").forEach((p) => (p.hidden = true)); });
   document.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-gaugeinfo]");
+    const b = e.target.closest("[data-gaugeinfo], [data-globeinfo], [data-moneyinfo]");
     if (!b) return;
-    const box = b.closest(".gauge").querySelector(".gauge__info");
+    const box = b.closest(".w").querySelector(".gauge__info");
     box.hidden = !box.hidden; b.setAttribute("aria-expanded", String(!box.hidden));
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".menu__panel").forEach((p) => (p.hidden = true)); });
@@ -440,6 +650,7 @@ async function init() {
     return;
   }
   S.roles = S.status.roles;
+  if (!store.get("qleap.token")) { await showLogin(); return; }
   [S.me, S.factors] = await Promise.all([api("/api/v2/me"), api("/api/v2/factors").catch(() => ({}))]);
   const saved = store.get("qleap.company");
   S.companyId = saved && (S.scope === "all" || myIds().has(saved)) ? saved : S.me.companies[0].id;
@@ -448,6 +659,13 @@ async function init() {
 
   window.addEventListener("hashchange", route);
   $("#bellBtn").onclick = openNotes;
+  $("#themeBtn").onclick = () => THEME.next();
+  $("#tourBtn").onclick = () => TOUR.start();
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") TOUR.stop();
+  });
+  ACTIONS.load();
+  THEME.apply(THEME.get());
   $("#fab").onclick = () => openAsk();
   NOTES.paint();
   BG.paint(); BG.start();
@@ -459,7 +677,8 @@ let companyUi = null;
 // ---------------------------------------------------------------- пользователь, компании, роли
 // Пользователь — физлицо (мок интернет-банка) с доступом к нескольким компаниям; роль задаётся для каждой компании.
 const myIds = () => new Set((S.me ? S.me.companies : []).map((x) => x.id));
-const roleFor = () => "cfo"; // роль фиксирована: демо-пользователь — финансовый директор
+// роль выбирается при входе (по умолчанию — роль учётки) и действует для всех компаний пользователя
+const roleFor = () => store.get("qleap.role") || (S.me && S.me.role) || "cfo";
 function setScope(all) {
   S.scope = all ? "all" : "mine"; store.set("qleap.scope", S.scope);
   if (!all && !myIds().has(S.companyId)) companyUi.set(S.me.companies[0].id);
@@ -554,6 +773,59 @@ function initCompanyPicker() {
   load();
   $("#userName").textContent = S.me.user.short;
   $("#userAva").textContent = S.me.user.initials;
+  const pill = $(".user-pill");
+  pill.title = `${S.me.user.name} · ${S.roles[S.role] || S.me.role_label}. Нажмите, чтобы сменить пользователя`;
+  pill.style.cursor = "pointer";
+  pill.onclick = () => {
+    openDrawer(`<div class="small muted">Пользователь интернет-банка</div><h2 id="drawerTitle">${esc(S.me.user.name)}</h2>
+      <p>Роль: <b>${esc(S.roles[S.role] || S.me.role_label)}</b> · компаний: ${S.me.companies.length}</p>
+      <p class="small muted">${esc(S.me.auth)}</p>
+      <p><button class="btn" id="logoutBtn">Сменить пользователя</button></p>`);
+    $("#logoutBtn").onclick = logout;
+  };
+}
+
+function logout() {
+  ["qleap.token", "qleap.role", "qleap.company"].forEach((k) => { try { localStorage.removeItem(k); } catch { /* приватный режим */ } });
+  location.hash = "#/home"; location.reload();
+}
+
+// ---------------------------------------------------------------- экран входа (мок интернет-банка)
+async function showLogin() {
+  const d = await api("/api/v2/demo-users");
+  const box = document.createElement("div");
+  box.className = "login"; box.id = "login";
+  box.innerHTML = `<div class="login__art"><div class="login__brand"><span class="alfa-logo__mark">A</span> Альфа-Бизнес</div>
+      <canvas id="loginGlobe" width="520" height="520" aria-hidden="true"></canvas>
+      <p class="login__tag">Бизнес-радар: новости и аналитика Альфа-Банка — через профиль вашей компании.</p></div>
+    <div class="login__card">
+      <h1>Вход в интернет-банк</h1>
+      <p class="small muted">Демо-учётки: выберите пользователя — у каждого свои компании и роль. Пароль для всех: <b>${esc(d.password_hint)}</b>.</p>
+      <div class="login__users">${d.items.map((u) => `<button class="login__user" type="button" data-login="${esc(u.login)}" data-role="${esc(u.role)}">
+        <span class="user-pill__ava">${esc(u.initials)}</span><span><b>${esc(u.name)}</b><small>${esc(u.role_label)} · ${esc(u.companies.slice(0, 3).join(", "))}${u.companies.length > 3 ? ` и ещё ${u.companies.length - 3}` : ""}</small></span></button>`).join("")}</div>
+      <form class="login__form" id="loginForm">
+        <label>Логин<input class="alfa-input" id="lgLogin" autocomplete="username" value="${esc(d.items[0].login)}"></label>
+        <label>Пароль<input class="alfa-input" id="lgPass" type="password" autocomplete="current-password" value="${esc(d.password_hint)}"></label>
+        <label>Роль<select class="alfa-input" id="lgRole">${Object.entries(d.roles).map(([k, v]) => `<option value="${k}" ${k === d.items[0].role ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+        <div class="login__err small" id="lgErr" role="alert"></div>
+        <button class="btn" type="submit">Войти</button>
+      </form></div>`;
+  document.body.appendChild(box);
+  box.querySelectorAll("[data-login]").forEach((b) => (b.onclick = () => {
+    $("#lgLogin").value = b.dataset.login; $("#lgRole").value = b.dataset.role;
+    box.querySelectorAll("[data-login]").forEach((x) => x.classList.toggle("is-on", x === b));
+  }));
+  box.querySelector("[data-login]").classList.add("is-on");
+  $("#loginForm").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api("/api/v2/login", { method: "POST", body: { login: $("#lgLogin").value, password: $("#lgPass").value } });
+      store.set("qleap.token", r.token); store.set("qleap.role", $("#lgRole").value);
+      try { localStorage.removeItem("qleap.company"); } catch { /* приватный режим */ }
+      location.hash = "#/home"; location.reload();
+    } catch (err) { $("#lgErr").textContent = err.message; }
+  };
+  drawGlobe($("#loginGlobe"), GEO.demoPoints());
 }
 
 function setActive(name) {
@@ -579,6 +851,11 @@ async function route() {
     else if (page === "history") { setActive("history"); await renderHistory(view); }
     else if (page === "brief") { setActive("radar"); await renderBriefPage(view, arg); }
     else if (page === "quality") { setActive("quality"); await renderQuality(view); }
+    else if (page === "digest") { setActive("digest"); await renderDigest(view); }
+    else if (page === "forecasts") { setActive("forecasts"); await renderForecasts(view); }
+    else if (page === "calendar") { setActive("calendar"); await renderCalendar(view); }
+    else if (page === "sources") { setActive("sources"); await renderSources(view); }
+    else if (page === "actions") { setActive("actions"); await renderActions(view); }
     else if (page === "chat") { setActive("chat"); await renderChatPage(view); }
     else if (page === "portfolio") { setActive("radar"); await renderPortfolio(view); }
     else { setActive("home"); await renderHome(view); }
@@ -597,6 +874,7 @@ async function loadFeed() {
     S.feed._key = key;
     // шкала риска калибруется в фоне после запуска сервера: следующий переход возьмёт откалиброванную ленту
     if (S.feed.risk && !S.feed.risk.calibrated) setTimeout(() => { if (S.feed && S.feed._key === key) S.feed = null; }, 5000);
+    checkNewRisks(S.feed);
     const n = S.feed.items.filter((x) => x.relevance >= 60).length;
     $("#radarCount").textContent = n || "";
   }
@@ -651,7 +929,7 @@ function gaugeHtml(r) {
       ${top ? `<p>Основной вклад: ${top}.</p>` : ""}
     </div>
     <svg viewBox="0 0 240 130" role="img" aria-label="${label}">
-      <path d="${arc}" fill="none" stroke="#ECEEF1" stroke-width="12" stroke-linecap="round"/>
+      <path d="${arc}" fill="none" stroke="var(--fill)" stroke-width="12" stroke-linecap="round"/>
       <path d="${arc}" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.max(v, 0.5)} 100"/>
       <text x="120" y="112" text-anchor="middle" class="gauge__num">${v}${r.calibrated ? "%" : ""}</text>
     </svg>
@@ -720,6 +998,8 @@ async function loadPf() {
   return S.pf.data;
 }
 
+// Выбор компании над лентой: одна кнопка с текущей компанией и меню со всеми компаниями пользователя
+// (уровень риска и число рисков подписаны словами) плюс сводная лента «Все компании».
 function paintStrip(active) {
   const el = $("#strip");
   if (!el) return;
@@ -729,21 +1009,45 @@ function paintStrip(active) {
   const stat = (id) => pf && pf.companies.find((c) => c.id === id);
   const comps = [...S.me.companies];
   if (active !== "all" && !comps.some((c) => c.id === active)) comps.push({ id: active, demo_label: `${active} · демо` });
-  el.innerHTML = `<div class="strip__in" role="tablist" aria-label="Компании">
-    <button class="strip__chip ${active === "all" ? "is-on" : ""}" type="button" role="tab" aria-selected="${active === "all"}" data-strip="all">${ico("chart")}Все компании</button>
-    ${comps.map((c) => {
-      const st = stat(c.id);
-      return `<button class="strip__chip ${active === c.id ? "is-on" : ""}" type="button" role="tab" aria-selected="${active === c.id}" data-strip="${esc(c.id)}" title="${esc(c.id)}${st ? ` · ${RISK_LVL[st.risk.level][0].toLowerCase()}` : ""}">
-        ${st ? `<span class="dot dot--${st.risk.level}"></span>` : ""}${esc(short(c.demo_label || c.okved || c.id, 26))}${st && st.risks ? `<span class="strip__n">${st.risks}</span>` : ""}</button>`;
-    }).join("")}</div>`;
+  const name = (c) => c.demo_label || c.okved || c.id;
+  const risks = (n) => (n ? `${n} ${plural(n, "риск", "риска", "рисков")}` : "рисков нет");
+  const cur = comps.find((c) => c.id === active);
+  const st = cur && stat(cur.id);
+  el.innerHTML = `<div class="cpick">
+    <span class="cpick__label">Компания</span>
+    <div class="cpick__wrap">
+      <button class="cpick__btn" id="cpickBtn" type="button" aria-haspopup="listbox" aria-expanded="false">
+        ${cur ? `${st ? `<span class="dot dot--${st.risk.level}"></span>` : ""}<b>${esc(name(cur))}</b><span class="cpick__sub">${esc(cur.id)}${st ? ` · ${esc(RISK_LVL[st.risk.level][0].toLowerCase())} · ${risks(st.risks)}` : ""}</span>`
+          : `${ico("chart")}<b>Все мои компании</b><span class="cpick__sub">сводная лента · ${comps.length}</span>`}
+        <span class="cpick__chev" aria-hidden="true">▾</span></button>
+      <div class="cpick__menu" id="cpickMenu" role="listbox" aria-label="Компании" hidden>
+        <button class="cpick__item ${active === "all" ? "is-on" : ""}" role="option" aria-selected="${active === "all"}" data-strip="all">
+          <span class="cpick__ico">${ico("chart")}</span><span><b>Все мои компании</b><small>Сводная лента: событие один раз — влияние на каждую компанию</small></span></button>
+        <div class="cpick__sep">Мои компании · ${comps.length}</div>
+        ${comps.map((c) => { const x = stat(c.id);
+          return `<button class="cpick__item ${active === c.id ? "is-on" : ""}" role="option" aria-selected="${active === c.id}" data-strip="${esc(c.id)}">
+            <span class="cpick__ico">${x ? `<span class="dot dot--${x.risk.level}"></span>` : ""}</span>
+            <span><b>${esc(name(c))}</b><small>${esc(c.id)}${x ? ` · ${esc(RISK_LVL[x.risk.level][0].toLowerCase())}` : ""}</small></span>
+            ${x ? `<span class="cpick__n ${x.risks ? "" : "cpick__n--zero"}">${risks(x.risks)}</span>` : ""}${active === c.id ? `<span class="cpick__ok" aria-hidden="true">✓</span>` : ""}</button>`; }).join("")}
+      </div>
+    </div>
+    ${active !== "all" ? `<button class="btn btn--ghost btn--small cpick__all" data-strip="all">${ico("chart")} Все компании</button>` : ""}</div>`;
+  const menu = $("#cpickMenu"), btn = $("#cpickBtn");
+  const toggle = (open) => { menu.hidden = !open; btn.setAttribute("aria-expanded", String(open)); };
+  btn.onclick = (e) => { e.stopPropagation(); toggle(menu.hidden); };
+  if (!paintStrip.bound) {  // один обработчик на всё время работы: клик мимо меню или Esc — закрыть
+    paintStrip.bound = true;
+    const close = () => { const m = $("#cpickMenu"); if (m) { m.hidden = true; $("#cpickBtn").setAttribute("aria-expanded", "false"); } };
+    document.addEventListener("click", (e) => { if (!e.target.closest(".cpick__wrap")) close(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  }
   el.querySelectorAll("[data-strip]").forEach((b) => (b.onclick = () => {
+    toggle(false);
     const id = b.dataset.strip;
     if (id === "all") { location.hash = "#/portfolio"; return; }
     companyUi.set(id);
     if (location.hash.startsWith("#/radar")) route(); else location.hash = "#/radar";
   }));
-  const on = el.querySelector(".is-on");
-  if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (!pf) loadPf().then(() => { if (!el.hidden) paintStrip(active); }).catch(() => {});
 }
 
@@ -848,7 +1152,7 @@ async function renderHome(view) {
           <div class="w__meta"><span>${esc(x.event.is_synthetic ? "Демо" : x.event.source_tag || "")} · ${esc(fmtDate(x.event.published))}</span><span>${impactTag(x.impact)}</span></div></li>`).join("")}</ul>`
           : emptyState(`За ${PERIOD_GEN[S.period]} значимых событий нет`, "Расширьте период, чтобы увидеть более ранние события.", `<button class="btn" data-setperiod="month">Показать за месяц</button>`)}
       </section>
-      <aside class="widgets">${gaugeHtml(feed.risk)}<div id="storiesBox">${storiesHtml(null)}</div></aside>
+      <aside class="widgets">${gaugeHtml(feed.risk)}${moneyWidget(items, ctx)}${globeWidget(items, ctx)}<div id="calBox"></div><div id="storiesBox">${storiesHtml(null)}</div></aside>
     </div>`;
   bindGoCat(view);
   $("#homeBrief").onclick = () => { S.autoBrief = true; location.hash = "#/radar"; };
@@ -856,6 +1160,8 @@ async function renderHome(view) {
     S.period = b.dataset.setperiod; store.set("qleap.period", S.period); S.feed = null; renderHome(view);
   }));
   fillStories(ctx);
+  drawGlobe($("#globeCanvas"), GEO.fromItems(items, ctx));
+  calendarWidget().then((h) => { const b = $("#calBox"); if (b) b.innerHTML = h; });
 }
 
 // ---------------------------------------------------------------- period brief
@@ -1059,12 +1365,17 @@ async function renderSearch(view) {
 // ---------------------------------------------------------------- history
 async function renderHistory(view) {
   view.innerHTML = skeleton(1, "skeleton-row--s") + skeleton(4);
-  const h = await api(`/api/v2/history?limit=150${S.histAll ? "" : `&company_id=${encodeURIComponent(S.companyId)}`}`);
+  const mine = S.me.companies;
+  if (S.histCompany && !mine.some((c) => c.id === S.histCompany)) S.histCompany = "";
+  // без company_id сервер отдаёт отчёты только по компаниям пользователя
+  const h = await api(`/api/v2/history?limit=150${S.histCompany ? `&company_id=${encodeURIComponent(S.histCompany)}` : ""}`);
+  const ids = new Set(mine.map((c) => c.id));
+  h.items = h.items.filter((x) => ids.has(x.company_id));  // и в демо-режиме «все компании базы» — только свои
   const when = (iso) => iso ? new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   view.innerHTML = `
     <div class="page-head"><div><h1>История отчётов</h1>
       <p>Разборы новостей и сводки за период сохраняются автоматически. Любой отчёт можно открыть и скачать в PDF.</p></div></div>
-    <div class="filters"><button class="filter ${S.histAll ? "" : "is-on"}" data-scope="mine">Компания ${esc(S.companyId)}</button><button class="filter ${S.histAll ? "is-on" : ""}" data-scope="all">Все компании</button></div>
+    <div class="filters hist-filters" role="group" aria-label="Компания"><button class="filter ${S.histCompany ? "" : "is-on"}" data-hc="">Все мои компании · ${mine.length}</button>${mine.map((c) => `<button class="filter ${S.histCompany === c.id ? "is-on" : ""}" data-hc="${esc(c.id)}" title="${esc(c.okved || "")}">${esc(c.demo_label || c.id)}</button>`).join("")}</div>
     <div class="hist">${h.items.map((x) => `
       <a class="panel hist__item" href="#/${x.type === "brief" ? "brief" : "insight"}/${esc(x.id)}">
         <div class="hist__row"><span class="hist__type hist__type--${x.type}">${x.type === "brief" ? `Сводка: ${esc((x.period_label || "").toLowerCase())}` : "Разбор новости"}</span>
@@ -1072,7 +1383,7 @@ async function renderHistory(view) {
         <div class="hist__title">${esc(x.title || x.event_title || "")}</div>
         <div class="small muted">${x.type === "brief" ? `Событий в сводке: ${x.events}` : esc(`${x.source_tag || ""}${x.event_title ? ": " + short(x.event_title, 110) : ""}`)}</div>
       </a>`).join("") || emptyState("Пока пусто", "Откройте разбор новости или соберите сводку за период в Бизнес-радаре: отчёты появятся здесь.", `<a class="btn" href="#/radar">Перейти в радар</a>`)}</div>`;
-  view.querySelectorAll("[data-scope]").forEach((b) => (b.onclick = () => { S.histAll = b.dataset.scope === "all"; renderHistory(view); }));
+  view.querySelectorAll("[data-hc]").forEach((b) => (b.onclick = () => { S.histCompany = b.dataset.hc; renderHistory(view); }));
 }
 
 async function renderBriefPage(view, id) {
@@ -1090,7 +1401,7 @@ async function renderRadar(view) {
   view.innerHTML = skeleton(1, "skeleton-row--s") + skeleton(4);
   const [feed, ctx] = await Promise.all([loadFeed(), getCtx(S.companyId)]);
   const c = ctx.company;
-  const all = feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE);
+  const all = HIDDEN.apply(feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE));
   const count = (f) => all.filter(f).length;
   const nNew = count(isNew), nSaved = Object.keys(S.saved).length;
   const facts = [
@@ -1115,6 +1426,7 @@ async function renderRadar(view) {
         <button class="act act--more" id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false">Ещё</button>
         <div class="menu__panel" id="menuPanel" hidden>
           <button class="menu__item" id="infoBtn">О компании и источниках</button>
+          ${Object.keys(HIDDEN.get().events).length ? `<button class="menu__item" id="unhideAll">Вернуть скрытые новости · ${Object.keys(HIDDEN.get().events).length}</button>` : ""}
           <button class="menu__item" id="demoToggle">${S.demo ? "Скрыть демо-события" : "Показать демо-события"}</button>
         </div>
       </div>
@@ -1205,6 +1517,17 @@ async function renderRadar(view) {
   view.onclick = (e) => {
     const sv = e.target.closest("[data-save]");
     if (sv) { const x = byId(sv.dataset.save); if (x) { toggleSaved(x); paintFeed(); renderCounts(); } return; }
+    const hd = e.target.closest("[data-hide]");
+    if (hd) {
+      const x = byId(hd.dataset.hide);
+      if (x) {
+        HIDDEN.hide(x);
+        toast("Скрыто. Похожие новости опущены ниже в ленте", false, { href: "#/radar", label: "Вернуть" });
+        const a = $("#toast .toast__act"); if (a) a.onclick = (ev) => { ev.preventDefault(); HIDDEN.unhide(x.event.id); hideToast(); renderRadar(view); };
+        renderRadar(view);
+      }
+      return;
+    }
     const card = e.target.closest("[data-open]");
     if (card && !e.target.closest("a, button")) {
       if (wide.matches) { S.preview = card.dataset.open; paintFeed(); }
@@ -1257,6 +1580,7 @@ async function renderRadar(view) {
   if (S.autoBrief && S.period !== "all") { S.autoBrief = false; runBrief(false); }
   S.autoBrief = false;
   $("#demoToggle").onclick = () => { S.demo = !S.demo; S.feed = null; renderRadar(view); };
+  const un = $("#unhideAll"); if (un) un.onclick = () => { HIDDEN.reset(); toast("Скрытые новости возвращены"); renderRadar(view); };
   $("#ownToggle").onclick = () => {
     S.ownOpen = !S.ownOpen; $("#ownBox").hidden = !S.ownOpen; $("#ownToggle").setAttribute("aria-expanded", String(S.ownOpen));
     if (S.ownOpen) $("#ownText").focus();
@@ -1298,6 +1622,57 @@ function toggleSaved(x) {
   persistSaved();
 }
 
+// «Не про мой бизнес»: скрытые новости убираются, похожие (тот же главный фактор) опускаются вниз ленты
+const HIDDEN = {
+  key: () => `qleap.hidden.${S.companyId}`,
+  get() { return loadJSON(this.key(), { events: {}, factors: {} }); },
+  put(h) { store.set(this.key(), JSON.stringify(h)); },
+  topFactor: (x) => ((x.reasons || []).find((r) => r.type === "factor") || {}),
+  hide(x) {
+    const h = this.get(), f = this.topFactor(x);
+    h.events[x.event.id] = { title: x.event.title, factor: f.factor || null, label: f.label || "" };
+    if (f.factor) h.factors[f.factor] = (h.factors[f.factor] || 0) + 1;
+    this.put(h);
+  },
+  unhide(id) {
+    const h = this.get(), e = h.events[id];
+    if (!e) return;
+    delete h.events[id];
+    if (e.factor && h.factors[e.factor] && !--h.factors[e.factor]) delete h.factors[e.factor];
+    this.put(h);
+  },
+  reset() { this.put({ events: {}, factors: {} }); },
+  apply(items) {
+    const h = this.get(), keep = [], low = [];
+    for (const x of items) {
+      if (h.events[x.event.id]) continue;
+      const f = this.topFactor(x);
+      if (f.factor && h.factors[f.factor]) low.push({ ...x, _lowered: f.label });
+      else keep.push(x);
+    }
+    return keep.concat(low);
+  },
+};
+
+// Доверие к источнику: официальный орган, информагентство или СМИ
+const OFFICIAL = /ЦБ|Банк России|Правительств|Минфин|Минэк|Росстат|ФНС|Кремл|Госдум|Совет Федерации|Минпромторг|ФАС|Росреестр|Таможн/i;
+const AGENCY = /ТАСС|Интерфакс|РИА|Прайм|Reuters|Bloomberg/i;
+function trustTag(ev) {
+  if (ev.is_synthetic || ev.kind === "user") return "";
+  const t = ev.source_tag || "";
+  const trust = ev.trust || (OFFICIAL.test(t) || ev.kind === "market" ? "official" : AGENCY.test(t) ? "agency" : "media");
+  const [cls, label] = trust === "official" ? ["off", "официально"] : trust === "agency" ? ["agency", "агентство"] : ["media", "СМИ"];
+  return `<span class="trust trust--${cls}" title="Тип источника">${label}</span>`;
+}
+
+// «Вступает в силу через N дней» — дата из текста новости (правилами); ведёт в календарь
+function effectiveTag(ev) {
+  const d = (ev.effective_dates || []).find((x) => daysTo(x) >= 0);
+  if (!d) return "";
+  const n = daysTo(d);
+  return `<a class="eff-tag${n <= 30 ? " eff-tag--soon" : ""}" href="#/calendar" title="Дата вступления в силу: ${esc(fmtDay(d))}">⏱ в силу ${n === 0 ? "сегодня" : `через ${n} ${plural(n, "день", "дня", "дней")}`}</a>`;
+}
+
 function feedItem(x) {
   const ev = x.event;
   const cls = ["risk", "opportunity", "mixed"].includes(x.impact) ? x.impact : "watch";
@@ -1306,7 +1681,8 @@ function feedItem(x) {
   const chips = (ev.factors || []).slice(0, 3).map((f) => `<span class="chip">${esc(f.label)}</span>`).join("");
   const saved = !!S.saved[ev.id];
   return `<article class="item item--${cls}${S.preview === ev.id ? " is-selected" : ""}" data-open="${esc(ev.id)}">
-    <div class="item__top">${impactTag(x.impact)}${isNew(x) ? `<span class="new-dot">Новое</span>` : ""}${ev.is_synthetic ? "" : `<span${alsoTitle}>${esc(ev.source_tag || "")}${also ? ` +${also}` : ""}</span>`}<span>${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag" title="Синтетическое событие для демонстрации">Демо</span>` : ""}<span class="item__right">${scoreBadge(x.relevance)}<button class="star${saved ? " is-on" : ""}" data-save="${esc(ev.id)}" title="${saved ? "Убрать из избранного" : "В избранное"}" aria-label="В избранное" aria-pressed="${saved}">${saved ? "★" : "☆"}</button></span></div>
+    <div class="item__top">${impactTag(x.impact)}${isNew(x) ? `<span class="new-dot">Новое</span>` : ""}${ev.is_synthetic ? "" : `<span${alsoTitle}>${esc(ev.source_tag || "")}${also ? ` +${also}` : ""}</span>${trustTag(ev)}`}<span>${fmtDate(ev.published)}</span>${effectiveTag(ev)}${ev.is_synthetic ? `<span class="demo-tag" title="Синтетическое событие для демонстрации">Демо</span>` : ""}<span class="item__right">${scoreBadge(x.relevance)}<button class="star${saved ? " is-on" : ""}" data-save="${esc(ev.id)}" title="${saved ? "Убрать из избранного" : "В избранное"}" aria-label="В избранное" aria-pressed="${saved}">${saved ? "★" : "☆"}</button><button class="hide-btn" data-hide="${esc(ev.id)}" title="Не про мой бизнес — скрыть и опустить похожие" aria-label="Скрыть новость">×</button></span></div>
+    ${x._lowered ? `<div class="lowered">▼ Ниже в ленте: вы скрыли похожие новости (${esc(x._lowered)})</div>` : ""}
     <a class="item__title" href="#/event/${esc(ev.id)}">${esc(ev.title)}</a>
     <div class="item__why">${esc(whyLine(x))}</div>
     <div class="item__foot"><div class="chips">${chips}</div><a class="btn btn--ghost btn--small" href="#/event/${esc(ev.id)}">Разобрать</a></div>
@@ -1324,6 +1700,510 @@ function previewHtml(x) {
     ${(ev.factors || []).length ? `<div class="chips">${ev.factors.slice(0, 5).map((f) => `<span class="chip">${esc(f.label)}</span>`).join("")}</div>` : ""}
     <div class="preview__actions"><a class="btn" href="#/event/${esc(ev.id)}">Полный разбор</a>
       <button class="btn btn--ghost" data-save="${esc(ev.id)}">${saved ? "★ В избранном" : "☆ В избранное"}</button></div>`;
+}
+
+// ---------------------------------------------------------------- разбор: карта влияния, «что если», мои действия
+const CHANNEL = { sector: "Отрасль компании", product: "Продукт банка", group: "Компания группы", fts: "ВЭД (данные ФТС)", counterparty: "Контрагент", region: "Регион" };
+// Карта влияния: событие → фактор → признак компании → эффект
+function impactMap(d) {
+  const rs = (d.relevance.reasons || []).filter((r) => r.type === "factor").slice(0, 3);
+  if (!rs.length) return "";
+  const eff = (r) => IMPACT[r.impact] || (r.impact === "uncertain" ? "Направление уточняется" : "Под наблюдением");
+  const feat = (r) => { const t = String(r.text || ""); const i = t.indexOf(":"); return short(i > 0 ? t.slice(i + 1).trim() : t, 90); };
+  return `<section class="q imap"><div class="q__head"><h2>Карта влияния</h2><span class="q__src">событие → фактор → признак компании → эффект</span></div>
+    <div class="imap__wrap"><div class="imap__node imap__node--event"><small>Событие</small>${esc(short(d.event.title, 110))}</div><span class="imap__arr" aria-hidden="true">→</span>
+    <div class="imap__grid">${rs.map((r) => `<div class="imap__row">
+      <div class="imap__node"><small>Фактор</small>${esc(r.label)}${r.event_signal && r.event_signal !== "направление не определено" ? `<small>${esc(r.event_signal)}</small>` : ""}</div><span class="imap__arr" aria-hidden="true">→</span>
+      <div class="imap__node"><small>${esc(CHANNEL[r.channel_kind] || "Признак компании")}</small>${esc(feat(r))}</div><span class="imap__arr" aria-hidden="true">→</span>
+      <div class="imap__node imap__node--${esc(["risk", "opportunity", "mixed"].includes(r.impact) ? r.impact : "watch")}"><small>Эффект</small>${esc(eff(r))}</div>
+    </div>`).join("")}</div></div></section>`;
+}
+
+// «Что если»: прозрачный калькулятор допущений по ставке и курсу (не прогноз по событию)
+function whatIfHtml(d, ctx) {
+  const fs = new Set((d.relevance.reasons || []).filter((r) => r.type === "factor").map((r) => r.factor));
+  const rate = fs.has("key_rate") || fs.has("bond_market"), fx = fs.has("fx_rub") || fs.has("fx_cny") || fs.has("import_costs");
+  if (!rate && !fx) return "";
+  const rev = (ctx && ctx.company.revenue) || 0, mln = (v) => Math.round(v / 1e6);
+  const hasCredit = ctx && (ctx.company.products || []).some((p) => /кредит|лизинг|овердрафт/i.test(p));
+  const debt0 = hasCredit ? mln(rev * 0.15) : 0, imp0 = ctx && (ctx.company.fts_countries || []).length ? mln(rev * 0.2) : 0;
+  return `<section class="q whatif"><div class="q__head"><h2>Что если</h2><span class="q__src">калькулятор ваших допущений, не прогноз</span></div>
+    <div class="whatif__grid">
+      ${rate ? `<label>Долг с плавающей ставкой, млн ₽<input class="alfa-input" type="number" min="0" step="10" id="wiDebt" value="${debt0}"></label>
+      <label>Изменение ставки, п.п. <b id="wiRateV">+1</b><input type="range" min="-3" max="3" step="0.25" value="1" id="wiRate"></label>` : ""}
+      ${fx ? `<label>Импортные закупки в год, млн ₽<input class="alfa-input" type="number" min="0" step="10" id="wiImp" value="${imp0}"></label>
+      <label>Изменение курса, % <b id="wiFxV">+10%</b><input type="range" min="-20" max="20" step="1" value="10" id="wiFx"></label>` : ""}
+    </div>
+    <div class="whatif__out" id="wiOut"></div>
+    <p class="small muted">Начальные значения — грубая оценка от выручки компании${hasCredit ? " (есть кредитные продукты)" : ""}; подставьте свои цифры. Эффект за 12 месяцев до налогов.</p></section>`;
+}
+function bindWhatIf(ctx) {
+  const out = $("#wiOut");
+  if (!out) return;
+  const rev = (ctx && ctx.company.revenue) || 0;
+  const v = (id) => { const el = $(id); return el ? parseFloat(el.value) || 0 : 0; };
+  const fmt = (m) => `${m >= 0 ? "−" : "+"}${Math.abs(m).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} млн ₽`;
+  const calc = () => {
+    const dr = v("#wiRate"), fxp = v("#wiFx");
+    if ($("#wiRateV")) $("#wiRateV").textContent = `${dr > 0 ? "+" : ""}${dr}`;
+    if ($("#wiFxV")) $("#wiFxV").textContent = `${fxp > 0 ? "+" : ""}${fxp}%`;
+    const rateCost = v("#wiDebt") * dr / 100, fxCost = v("#wiImp") * fxp / 100, total = rateCost + fxCost;
+    const share = rev ? ` · ${(total * 1e6 / rev * 100).toLocaleString("ru-RU", { maximumFractionDigits: 2 })}% выручки` : "";
+    out.innerHTML = `${$("#wiDebt") ? `<div><span>Проценты по долгу</span><b>${fmt(rateCost)}</b></div>` : ""}${$("#wiImp") ? `<div><span>Себестоимость импорта</span><b>${fmt(fxCost)}</b></div>` : ""}
+      <div class="whatif__total"><span>Итого для прибыли</span><b>${fmt(total)}${share}</b></div>`;
+  };
+  ["#wiDebt", "#wiRate", "#wiImp", "#wiFx"].forEach((id) => { const el = $(id); if (el) el.oninput = calc; });
+  calc();
+}
+
+// «Мои действия»: шаги из разборов, взятые в работу, и обращения в банк. Хранятся на сервере и видны
+// всем пользователям компании, как задачи в интернет-банке.
+const ACT_COLS = [["todo", "Сделать"], ["doing", "В работе"], ["done", "Готово"]];
+const REQ_KIND = { manager: "Обсудить с менеджером", callback: "Заказать обратный звонок", application: "Оставить заявку" };
+const REQ_CLS = { accepted: "watch", contacted: "opportunity", resolved: "opportunity", cancelled: "muted" };
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const daysTo = (iso) => Math.round((new Date(iso + "T00:00:00") - new Date(todayIso() + "T00:00:00")) / 864e5);
+const fmtDay = (iso) => (iso ? new Date(iso + "T00:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "short" }) : "");
+
+const ACTIONS = {
+  tasks: [], reqs: [], reqStatus: {}, ready: null,
+  load() {
+    this.ready = Promise.all([api("/api/v2/tasks"), api("/api/v2/requests")])
+      .then(([t, r]) => { this.tasks = t.tasks; this.reqs = r.items; this.reqStatus = r.statuses; this.paint(); return this; })
+      .catch(() => this);
+    return this.ready;
+  },
+  ensure() { return this.ready || this.load(); },
+  get() { return this.tasks; },
+  open() { return this.tasks.filter((x) => x.status !== "done"); },
+  find(companyId, text) { return this.tasks.find((x) => x.company_id === companyId && x.text === text && x.status !== "done"); },
+  late(x) { return x.status !== "done" && x.due && daysTo(x.due) < 0; },
+  soon(x) { return x.status !== "done" && x.due && daysTo(x.due) >= 0 && daysTo(x.due) <= 3; },
+  async add(body) { const r = await api("/api/v2/tasks", { method: "POST", body }); await this.load(); return r; },
+  async patch(id, body) { await api(`/api/v2/tasks/${id}`, { method: "PATCH", body }); await this.load(); },
+  async drop(id) { await api(`/api/v2/tasks/${id}`, { method: "DELETE" }); await this.load(); },
+  async request(body) { const r = await api("/api/v2/requests", { method: "POST", body }); await this.load(); return r; },
+  async setRequest(id, status) { await api(`/api/v2/requests/${id}`, { method: "PATCH", body: { status } }); await this.load(); },
+  paint() {
+    const open = this.open(), late = open.filter((x) => this.late(x)).length, el = $("#actCount");
+    if (!el) return;
+    el.textContent = open.length || "";
+    el.classList.toggle("side-nav__count--late", late > 0);
+    el.title = late ? `Открытых: ${open.length}, срок прошёл: ${late}` : `Открытых: ${open.length}`;
+  },
+};
+
+// Файл календаря (.ics) — открывается в Outlook, Google Календаре, Яндекс Календаре, Календаре macOS.
+// Событие на весь день срока с напоминанием утром.
+function icsFile(events, filename) {
+  const ymd = (iso) => iso.replace(/-/g, "");
+  const next = (iso) => { const d = new Date(iso + "T00:00:00"); d.setDate(d.getDate() + 1); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`; };
+  const clean = (t) => String(t || "").replace(/[\\,;]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Alfa Business Radar//RU",
+    ...events.flatMap((e, k) => ["BEGIN:VEVENT", `UID:${Date.now()}-${k}@business-radar`, `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${ymd(e.date)}`, `DTEND;VALUE=DATE:${next(e.date)}`, `SUMMARY:${clean(short(e.title, 120))}`, `DESCRIPTION:${clean(e.details)}`,
+      "BEGIN:VALARM", "TRIGGER:PT9H", "ACTION:DISPLAY", "DESCRIPTION:Напоминание Бизнес-радара", "END:VALARM", "END:VEVENT"]), "END:VCALENDAR"].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
+  a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function icsDownload(title, details, days = 3) {
+  const d = new Date(Date.now() + days * 864e5);
+  icsFile([{ title, details, date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }], "napominanie.ics");
+  toast(`Напоминание на ${d.toLocaleDateString("ru-RU")} — откройте файл, чтобы добавить в календарь`);
+}
+const taskIcs = (x) => ({ title: x.text, date: x.due || todayIso(),
+  details: `${x.owner ? `Исполнитель: ${x.owner}. ` : ""}Компания ${x.company_id}.${x.event_title ? ` По событию: ${x.event_title}.` : ""} Бизнес-радар, Альфа-Бизнес.` });
+
+// ---------------------------------------------------------------- обращение в банк: сообщение по разбору и предпросмотр
+function requestDraft(kind, product, d) {
+  const lines = [];
+  if (d) {
+    lines.push(`По событию: «${d.headline}».`);
+    const risk = ((d.consequences || {}).risks || [])[0];
+    if (risk) lines.push(`Главный риск по разбору: ${risk.text.replace(/\.$/, "")}.`);
+  }
+  // какой продукт и насколько снизит риск, сервис не обещает — это решает менеджер; в письме только факты разбора
+  if (kind === "application" && product) lines.push(`Хотим обсудить продукт «${product}» в связи с этим.`);
+  else if (product) lines.push(`Хотим обсудить раздел «${product}».`);
+  else if (kind === "manager") lines.push("Хотим обсудить, что из продуктов банка поможет.");
+  else if (kind === "callback") lines.push("Перезвоните, пожалуйста, в удобное время.");
+  return lines.join(" ");
+}
+function openRequest(kind, { product = "", insight = null } = {}) {
+  const company = (S.me.companies.find((c) => c.id === (insight ? insight.company.id : S.companyId)) || {});
+  const cid = insight ? insight.company.id : S.companyId;
+  openDrawer(`<div class="small muted">Обращение в Альфа-Банк</div><h2 id="drawerTitle">${esc(REQ_KIND[kind])}${product ? `: ${esc(product)}` : ""}</h2>
+    <label class="small muted" for="reqText">Сообщение менеджеру — заполнено по разбору, поправьте как удобно</label>
+    <textarea id="reqText" class="alfa-input req-text" rows="5" maxlength="1000" placeholder="Удобное время, вопрос, сумма…">${esc(requestDraft(kind, product, insight))}</textarea>
+    <div class="req-prev"><div class="panel__title">Что увидит менеджер</div><dl>
+      <dt>Компания</dt><dd>${esc(cid)}${company.demo_label ? ` · ${esc(company.demo_label)}` : ""} · ${esc(S.roles[S.role] || "")}</dd>
+      <dt>Обращение</dt><dd>${esc(REQ_KIND[kind])}${product ? ` · ${esc(product)}` : ""}</dd>
+      ${insight ? `<dt>Событие</dt><dd>${esc(insight.headline)}</dd>` : ""}
+      <dt>Сообщение</dt><dd id="reqPrev"></dd></dl></div>
+    <p class="small muted">В банке обращение уходит в CRM вашему персональному менеджеру; в демо сохраняется со статусом «принято». Статус — в «Моих действиях».</p>
+    <div class="req-btns"><button class="btn btn--ghost" id="reqCancel" type="button">Отмена</button><button class="btn" id="reqSend" type="button">Отправить</button></div>`);
+  const sync = () => { $("#reqPrev").textContent = $("#reqText").value.trim() || "без комментария"; };
+  $("#reqText").oninput = sync; sync();
+  $("#reqCancel").onclick = closeDrawer;
+  $("#reqSend").onclick = async () => {
+    $("#reqSend").disabled = true;
+    try {
+      const r = await ACTIONS.request({ company_id: cid, kind, product, comment: $("#reqText").value.trim(), event_id: insight ? insight.event_id : null });
+      closeDrawer();
+      toast(`${r.request.title}: обращение ${r.request.ticket} принято`, false, { href: "#/actions", label: "Статус" });
+      if (insight) paintEventDone(insight);
+    } catch (e) { $("#reqSend").disabled = false; toast(`Не удалось отправить: ${e.message}`, true); }
+  };
+}
+
+// ---------------------------------------------------------------- что уже сделано по событию (в разборе)
+function paintEventDone(d) {
+  const box = $("#evDone");
+  if (!box) return;
+  const st = { todo: "сделать", doing: "в работе", done: "готово" };
+  const tasks = ACTIONS.get().filter((t) => t.company_id === d.company.id && t.event_id === d.event_id);
+  const reqs = ACTIONS.reqs.filter((x) => x.company_id === d.company.id && x.event_id === d.event_id);
+  box.innerHTML = tasks.length || reqs.length ? `<div class="panel__title">Что уже сделано по событию</div><ul class="evdone">
+    ${tasks.map((t) => `<li class="evdone--${t.status}">${t.status === "done" ? "✓" : "○"} ${esc(t.text)} <span class="small muted">· ${st[t.status]}${t.owner ? `, ${esc(t.owner)}` : ""}${t.due && t.status !== "done" ? `, до ${esc(fmtDay(t.due))}` : ""}</span></li>`).join("")}
+    ${reqs.map((x) => `<li>✉ ${esc(x.title)}${x.product ? ` · ${esc(x.product)}` : ""} <span class="small muted">· ${esc(x.ticket)}, ${esc(x.status_label)}</span></li>`).join("")}</ul>
+    <a class="small" href="#/actions">Все действия →</a>` : "";
+}
+
+// ---------------------------------------------------------------- отчёт для руководителя: одна страница на печать / в PDF
+async function printReport(xs) {
+  const feed = await loadFeed().catch(() => null);
+  const top = feed ? feed.items.filter((x) => !x.event.is_synthetic || S.demo).slice(0, 3) : [];
+  const open = xs.filter((t) => t.status !== "done");
+  const waiting = ACTIONS.reqs.filter((x) => x.status === "accepted");
+  const w = window.open("", "_blank");
+  if (!w) { toast("Браузер заблокировал окно печати — разрешите всплывающие окна", true); return; }
+  w.document.write(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Бизнес-радар: главное для руководителя</title>
+    <style>body{font:14px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#0b1f35;max-width:760px;margin:32px auto;padding:0 24px}
+    h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px;border-bottom:1px solid #e1e5ea;padding-bottom:4px}
+    .m{color:#6b7684;font-size:12px}li{margin:0 0 8px}.late{color:#d4232d}</style></head><body>
+    <h1>Бизнес-радар: главное для руководителя</h1>
+    <div class="m">Компания ${esc(S.companyId)} · взгляд: ${esc(S.roles[S.role] || "")} · ${new Date().toLocaleDateString("ru-RU")}</div>
+    ${feed ? `<h2>Индикатор риска</h2><p>${feed.risk ? `${feed.risk.index} из 100${feed.risk.percentile != null ? ` — выше, чем у ${feed.risk.percentile}% крупных компаний` : ""}` : "—"}</p>` : ""}
+    <h2>Три главных события</h2><ol>${top.map((x) => `<li><b>${esc(x.event.title)}</b><br><span class="m">${esc(IMPACT[x.impact] || "")} · значимость ${x.relevance} · ${esc(whyLine(x))}</span></li>`).join("") || "<li>Событий нет</li>"}</ol>
+    <h2>Действия в работе · ${open.length}</h2>${open.length ? `<ul>${open.map((t) => `<li>${esc(t.text)}<br><span class="m">${esc(t.company_id)}${t.owner ? ` · ${esc(t.owner)}` : ""}${t.due ? ` · <span class="${ACTIONS.late(t) ? "late" : ""}">до ${esc(fmtDay(t.due))}${ACTIONS.late(t) ? ", срок прошёл" : ""}</span>` : ""}</span></li>`).join("")}</ul>` : "<p>Открытых действий нет.</p>"}
+    ${waiting.length ? `<h2>Ждут ответа банка · ${waiting.length}</h2><ul>${waiting.map((x) => `<li>${esc(x.ticket)} · ${esc(x.title)}${x.product ? ` · ${esc(x.product)}` : ""}</li>`).join("")}</ul>` : ""}
+    <p class="m" style="margin-top:28px">Подготовлено сервисом «Бизнес-радар» Альфа-Бизнес. Выводы AI — со ссылками на источники в разборах; не является инвестиционной рекомендацией.</p>
+    <script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
+}
+
+// ---------------------------------------------------------------- доска «Мои действия»
+async function renderActions(view) {
+  view.innerHTML = skeleton(4);
+  await ACTIONS.load();
+  const mine = new Set(S.me.companies.map((c) => c.id));
+  const multi = new Set(ACTIONS.get().map((x) => x.company_id)).size > 1;
+  if (S.actCompany && !ACTIONS.get().some((x) => x.company_id === S.actCompany)) S.actCompany = "";
+  const xs = ACTIONS.get().filter((x) => !S.actCompany || x.company_id === S.actCompany);
+  const owners = [...new Set([...Object.values(OWNER), ...xs.map((x) => x.owner).filter(Boolean)])];
+  const card = (x) => {
+    const late = ACTIONS.late(x), soon = ACTIONS.soon(x), ci = ACT_COLS.findIndex(([k]) => k === x.status);
+    const d = x.due ? daysTo(x.due) : null;
+    return `<article class="kcard${late ? " kcard--late" : soon ? " kcard--soon" : ""}" draggable="true" data-tid="${x.id}">
+      <div class="kcard__t">${esc(x.text)}</div>
+      <div class="kcard__meta">
+        <label class="kcard__f" title="Исполнитель"><span aria-hidden="true">👤</span><select data-owner="${x.id}" aria-label="Исполнитель"><option value="">не назначен</option>${owners.map((o) => `<option ${o === x.owner ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
+        <label class="kcard__f" title="Срок"><span aria-hidden="true">⏱</span><input type="date" data-due="${x.id}" value="${esc(x.due || "")}" aria-label="Срок" /></label>
+        ${x.status !== "done" && d != null ? `<span class="kcard__due ${late ? "bad" : soon ? "warn" : "muted"}">${late ? `срок прошёл ${-d} ${plural(-d, "день", "дня", "дней")} назад` : d === 0 ? "срок сегодня" : soon ? `через ${d} ${plural(d, "день", "дня", "дней")}` : ""}</span>` : ""}
+      </div>
+      ${multi || !mine.has(x.company_id) ? `<div class="small muted">Компания ${esc(x.company_id)}</div>` : ""}
+      ${x.event_id || x.insight_id ? `<a class="small" href="${x.insight_id ? `#/insight/${esc(x.insight_id)}` : `#/event/${esc(x.event_id)}`}">По событию: ${esc(short(x.event_title || "открыть разбор", 70))}</a>` : ""}
+      <div class="kcard__btns">${ci > 0 ? `<button class="btn btn--ghost btn--small" data-mv="${x.id}" data-to="${ACT_COLS[ci - 1][0]}" title="В «${ACT_COLS[ci - 1][1]}»" aria-label="В «${ACT_COLS[ci - 1][1]}»">←</button>` : ""}
+        ${ci < 2 ? `<button class="btn btn--small" data-mv="${x.id}" data-to="${ACT_COLS[ci + 1][0]}">${ci === 0 ? "В работу" : "Готово"} →</button>` : ""}
+        <button class="btn btn--ghost btn--small" data-ics="${x.id}" title="Напомнить в календаре" aria-label="Напомнить в календаре">📅</button>
+        <button class="btn btn--ghost btn--small" data-del="${x.id}" title="Удалить" aria-label="Удалить">×</button></div></article>`;
+  };
+  const reqs = ACTIONS.reqs.filter((x) => !S.actCompany || x.company_id === S.actCompany);
+  const open = xs.filter((x) => x.status !== "done");
+  view.innerHTML = `<div class="page-head"><div><h1>Мои действия</h1>
+      <p>Шаги из разборов, которые вы взяли в работу, с исполнителем и сроком, и обращения в банк. Видны всем пользователям компании. Добавляются кнопкой «＋ В мои действия» в разборе события.</p></div>
+      <div class="page-head__btns">${open.some((x) => x.due) ? `<button class="btn btn--ghost" id="icsAll">📅 Все сроки в календарь</button>` : ""}<button class="btn btn--ghost" id="reportBtn">Отчёт для руководителя</button></div></div>
+    ${multi ? `<div class="seg act-filter" role="group" aria-label="Компания"><button class="seg__btn ${S.actCompany ? "" : "is-on"}" data-ac="">Все компании</button>${[...new Set(ACTIONS.get().map((x) => x.company_id))].map((c) => `<button class="seg__btn ${S.actCompany === c ? "is-on" : ""}" data-ac="${esc(c)}">${esc(c)}</button>`).join("")}</div>` : ""}
+    ${xs.length ? `<div class="kanban">${ACT_COLS.map(([k, label]) => {
+      const items = xs.filter((x) => x.status === k);
+      return `<section class="kanban__col" data-col="${k}"><h3>${label} <span class="muted">${items.length}</span></h3>${items.map(card).join("") || `<p class="small muted kanban__empty">${k === "done" ? "Здесь появится выполненное" : "Пусто"}</p>`}</section>`;
+    }).join("")}</div>` : emptyState("Пока нет действий", "Откройте разбор события и нажмите «＋ В мои действия» у шага, который берёте в работу: он появится здесь с исполнителем и сроком.", `<a class="btn" href="#/radar">Открыть ленту</a>`)}
+    <section class="panel reqs"><div class="panel__title">Мои обращения в банк · ${reqs.length}</div>
+      ${reqs.length ? `<ul class="reqs__list">${reqs.map((x) => `<li><div><b>${esc(x.title)}${x.product ? ` · ${esc(x.product)}` : ""}</b>
+          <div class="small muted">${esc(x.ticket)} · ${esc(new Date(x.created_at).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }))} · ${esc(x.company_id)}${x.event_title ? ` · ${esc(short(x.event_title, 70))}` : ""}</div></div>
+          <span class="pill pill--${REQ_CLS[x.status] || "watch"}">${esc(x.status_label)}</span>
+          ${x.status === "accepted" ? `<span class="reqs__btns"><button class="btn btn--ghost btn--small" data-req="${x.id}" data-st="resolved">Решено</button><button class="btn btn--ghost btn--small" data-req="${x.id}" data-st="cancelled">Отозвать</button></span>` : ""}</li>`).join("")}</ul>`
+        : `<p class="small muted">Обращений пока нет. В разборе события — «Обсудить с менеджером», «Заказать обратный звонок» или заявка на продукт банка.</p>`}
+      <p class="small muted">В банке статус «менеджер связался» приходит из CRM; в демо обращение сохраняется со статусом «принято».</p>
+      <button class="btn btn--ghost btn--small" data-newreq="manager">Обсудить с менеджером</button> <button class="btn btn--ghost btn--small" data-newreq="callback">Заказать обратный звонок</button></section>`;
+  const redraw = () => renderActions(view);
+  const run = (p) => p.then(redraw).catch((e) => toast(e.message, true));
+  view.querySelectorAll("[data-ac]").forEach((b) => (b.onclick = () => { S.actCompany = b.dataset.ac; redraw(); }));
+  view.querySelectorAll("[data-mv]").forEach((b) => (b.onclick = () => run(ACTIONS.patch(b.dataset.mv, { status: b.dataset.to }))));
+  view.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => run(ACTIONS.drop(b.dataset.del))));
+  view.querySelectorAll("[data-owner]").forEach((s) => (s.onchange = () => run(ACTIONS.patch(s.dataset.owner, { owner: s.value }).then(() => toast(s.value ? `Поручено: ${s.value}` : "Исполнитель снят")))));
+  view.querySelectorAll("[data-due]").forEach((i) => (i.onchange = () => run(ACTIONS.patch(i.dataset.due, { due: i.value }))));
+  view.querySelectorAll("[data-ics]").forEach((b) => (b.onclick = () => { const x = ACTIONS.get().find((z) => z.id === +b.dataset.ics); if (x) { icsFile([taskIcs(x)], "napominanie.ics"); toast("Откройте файл, чтобы добавить срок в календарь"); } }));
+  view.querySelectorAll("[data-req]").forEach((b) => (b.onclick = () => run(ACTIONS.setRequest(b.dataset.req, b.dataset.st).then(() => toast(b.dataset.st === "resolved" ? "Обращение отмечено решённым" : "Обращение отозвано")))));
+  view.querySelectorAll("[data-newreq]").forEach((b) => (b.onclick = () => openRequest(b.dataset.newreq)));
+  const ia = $("#icsAll");
+  if (ia) ia.onclick = () => { const list = open.filter((x) => x.due); icsFile(list.map(taskIcs), "moi-deystviya.ics"); toast(`${list.length} ${plural(list.length, "срок", "срока", "сроков")} — откройте файл, чтобы добавить в календарь`); };
+  $("#reportBtn").onclick = () => printReport(xs);
+  // перетаскивание карточек между колонками (мышью; на телефоне — кнопки ← →)
+  view.querySelectorAll(".kcard").forEach((c) => (c.ondragstart = (e) => { e.dataTransfer.setData("text/plain", c.dataset.tid); c.classList.add("is-drag"); }));
+  view.querySelectorAll(".kanban__col").forEach((col) => {
+    col.ondragover = (e) => { e.preventDefault(); col.classList.add("is-over"); };
+    col.ondragleave = () => col.classList.remove("is-over");
+    col.ondrop = (e) => {
+      e.preventDefault(); col.classList.remove("is-over");
+      const t = ACTIONS.get().find((x) => String(x.id) === e.dataTransfer.getData("text/plain"));
+      if (t && t.status !== col.dataset.col) run(ACTIONS.patch(t.id, { status: col.dataset.col }));
+    };
+  });
+}
+
+// ---------------------------------------------------------------- дайджест: главное за день или неделю под роль (без AI — мгновенно)
+const DG_KIND = { risk: ["Риски", "#EF3124"], opportunity: ["Возможности", "#2B9A3E"], mixed: ["Риски и возможности", "#F0A000"], watch: ["Под наблюдением", "#8A96A3"] };
+function dgDonut(counts) {
+  const xs = Object.entries(DG_KIND).map(([k, [l, c]]) => [l, c, counts[k] || 0]).filter((x) => x[2]);
+  const total = xs.reduce((a, x) => a + x[2], 0);
+  if (!total) return "";
+  const R = 42, C = 2 * Math.PI * R;
+  let off = 0;
+  const arcs = xs.map(([, c, n]) => { const len = (n / total) * C; const a = `<circle r="${R}" cx="55" cy="55" fill="none" stroke="${c}" stroke-width="14" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`; off += len; return a; }).join("");
+  return `<div class="dg-donut"><svg viewBox="0 0 110 110" width="110" height="110" role="img" aria-label="Распределение событий"><g transform="rotate(-90 55 55)">${arcs}</g>
+      <text x="55" y="53" text-anchor="middle" class="dg-donut__n">${total}</text><text x="55" y="68" text-anchor="middle" class="dg-donut__l">${plural(total, "событие", "события", "событий")}</text></svg>
+    <ul class="dg-legend">${xs.map(([l, c, n]) => `<li><i style="background:${c}"></i>${esc(l)} <b>${n}</b></li>`).join("")}</ul></div>`;
+}
+
+async function renderDigest(view) {
+  if (!["day", "week"].includes(S.digestPeriod)) S.digestPeriod = "week";
+  view.innerHTML = skeleton(4);
+  const d = await api(`/api/v2/digest?company_id=${encodeURIComponent(S.companyId)}&period=${S.digestPeriod}&role=${S.role}&demo=${S.demo}`);
+  const per = d.period === "day" ? "за день" : "за неделю";
+  const c = d.counts, total = Object.values(c).reduce((a, b) => a + b, 0);
+  const counts = Object.entries(DG_KIND).filter(([k]) => c[k]).map(([k, [l]]) => `${l.toLowerCase()} — ${c[k]}`).join(", ");
+  const lead = d.quiet ? "За период значимых для компании событий не было — менять планы не нужно. Ниже — что остаётся в фокусе."
+    : `${counts[0].toUpperCase() + counts.slice(1)}. Фокус для роли «${d.role_label}»: ${d.focus}.`;
+  const comp = S.me.companies.find((x) => x.id === S.companyId) || {};
+  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  const cell = (v, t, cls = "") => `<div class="dn ${cls}"><b>${v}</b><span>${t}</span></div>`;
+  view.innerHTML = `<div class="page-head"><div><div class="eyebrow">Сводка под роль</div><h1>Дайджест</h1></div>
+      <div class="page-head__btns"><button class="btn btn--ghost" id="dgPdf">Скачать PDF</button>
+        <div class="seg" role="group" aria-label="Период">${[["week", "Неделя"], ["day", "День"]].map(([k, v]) => `<button class="seg__btn ${S.digestPeriod === k ? "is-on" : ""}" data-dp="${k}">${v}</button>`).join("")}</div></div></div>
+    <div class="dg">
+      <section class="panel dg-main">
+        <div class="eyebrow">${esc(d.role_label)} · ${per}</div>
+        <h2 class="dg-main__h">${esc(comp.demo_label || comp.okved || S.companyId)} <span class="muted">${esc(S.companyId)}</span></h2>
+        ${dgDonut(d.quiet ? d.top.reduce((m, t) => ({ ...m, [t.impact]: (m[t.impact] || 0) + 1 }), {}) : c)}
+        <p class="dg-lead">${esc(lead)}</p>
+        <div class="panel__title">Главное</div>
+        <ul class="dg-list">${d.top.map((t) => `<li><a href="#/event/${esc(t.event_id)}">${impactTag(t.impact)} <b>${esc(t.title)}</b></a>
+          <div class="small muted">${esc(fmtDate(t.published))}${t.demo ? " · демо" : ""} · ${esc(short(t.why || "", 160))}</div></li>`).join("") || `<li class="muted">Событий нет</li>`}</ul>
+        ${d.stories.length ? `<div class="panel__title">Сюжеты, о которых писали несколько источников</div><ul class="dg-list">${d.stories.map((x) => `<li><a href="#/event/${esc(x.event_id)}"><b>${esc(x.title)}</b></a><div class="small muted">${esc(x.sources.join(", "))}</div></li>`).join("")}</ul>` : ""}
+        <p class="small muted">Подробная AI-сводка с позицией банка и выводами — кнопка «Сводка» в <a href="#/radar">Бизнес-радаре</a>.</p>
+      </section>
+      <aside class="dg-side">
+        <section class="dg-nums"><div class="eyebrow">${d.period === "day" ? "День" : "Неделя"} в цифрах</div>
+          <div class="dn-grid">${cell(c.risk + c.mixed, plural(c.risk + c.mixed, "риск", "риска", "рисков"), "dn--risk")}${cell(c.opportunity, plural(c.opportunity, "возможность", "возможности", "возможностей"), "dn--opp")}
+            ${cell(c.watch, "под наблюдением")}${cell(d.dates.length, plural(d.dates.length, "срок", "срока", "сроков"))}</div>
+          <div class="small dg-nums__f">${total} ${plural(total, "событие", "события", "событий")} про компанию ${per}</div></section>
+        ${d.dates.length ? `<section class="panel"><div class="panel__title">Сроки</div><ul class="dg-list">${d.dates.map((x) => `<li><a href="#/event/${esc(x.event_id)}">⏱ <b>${esc(fmtDay(x.date))}</b> — через ${x.days} ${plural(x.days, "день", "дня", "дней")}: ${esc(x.title)}</a></li>`).join("")}</ul><a class="small" href="#/calendar">Все даты в календаре →</a></section>` : ""}
+        ${d.bank_revisions.length ? `<section class="panel"><div class="panel__title">Альфа-Банк пересмотрел прогнозы</div><ul class="dg-list">${d.bank_revisions.map((x) => `<li><b>${esc(x.topic)}</b><div class="small">${esc(short(x.quote, 200))}</div><div class="small muted">${esc(x.title)}, ${esc(String(x.date || "").slice(0, 10))}</div></li>`).join("")}</ul><a class="small" href="#/forecasts">Все прогнозы банка →</a></section>` : ""}
+        <section class="panel dg-pdf"><div class="dg-pdf__ico" aria-hidden="true">📄</div><div><b>Дайджест для руководителя</b>
+          <p class="small muted">Одна страница: главное ${per}, сроки, сюжеты и пересмотры прогнозов банка — с датой.</p>
+          <button class="btn btn--small" data-dg-pdf>Скачать PDF</button></div></section>
+        <section class="panel"><b>Уведомления в браузере</b>
+          <p class="small muted">О новых сильных рисках и готовых отчётах, когда вкладка в фоне.</p>
+          ${perm === "granted" ? `<span class="small ok">✓ Включены</span>` : perm === "default" ? `<button class="btn btn--ghost btn--small" id="dgNotif">Включить уведомления</button>` : `<span class="small muted">${perm === "denied" ? "Запрещены в настройках браузера" : "Браузер не поддерживает"}</span>`}</section>
+      </aside>
+    </div>`;
+  view.querySelectorAll("[data-dp]").forEach((b) => (b.onclick = () => { S.digestPeriod = b.dataset.dp; renderDigest(view); }));
+  const pdf = () => digestPrint(d, comp, per);
+  $("#dgPdf").onclick = pdf;
+  view.querySelectorAll("[data-dg-pdf]").forEach((b) => (b.onclick = pdf));
+  const n = $("#dgNotif");
+  if (n) n.onclick = async () => { const r = await Notification.requestPermission(); toast(r === "granted" ? "Уведомления в браузере включены" : "Браузер не разрешил уведомления"); renderDigest(view); };
+}
+
+// Дайджест на одну страницу: печать браузера или «Сохранить как PDF»
+function digestPrint(d, comp, per) {
+  const w = window.open("", "_blank");
+  if (!w) { toast("Браузер заблокировал окно печати — разрешите всплывающие окна", true); return; }
+  const li = (xs, f) => xs.length ? `<ul>${xs.map((x) => `<li>${f(x)}</li>`).join("")}</ul>` : "<p>—</p>";
+  w.document.write(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Дайджест ${esc(per)}</title>
+    <style>body{font:14px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#0b1f35;max-width:760px;margin:32px auto;padding:0 24px}
+    h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px;border-bottom:1px solid #e1e5ea;padding-bottom:4px}.m{color:#6b7684;font-size:12px}li{margin:0 0 8px}</style></head><body>
+    <h1>Дайджест ${esc(per)}: ${esc(comp.demo_label || S.companyId)}</h1>
+    <div class="m">Компания ${esc(S.companyId)} · ${esc(d.role_label)} · ${new Date().toLocaleDateString("ru-RU")}</div>
+    <h2>В цифрах</h2><p>Риски: ${d.counts.risk + d.counts.mixed} · возможности: ${d.counts.opportunity} · под наблюдением: ${d.counts.watch} · сроков: ${d.dates.length}</p>
+    <h2>Главное</h2>${li(d.top, (t) => `<b>${esc(t.title)}</b><br><span class="m">${esc(IMPACT[t.impact] || "")} · ${esc(fmtDate(t.published))} · ${esc(short(t.why || "", 200))}</span>`)}
+    <h2>Сроки</h2>${li(d.dates, (x) => `${esc(fmtDay(x.date))} — ${esc(x.title)}`)}
+    ${d.stories.length ? `<h2>Сюжеты</h2>${li(d.stories, (x) => `${esc(x.title)} <span class="m">(${esc(x.sources.join(", "))})</span>`)}` : ""}
+    ${d.bank_revisions.length ? `<h2>Альфа-Банк пересмотрел прогнозы</h2>${li(d.bank_revisions, (x) => `<b>${esc(x.topic)}</b>: ${esc(short(x.quote, 240))} <span class="m">${esc(x.title)}</span>`)}` : ""}
+    <p class="m" style="margin-top:28px">Подготовлено сервисом «Бизнес-радар» Альфа-Бизнес. Не является инвестиционной рекомендацией.</p>
+    <script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
+}
+
+// ---------------------------------------------------------------- прогнозы банка по темам компании
+async function renderForecasts(view) {
+  view.innerHTML = skeleton(4);
+  const f = await api(`/api/v2/forecasts?company_id=${encodeURIComponent(S.companyId)}`);
+  view.innerHTML = `<div class="page-head"><div><h1>Прогнозы Альфа-Банка</h1>
+      <p>Позиция Центра макроэкономических исследований по темам, к которым чувствительна компания ${esc(S.companyId)}: свежие тезисы сверху, ниже — что банк говорил раньше. Отметка «пересмотр» — в отчёте прямо сказано об изменении прогноза.</p></div></div>
+    ${f.topics.length ? f.topics.map((t) => `<section class="panel fc">
+      <div class="fc__head"><h2>${esc(t.short || t.label)}</h2><span class="small muted">${esc(t.direction || "")}</span></div>
+      ${t.views.map((v, i) => `<div class="fc__view${i ? " fc__view--old" : ""}">
+        <div class="fc__meta"><b>${esc(String(v.date || "").slice(0, 10))}</b>${v.changed ? `<span class="fc__chg">пересмотр</span>` : ""}${v.stale ? `<span class="small muted">устарел</span>` : ""}<span class="small muted">${esc(v.title)}</span></div>
+        <p>«${esc(v.quote)}»</p></div>`).join("")}
+      <button class="btn btn--ghost btn--small" data-fask="${esc(t.short || t.label)}">Что это значит для компании</button></section>`).join("")
+      : emptyState("Нет позиции банка по темам компании", "В отчётах ЦМИ нет тезисов по главным факторам этой компании.")}`;
+  view.querySelectorAll("[data-fask]").forEach((b) => (b.onclick = () => openAsk(`Что прогноз Альфа-Банка по теме «${b.dataset.fask}» означает для нашей компании?`, true)));
+}
+
+// ---------------------------------------------------------------- календарь компании
+// Две сетки месяцев с перелистыванием: дни с событиями закрашены по типу, при наведении — карточка-превью,
+// ниже — список по датам. Типы: заседание Банка России, норма или изменение вступает в силу, срок моего действия.
+const CAL_KIND = { cbr: ["Заседание ЦБ", "ЦБ: ставка"], norm: ["Вступает в силу", "В силу"], task: ["Моё действие", "Действие"] };
+const CAL_WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const calYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const calWhen = (iso) => { const n = daysTo(iso); return n === 0 ? "сегодня" : n > 0 ? `через ${n} ${plural(n, "день", "дня", "дней")}` : `${-n} ${plural(-n, "день", "дня", "дней")} назад`; };
+const calHref = (x) => (x.kind === "task" ? "#/actions" : x.event_id ? `#/event/${x.event_id}` : "");
+const calCls = (x) => `cal--${x.kind}${x.late ? " cal--late" : ""}`;
+
+function calMonth(y, m, byDay, today) {
+  const first = new Date(y, m, 1), last = new Date(y, m + 1, 0), lead = (first.getDay() + 6) % 7;
+  const title = first.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+  let cells = Array.from({ length: lead }, () => `<span class="cg-d cg-d--empty" aria-hidden="true"></span>`).join("");
+  for (let d = 1; d <= last.getDate(); d++) {
+    const key = calYmd(new Date(y, m, d)), evs = byDay[key] || [], wd = (lead + d - 1) % 7;
+    const cls = ["cg-d", evs.length ? `cg-d--has ${calCls(evs[0])}` : "", key === today ? "cg-d--today" : "", key < today ? "cg-d--past" : "", wd > 4 ? "cg-d--we" : ""].join(" ");
+    cells += evs.length
+      ? `<button class="${cls}" type="button" data-cgday="${key}" aria-label="${d} ${esc(title)}: ${esc(evs.map((e) => e.title).join("; "))}"><b>${d}</b><span class="cg-t">${esc(CAL_KIND[evs[0].kind][1])}</span>${evs.length > 1 ? `<i class="cg-n">+${evs.length - 1}</i>` : ""}</button>`
+      : `<span class="${cls}"><b>${d}</b></span>`;
+  }
+  return `<div class="cg-month"><div class="cg-title">${esc(title[0].toUpperCase() + title.slice(1))}</div>
+    <div class="cg-wd">${CAL_WD.map((w, i) => `<span class="${i > 4 ? "cg-we" : ""}">${w}</span>`).join("")}</div><div class="cg-days">${cells}</div></div>`;
+}
+
+function calGrids(box, items, today) {
+  const byDay = {};
+  items.forEach((x) => (byDay[x.date] = byDay[x.date] || []).push(x));
+  const t = new Date(today + "T00:00:00");
+  const idx = (iso) => { const d = new Date(iso + "T00:00:00"); return (d.getFullYear() - t.getFullYear()) * 12 + d.getMonth() - t.getMonth(); };
+  // открываем на текущем месяце, если в нём есть даты (в том числе просроченные), иначе на месяце ближайшей; листаем до последней
+  const minOff = Math.min(0, ...items.map((x) => idx(x.date)));
+  const maxOff = Math.max(0, ...items.map((x) => idx(x.date) - 1));
+  const next = items.find((x) => x.date >= today);
+  let off = items.some((x) => idx(x.date) === 0) || !next ? 0 : Math.min(Math.max(0, idx(next.date)), maxOff);
+  const draw = () => {
+    const a = new Date(t.getFullYear(), t.getMonth() + off, 1), b = new Date(t.getFullYear(), t.getMonth() + off + 1, 1);
+    box.innerHTML = `<div class="cg-nav"><button class="btn btn--ghost btn--small" data-cgp="-1" aria-label="Предыдущие месяцы" ${off <= minOff ? "disabled" : ""}>‹</button>
+        <div class="cg-legend small">${Object.entries(CAL_KIND).map(([k, [l]]) => `<span class="cal--${k}">${l}</span>`).join("")}</div>
+        <button class="btn btn--ghost btn--small" data-cgp="1" aria-label="Следующие месяцы" ${off >= maxOff ? "disabled" : ""}>›</button></div>
+      <div class="cg-wrap">${calMonth(a.getFullYear(), a.getMonth(), byDay, today)}${calMonth(b.getFullYear(), b.getMonth(), byDay, today)}</div>
+      <div class="cg-pop" role="tooltip" hidden></div>`;
+    box.querySelectorAll("[data-cgp]").forEach((btn) => (btn.onclick = () => { off = Math.max(minOff, Math.min(maxOff, off + +btn.dataset.cgp)); draw(); }));
+    const pop = box.querySelector(".cg-pop");
+    let hideT = 0;
+    const showPop = (el) => {
+      clearTimeout(hideT);
+      const key = el.dataset.cgday, d = new Date(key + "T00:00:00");
+      pop.innerHTML = (byDay[key] || []).map((x) => `<div class="cp ${calCls(x)}"><div class="cp__band"></div><div class="cp__body">
+          <div class="cp__top"><span class="cal-pill">${esc(CAL_KIND[x.kind][0])}</span><span class="small muted">${esc(d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" }))} · ${calWhen(key)}</span></div>
+          <b>${esc(x.title)}</b>${x.note ? `<p>${esc(short(x.note, 220))}</p>` : ""}${x.demo ? `<span class="demo-tag">Демо</span>` : ""}
+          ${calHref(x) ? `<span class="cp__cta">Нажмите — ${x.kind === "task" ? "к «Моим действиям»" : "открыть разбор"} →</span>` : ""}</div></div>`).join("");
+      pop.hidden = false;
+      const r = el.getBoundingClientRect(), br = box.getBoundingClientRect(), pw = Math.min(340, br.width - 16);
+      pop.style.width = pw + "px";
+      pop.style.left = Math.max(8, Math.min(r.left - br.left + r.width / 2 - pw / 2, br.width - pw - 8)) + "px";
+      pop.style.top = (r.bottom - br.top + 8) + "px";
+      requestAnimationFrame(() => { if (r.bottom + pop.offsetHeight + 16 > innerHeight) pop.style.top = (r.top - br.top - pop.offsetHeight - 8) + "px"; });
+    };
+    const hidePop = () => { hideT = setTimeout(() => (pop.hidden = true), 120); };
+    pop.onmouseenter = () => clearTimeout(hideT);
+    pop.onmouseleave = hidePop;
+    box.querySelectorAll("[data-cgday]").forEach((el) => {
+      el.onmouseenter = () => showPop(el); el.onfocus = () => showPop(el);
+      el.onmouseleave = hidePop; el.onblur = hidePop;
+      el.onclick = () => {
+        // на телефоне первое касание показывает превью, второе — переходит
+        if (matchMedia("(pointer: coarse)").matches && pop.hidden) return showPop(el);
+        const evs = byDay[el.dataset.cgday] || [], x = evs.find(calHref);
+        if (x) { location.hash = calHref(x); return; }
+        const li = document.querySelector(`.cal-item[data-cdate="${el.dataset.cgday}"]`);
+        if (li) { li.scrollIntoView({ behavior: "smooth", block: "center" }); li.classList.add("cal-item--flash"); setTimeout(() => li.classList.remove("cal-item--flash"), 1400); }
+      };
+    });
+  };
+  draw();
+}
+
+async function renderCalendar(view) {
+  view.innerHTML = skeleton(4);
+  const c = await api(`/api/v2/calendar?company_id=${encodeURIComponent(S.companyId)}&days=120&demo=${S.demo}`);
+  let cur = "", list = "";
+  c.items.forEach((x, i) => {
+    const d = new Date(x.date + "T00:00:00"), mth = d.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+    if (mth !== cur) { list += `${cur ? "</ul>" : ""}<h3 class="cal-month">${esc(mth[0].toUpperCase() + mth.slice(1))}</h3><ul class="cal-list">`; cur = mth; }
+    const href = calHref(x);
+    list += `<li class="cal-item ${calCls(x)}" data-cdate="${esc(x.date)}">
+      <div class="cal-item__date"><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString("ru-RU", { weekday: "short" }))}</span></div>
+      <div class="cal-item__body"><div class="cal-item__top"><span class="cal-pill">${esc(CAL_KIND[x.kind][0])}</span><span class="small ${x.late ? "bad" : "muted"}">${x.late ? "срок прошёл · " : ""}${calWhen(x.date)}</span>${x.demo ? `<span class="demo-tag">Демо</span>` : ""}</div>
+        ${href ? `<a class="cal-item__t" href="${esc(href)}">${esc(x.title)}</a>` : `<b class="cal-item__t">${esc(x.title)}</b>`}
+        ${x.note ? `<div class="small muted">${esc(short(x.note, 260))}</div>` : ""}</div>
+      <button class="btn btn--ghost btn--small" data-cics="${i}" title="Добавить в свой календарь" aria-label="Добавить в свой календарь">📅</button></li>`;
+  });
+  const counts = Object.keys(CAL_KIND).map((k) => [k, c.items.filter((x) => x.kind === k).length]);
+  view.innerHTML = `<div class="page-head"><div><h1>Календарь</h1>
+      <p>Ключевые даты компании ${esc(S.companyId)} на ${c.horizon_days} дней: заседания Банка России по ставке с позицией Альфа-Банка, нормы и изменения из новостей, которые вступают в силу и касаются компании, и сроки ваших действий.</p></div>
+      ${c.items.length ? `<div class="page-head__btns"><button class="btn btn--ghost" id="calAll">📅 Все даты в календарь</button></div>` : ""}</div>
+    ${c.items.length ? `<div class="kpis">${counts.map(([k, n]) => `<div class="kpi"><div class="kpi__v">${n}</div><div class="kpi__l">${esc(CAL_KIND[k][0])}</div></div>`).join("")}</div>
+      <section class="panel cal-card"><div class="cg" id="calGrids"></div></section>
+      <section class="panel"><div class="panel__title">События по датам</div>${list}</ul>
+        <p class="small muted">Даты заседаний — <a href="${safeUrl(c.source_url)}" target="_blank" rel="noopener">календарь Банка России</a>. Даты вступления в силу извлекаются из текста новостей правилами (без AI) и показываются, если событие касается компании. Сроки — из «Моих действий».</p></section>`
+    : emptyState("Ключевых дат нет", `В ближайшие ${c.horizon_days} дней нет заседаний ЦБ, норм, вступающих в силу, и сроков действий.`)}`;
+  if (c.items.length) calGrids($("#calGrids"), c.items, c.today);
+  const ics = (x) => ({ title: x.title, date: x.date, details: `${CAL_KIND[x.kind][0]}. ${x.note || ""} Бизнес-радар, Альфа-Бизнес.` });
+  view.querySelectorAll("[data-cics]").forEach((b) => (b.onclick = () => { icsFile([ics(c.items[+b.dataset.cics])], "kalendar.ics"); toast("Откройте файл, чтобы добавить дату в календарь"); }));
+  const all = $("#calAll");
+  if (all) all.onclick = () => { const xs = c.items.filter((x) => x.date >= c.today); icsFile(xs.map(ics), "kalendar-radara.ics"); toast(`${xs.length} ${plural(xs.length, "дата", "даты", "дат")} — откройте файл, чтобы добавить в календарь`); };
+}
+
+// ---------------------------------------------------------------- источники новостей (для команды банка)
+const TRUST = {
+  official: ["off", "официально", "Регулятор и органы власти: событие не уходит в шум, даже если правила не нашли фактор"],
+  agency: ["agency", "агентство", "Информагентства: быстро и фактологично"],
+  media: ["media", "СМИ", "Деловые и отраслевые СМИ: контекст, мнения и прогнозы"],
+};
+const SRC_STATUS = { ok: ["ok", "работает"], error: ["bad", "нет ответа"], wait: ["muted", "ждёт опроса"], off: ["muted", "отключён"] };
+
+async function renderSources(view) {
+  const d = await api("/api/v2/sources");
+  const r = d.refresh || {};
+  const when = (t) => (t ? String(t).replace("T", " ").slice(5, 16) : "—");
+  const num = (v) => (v == null ? "—" : v);
+  const groups = Object.keys(TRUST).map((k) => [k, d.items.filter((x) => x.trust === k)]);
+  const active = d.items.filter((x) => x.enabled);
+  const row = (x) => {
+    const [cls, label] = SRC_STATUS[x.status] || SRC_STATUS.wait;
+    const note = x.status === "error" ? x.error : x.status === "off" ? x.off_reason || "не ответил при проверке" : x.ms != null ? `${x.ms} мс` : "";
+    return `<tr><td>${x.home ? `<a href="${safeUrl(x.home)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}${x.lang !== "ru" ? ` <span class="chip">${esc(x.lang)}</span>` : ""} <span class="small muted">${esc(x.id)}</span></td>
+      <td class="${cls}">${label}${note ? `<div class="small muted">${esc(note)}</div>` : ""}</td><td>${when(x.polled_at)}</td>
+      <td>${num(x.received)}</td><td>${x.events}</td><td>${x.merged}</td><td>${x.noise + (x.offtopic || 0)}</td></tr>`;
+  };
+  view.innerHTML = `<div class="page-head"><div><h1>Источники новостей</h1>
+      <p>Живой поток из публичных RSS: регуляторы, информагентства, деловые и отраслевые СМИ. Сохраняем заголовок, лид, ссылку и дату — карточка всегда ведёт на первоисточник. Автообновление — каждые ${esc(r.interval_min ?? "—")} мин, последнее — ${esc(r.last_at ? when(r.last_at) : "ещё не было")}${r.last_error ? ` (ошибка: ${esc(r.last_error)})` : ""}.</p></div></div>
+    <div class="kpis">${[[active.length, `Активных фидов из ${d.items.length}`], [active.filter((x) => x.status === "ok").length, "Ответили при последнем опросе"], [d.live_events, "Событий в ленте"], [d.merged, "Повторов склеено"], [d.noise, "Ушло в шум"], ...(d.market_events ? [[d.market_events, "Рыночных событий (ЦБ, биржа)"]] : [])].map(([v, l]) => `<div class="kpi"><div class="kpi__v">${v}</div><div class="kpi__l">${l}</div></div>`).join("")}</div>
+    ${groups.map(([k, list]) => `<div class="panel"><h2>${trustTag({ trust: k })} ${esc(TRUST[k][2])}</h2>
+      <table class="t"><tr><th>Источник</th><th>Статус</th><th>Опрос</th><th>Пришло</th><th>В ленте</th><th>Склеено</th><th>Шум</th></tr>${list.map(row).join("")}</table></div>`).join("")}
+    <div class="panel"><h2><span class="demo-tag">Демо</span> Демо-набор</h2>
+      <p class="small">${d.demo_events} синтетических событий по отраслям клиентов — чтобы сценарий проверялся без интернета. В интерфейсе помечены «Демо», в счётчики живого потока не входят.</p>
+      <p class="small muted" style="margin-top:8px">«Пришло» — новостей в фиде при последнем опросе; «Шум» — не про экономику (рубрика по адресу) или правила не нашли ни фактора, ни отрасли; такие события опускаются вниз ленты. Отключённые фиды не ответили при проверке (403/503/таймаут) или ждут перевода заголовков; включить — QLEAP_ENABLED_FEEDS.</p></div>`;
 }
 
 // ---------------------------------------------------------------- insight
@@ -1418,6 +2298,7 @@ async function renderInsight(view, d) {
 
     <div class="ins-grid">
       <div>
+        ${impactMap(d)}
         <section class="q"><div class="q__head"><span class="q__num">1</span><h2>Что произошло</h2></div>
           <p style="margin:0 0 6px">${esc(d.what_happened.summary)}</p>
           ${facts.length || d.what_happened.unknowns.length ? `<details class="fold"><summary>${facts.length ? `Подробности из статьи (${facts.length})` : "Что неизвестно"}</summary>
@@ -1436,9 +2317,14 @@ async function renderInsight(view, d) {
           </div>
           ${d.scenarios.length ? `<details class="fold"><summary>Сценарии развития (${d.scenarios.length})</summary><div class="scen">${d.scenarios.map((s) => `<div><b>${esc(s.name)}</b>${esc(s.trigger || "")}${s.effect ? `<div class="muted" style="margin-top:4px">${esc(s.effect)}</div>` : ""}</div>`).join("")}</div></details>` : ""}
         </section>
+        ${whatIfHtml(d, ctx)}
         <section class="q"><div class="q__head"><span class="q__num">4</span><h2>Что можно сделать</h2><span class="q__src">Рекомендации AI</span></div>
-          ${actionsNoProduct.map((a) => `<div class="action"><div>${(a.origin || "ai") !== "ai" ? originTag(a.origin) + " " : ""}${esc(a.text)}${refs(a.evidence, a.text)}</div><span class="owner">${OWNER[a.owner_role] || esc(a.owner_role || "")}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("") || `<p class="muted small">Нет действий.</p>`}
-          ${products.map((a) => `<div class="product"><div><div class="product__label">Предложение Альфа-Банка</div><div>${esc(a.product)}</div></div><button class="btn btn--small" data-product="${esc(a.product)}">Связаться с менеджером</button></div>`).join("")}
+          ${actionsNoProduct.map((a, i) => `<div class="action"><div>${(a.origin || "ai") !== "ai" ? originTag(a.origin) + " " : ""}${esc(a.text)}${refs(a.evidence, a.text)}
+            <div class="action__btns"><button class="btn btn--text small" type="button" data-act="${i}">${ACTIONS.find(d.company.id, a.text) ? "✓ В моих действиях" : "＋ В мои действия"}</button><button class="btn btn--text small" type="button" data-remind="${i}">📅 Напомнить</button></div></div>
+            <span class="owner">${OWNER[a.owner_role] || esc(a.owner_role || "")}${a.priority === "high" ? ", в первую очередь" : ""}</span></div>`).join("") || `<p class="muted small">Нет действий.</p>`}
+          ${products.map((a) => `<div class="product"><div><div class="product__label">Предложение Альфа-Банка</div><div>${esc(a.product)}</div></div><button class="btn btn--small" data-product="${esc(a.product)}">Оставить заявку</button></div>`).join("")}
+          <div class="req-row"><button class="btn btn--ghost btn--small" data-req-kind="manager">Обсудить с менеджером</button><button class="btn btn--ghost btn--small" data-req-kind="callback">Заказать обратный звонок</button></div>
+          <div id="evDone" class="evdone-box"></div>
           ${d.open_questions.length ? `<details class="fold"><summary>Что стоит уточнить (${d.open_questions.length})</summary><ul>${d.open_questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ul></details>` : ""}
         </section>
         <section class="q"><div class="q__head"><span class="q__num">5</span><h2>Как это оценивает Альфа-Банк</h2></div>
@@ -1455,7 +2341,7 @@ async function renderInsight(view, d) {
 
         <section class="q ask"><div class="q__head"><h2>Уточнить</h2></div>
           <div class="ask__sugg">
-            ${["Какие контрагенты затронуты?", "Покажи первоисточники", "Что банк ожидает по ставке?", "Как это повлияет на ликвидность?"].map((s) => `<button data-q="${esc(s)}">${esc(s)}</button>`).join("")}
+            ${["Объясни проще", "Что это значит для собственника?", "Какие контрагенты затронуты?", "Что банк ожидает по этой теме?", "Покажи первоисточники"].map((s) => `<button data-q="${esc(s)}">${esc(s)}</button>`).join("")}
           </div>
           <div class="ask__log" id="askLog"></div>
           <form class="ask__form" id="askForm"><input id="askInput" maxlength="500" placeholder="Задайте вопрос по этому событию" aria-label="Вопрос" /><button class="btn">Спросить</button></form>
@@ -1467,7 +2353,7 @@ async function renderInsight(view, d) {
         <div class="panel">
           <div class="panel__title">Уверенность в выводе</div>
           <div class="conf"><span class="conf__level">${CONF[d.confidence.level]}</span><span class="muted">${Math.round(d.confidence.score * 100)}/100</span></div>
-          <div class="small muted">${d.mode === "llm" ? "Подготовлено AI, проверено критиком" : "Подготовлено аналитиком на правилах"}</div>
+          <div class="small muted">${d.mode === "llm" ? "Подготовлено AI, проверено критиком" : "Подготовлено аналитиком на правилах"}${d.from_snapshot ? " · сохранённый ответ модели (режим без ключа)" : ""}</div>
           <details class="fold"><summary>На чём держится оценка</summary><ul>${d.confidence.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></details>
         </div>
         <div class="panel graph">
@@ -1501,7 +2387,23 @@ async function renderInsight(view, d) {
     await api("/api/v2/feedback", { method: "POST", body: { insight_id: d.id, company_id: d.company_id, event_id: ev.id, rating: +b.dataset.fb, role: d.role } });
     toast("Спасибо, оценка сохранена");
   }));
-  view.querySelectorAll("[data-product]").forEach((b) => (b.onclick = () => toast("Заявка передана персональному менеджеру (демо)")));
+  view.querySelectorAll("[data-product]").forEach((b) => (b.onclick = () => openRequest("application", { product: b.dataset.product, insight: d })));
+  view.querySelectorAll("[data-req-kind]").forEach((b) => (b.onclick = () => openRequest(b.dataset.reqKind, { insight: d })));
+  view.querySelectorAll("[data-act]").forEach((b) => (b.onclick = async () => {
+    const a = actionsNoProduct[+b.dataset.act];
+    b.disabled = true;
+    try {
+      const r = await ACTIONS.add({ company_id: d.company.id, text: a.text, owner: OWNER[a.owner_role] || a.owner_role || "",
+        priority: a.priority, event_id: d.event_id, insight_id: d.id });
+      b.textContent = "✓ В моих действиях";
+      const t = r.task;
+      toast(r.duplicate ? "Это действие уже в «Моих действиях»" : `Добавлено в «Мои действия»${t.owner ? `: ${t.owner}` : ""}, до ${fmtDay(t.due)}`, false, { href: "#/actions", label: "Открыть" });
+      paintEventDone(d);
+    } catch (e) { b.disabled = false; toast(`Не удалось добавить: ${e.message}`, true); }
+  }));
+  view.querySelectorAll("[data-remind]").forEach((b) => (b.onclick = () => { const a = actionsNoProduct[+b.dataset.remind]; icsDownload(a.text, `${d.company.id}: ${d.headline}`, a.priority === "high" ? 7 : 14); }));
+  ACTIONS.ensure().then(() => paintEventDone(d));
+  bindWhatIf(ctx);
   if (d.status === "draft") pollInsight(view, d.id, Date.now());
 }
 
@@ -1570,7 +2472,7 @@ function graphSvg(ctx, d) {
     <text x="46" y="14" text-anchor="middle" font-size="10" fill="var(--ink-3)">поставщики</text>
     <text x="${W - 46}" y="14" text-anchor="middle" font-size="10" fill="var(--ink-3)">покупатели</text>
     ${nodes.map(line).join("")}
-    <circle cx="${cx}" cy="${cy}" r="30" fill="var(--ink)"/>
+    <circle cx="${cx}" cy="${cy}" r="30" fill="var(--inv)"/>
     <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${esc(ctx.company.id)}</text>
     ${nodes.map(node).join("")}
     ${grp.length ? `<text x="${cx}" y="262" text-anchor="middle" font-size="9" fill="var(--ink-3)">компании вашей группы</text>` : ""}
@@ -1610,13 +2512,26 @@ function closeDrawer() {
 }
 
 // ---------------------------------------------------------------- quality
+// Бюджет моделей на сегодня: сколько потрачено из дневного лимита и на сколько разборов хватит остатка
+function budgetHtml(llm, m) {
+  if (!llm) return "";
+  const spent = llm.spent_today_rub || 0, limit = llm.daily_budget_rub || 0, left = Math.max(0, limit - spent);
+  const avg = m.ai_components.cost_rub_avg || 0, pctUsed = limit ? Math.min(100, Math.round(spent / limit * 100)) : 0;
+  return `<div class="panel budget"><div class="panel__title">Бюджет моделей на сегодня</div>
+    <div class="budget__bar"><span style="width:${pctUsed}%"></span></div>
+    <div class="budget__row"><span>Потрачено <b>${spent.toLocaleString("ru-RU", { maximumFractionDigits: 2 })} ₽</b> из ${limit} ₽ (${pctUsed}%)</span>
+      <span>${avg ? `хватит ещё на ≈${Math.floor(left / avg)} разборов` : "средняя стоимость разбора появится после первых разборов"}</span></div>
+    <p class="small muted">${llm.available ? `Модели: ${esc(llm.main_model)} (синтез), ${esc(llm.fast_model)} (план и критика).` : "Ключ LLM не задан: работают правила и сохранённые ответы моделей."} При исчерпании лимита сервис переходит на детерминированный режим и не тратит деньги.</p></div>`;
+}
+
 async function renderQuality(view) {
   view.innerHTML = skeleton(2, "skeleton-row--l");
   const [m, tools, audit, reports, prov] = await Promise.all([api("/api/v2/metrics"), api("/api/v2/agent/tools"), api("/api/v2/agent/audit?limit=25"), api("/api/v2/research/reports"), api("/api/v2/model/provenance").catch(() => null)]);
   const pct = (v) => (v == null ? "—" : Math.round(v * 100) + "%");
   const k = (v, l, h) => `<div class="kpi"><div class="kpi__v">${v}</div><div class="kpi__l">${l}</div>${h ? `<div class="kpi__h">${h}</div>` : ""}</div>`;
   view.innerHTML = `
-    <div class="page-head"><div><h1>Качество и контроль AI</h1><p>Метрики контента, персонализации и AI-компонентов, обратная связь пользователей, инструменты агента и журнал обращений.</p></div></div>
+    <div class="page-head"><div><h1>Качество и бюджет</h1><p>Бюджет моделей, метрики контента, персонализации и AI-компонентов, обратная связь пользователей, инструменты агента и журнал обращений.</p></div></div>
+    ${budgetHtml(S.status && S.status.llm, m)}
     <div class="kpis">
       ${k(m.insights, "Сформировано разборов", `${m.personalization.distinct_companies} компаний`)}
       ${k(pct(m.content_quality.grounding_ratio_avg), "Утверждений с подтверждением", "Цифры сверены с источниками")}
@@ -1628,6 +2543,16 @@ async function renderQuality(view) {
       ${k(pct(m.ai_components.llm_share), "Доля разборов через LLM")}
     </div>
     ${prov ? provenanceHtml(prov) : ""}
+    ${m.offline_eval ? `<div class="panel" style="margin-top:16px"><div class="panel__title">Офлайн-оценка в CI (базовая линия)</div>
+      <p class="small muted">Пересчитывается на каждый коммит в GitHub Actions; ухудшение больше 0,05 останавливает слияние (scripts/quality_gate.py).</p>
+      <div class="kpis">${k(pct(m.offline_eval["hit@3"]), "Нужная новость в топ-3", "golden-кейсы")}${k(pct(m.offline_eval.completeness), "Разборы с полной структурой")}${k(pct(m.offline_eval.grounding), "Утверждений со ссылкой")}${k(pct(m.offline_eval.bank_view_coverage), "С позицией банка")}${k(pct(m.offline_eval.top5_overlap), "Совпадение топ-5 у разных компаний", "меньше — лучше")}</div></div>` : ""}
+    <div class="panel" style="margin-top:16px"><div class="panel__title">Независимые LLM-судьи</div>
+      ${m.judges ? `<p class="small muted">${m.judges.insights} разборов · ${esc(m.judges.generated_at)} · ${m.judges.cost_rub} ₽. Оценки 1–5.</p>
+        <table class="t"><tr><th>Ось</th>${Object.keys(m.judges.summary).map((j) => `<th>${esc(j.split("/").pop())}</th>`).join("")}</tr>
+        ${Object.entries(m.judges.axes).map(([ax, t]) => `<tr><td>${esc(t.split(":")[0])}</td>${Object.values(m.judges.summary).map((sm) => `<td>${sm[ax]}</td>`).join("")}</tr>`).join("")}</table>
+        ${m.judges.issues.length ? `<details class="fold"><summary>Замечания судей</summary><ul class="small">${m.judges.issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></details>` : ""}`
+        : `<p class="small muted">Две разрешённые модели (GLM-5.3-Flash и Kimi-K2.6), не участвующие в конвейере, оценивают разборы по пяти осям: персонализация, обоснованность, позиция банка, действия, ясность. Запуск: <code>python scripts/llm_judge.py</code> (нужен ключ LLM).</p>`}
+    </div>
     <div class="panel" style="margin-top:16px"><div class="panel__title">Замечания критика</div>
       ${Object.keys(m.content_quality.critic_issues).length ? `<table class="t"><tr><th>Код</th><th>Количество</th></tr>${Object.entries(m.content_quality.critic_issues).map(([c, n]) => `<tr><td>${esc(c)}</td><td>${n}</td></tr>`).join("")}</table>` : `<p class="muted small">Замечаний нет.</p>`}
     </div>

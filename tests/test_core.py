@@ -409,3 +409,117 @@ class SecurityTests(unittest.TestCase):
         from backend.src.core.pdf_report import _href
         self.assertEqual(_href("javascript:alert(1)"), "")
         self.assertNotIn("'", _href("https://example.com/a'b"))
+
+
+class SnapshotAndLoginTests(unittest.TestCase):
+    def test_snapshot_served_without_llm(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from backend.src.agent import insight_agent
+        from backend.src.api.routes import v2
+        uid = get_store().profiles.index[0]
+        ev = next(e for e in all_events() if e["factors"])
+        old = insight_agent.SNAPSHOT_DIR
+        with tempfile.TemporaryDirectory() as tmp:
+            insight_agent.SNAPSHOT_DIR = Path(tmp)
+            fake = {"id": "ins_00000snap1", "company_id": uid, "event_id": ev["id"], "role": "cfo", "mode": "llm",
+                    "status": "final", "headline": "из снапшота"}
+            (Path(tmp) / "ins_00000snap1.json").write_text(json.dumps(fake), encoding="utf-8")
+            try:
+                res = v2.create_insight(v2.InsightIn(company_id=uid, event_id=ev["id"], role="cfo"))
+            finally:
+                insight_agent.SNAPSHOT_DIR = old
+        self.assertTrue(res.get("from_snapshot"))
+        self.assertEqual(res["headline"], "из снапшота")
+
+    def test_login_token_and_wrong_password(self):
+        from fastapi import HTTPException
+        from backend.src.api.routes import v2
+        r = v2.login(v2.LoginIn(login="petrova", password=v2.DEMO_PASSWORD))
+        self.assertEqual(v2.login_from_token(r["token"]), "petrova")
+        self.assertIsNone(v2.login_from_token("petrova.forged"))
+        with self.assertRaises(HTTPException):
+            v2.login(v2.LoginIn(login="petrova", password="wrong"))
+        tok = v2.CURRENT_USER.set("petrova")
+        try:
+            self.assertEqual(v2.me()["role"], "owner")
+        finally:
+            v2.CURRENT_USER.reset(tok)
+
+
+class SourcesTests(unittest.TestCase):
+    def test_every_feed_has_trust_and_official_is_not_noise(self):
+        from backend.src.core.news_service import _trust, is_noise
+        from backend.src.news.rss_parser import RSS_FEEDS
+        self.assertTrue(all(c["trust"] in ("official", "agency", "media") for c in RSS_FEEDS.values()))
+        self.assertEqual(_trust({"kind": "rss", "source": "cbr_press"}), "official")
+        self.assertEqual(_trust({"kind": "rss", "source": "tass"}), "agency")
+        empty = {"factors": [], "sectors": [], "okved_prefixes": []}
+        self.assertFalse(is_noise({**empty, "trust": "official"}))
+        self.assertTrue(is_noise({**empty, "trust": "media"}))
+
+
+class ActionsTests(unittest.TestCase):
+    def setUp(self):
+        from pathlib import Path
+        from backend.src.core import actions
+        self.acts, self.tmp = actions, tempfile.TemporaryDirectory()
+        self.old = (actions.DIR, actions.TASKS_FILE, actions.REQUESTS_FILE)
+        d = Path(self.tmp.name)
+        actions.DIR, actions.TASKS_FILE, actions.REQUESTS_FILE = d, d / "tasks.json", d / "requests.json"
+
+    def tearDown(self):
+        self.acts.DIR, self.acts.TASKS_FILE, self.acts.REQUESTS_FILE = self.old
+        self.tmp.cleanup()
+
+    def test_task_dedupe_due_and_scope(self):
+        a = self.acts
+        t, dup = a.add_task("U_1", "Проверить ковенанты", due=a.default_due("high"))
+        self.assertFalse(dup)
+        _, dup = a.add_task("U_1", "Проверить ковенанты")
+        self.assertTrue(dup)
+        self.assertEqual(len(a.list_tasks({"U_1"})), 1)
+        self.assertEqual(a.list_tasks({"U_2"}), [])
+        self.assertIsNone(a.update_task(t["id"], {"U_2"}, status="done"))  # чужая компания
+        self.assertEqual(a.update_task(t["id"], {"U_1"}, status="doing", owner="Главбух")["owner"], "Главбух")
+        self.assertTrue(a.delete_task(t["id"], {"U_1"}))
+
+    def test_request_ticket_and_status(self):
+        a = self.acts
+        r = a.add_request("U_1", "callback", comment="Перезвоните")
+        self.assertEqual(r["ticket"], "AB-000001")
+        self.assertEqual(r["status"], "accepted")
+        self.assertEqual(a.update_request(r["id"], {"U_1"}, "resolved")["status_label"], "Решено")
+        self.assertIsNone(a.update_request(r["id"], {"U_9"}, "cancelled"))
+
+
+class EffectiveDatesTests(unittest.TestCase):
+    def test_dates_with_trigger_only(self):
+        from backend.src.core.dates import effective_dates as f
+        self.assertEqual(f("Закон вступит в силу с 1 января 2027 года.", "2026-10-20"), ["2027-01-01"])
+        self.assertEqual(f("Пошлины будут введены с 1 декабря.", "2026-10-20"), ["2026-12-01"])
+        self.assertEqual(f("РЖД с января повышает тарифы на 9%", "2026-10-20"), ["2027-01-01"])
+        self.assertEqual(f("Заседание ЦБ 23 октября.", "2026-10-20"), [])
+        self.assertEqual(f("Курс превысил 12,5 рубля с 1 мая — данные биржи.", "2026-10-20"), [])
+        self.assertEqual(f("Новые требования вступают в силу 01.09.2026.", "2026-10-20"), [])  # в прошлом
+
+
+class FeedParsingTests(unittest.TestCase):
+    def test_truncated_feed_keeps_whole_items(self):
+        from backend.src.news.rss_parser import _parse_feed
+        raw = ("<?xml version='1.0' encoding='utf-8'?><rss version='2.0'><channel><title>t</title>"
+               "<item><title>Первая</title><link>https://a.ru/1</link></item>"
+               "<item><title>Вторая</title><link>https://a.ru/2</link></item>"
+               "<item><title>Оборва").encode("utf-8")
+        self.assertEqual([e.title for e in _parse_feed(raw).entries], ["Первая", "Вторая"])
+
+
+class DigestTests(unittest.TestCase):
+    def test_digest_structure(self):
+        from backend.src.api.routes import v2
+        uid = v2.demo_users()[0]["companies"][0]["id"]
+        d = v2.digest(uid, period="week", role=None, demo=True)
+        self.assertEqual(set(d["counts"]), {"risk", "opportunity", "mixed", "watch"})
+        self.assertLessEqual(len(d["top"]), 5)
+        self.assertEqual(len({r["title"] for r in d["bank_revisions"]}), len(d["bank_revisions"]))  # без повторов
