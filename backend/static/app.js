@@ -229,7 +229,7 @@ function initCompanyPicker(demoItems) {
   const search = $("#companySearch"), size = $("#companySize");
   const desktop = window.matchMedia("(min-width: 1201px)");
   const sizeLabel = { large: "крупный", medium: "средний", small: "малый" };
-  const meta = (x) => `${esc(short(x.demo_label || x.okved || "?", 60))} · ${esc(sizeLabel[x.size_band] || x.size_band || "")} · ${esc(x.region || "")}`;
+  const meta = (x) => `${esc(short(x.demo_label || x.okved || "?", 60))} · ${esc(sizeLabel[x.size_band] || x.size_band || "")} · ${esc(x.region || "")}${x.group_size > 1 ? (x.is_group_head ? ` · головная, группа ${x.group_size}` : ` · дочерняя, группа ${esc(x.group_revenue_fmt)}`) : ""}`;
   const known = {};
   demoItems.forEach((x) => (known[x.id] = x));
   const label = (id) => (known[id] || {}).demo_label || (known[id] || {}).okved || "";

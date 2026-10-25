@@ -196,10 +196,8 @@ def _enrich(df: pd.DataFrame) -> pd.DataFrame:
 
     rev = df["REVENUE_COMPANY"].fillna(0)
     grev = df["group_revenue"].fillna(0)
-    # Головная компания группы — с наибольшей выручкой. Крупным бизнесом считаем компанию
-    # с выручкой от 15 млрд ₽ или головную компанию группы с такой суммарной выручкой.
-    # Иначе каждая мелкая «дочка» большой группы попадала бы в крупный бизнес
-    # (на полных данных так получалось 34 689 компаний из 85 514).
+    # Крупный бизнес (Q&A): выручка компании от 15 млрд ₽ либо суммарная выручка её группы
+    # от 15 млрд ₽ — в сегмент входят все юрлица такой группы, а не только головная компания.
     if "GROUP_ID" in df.columns:
         gmax = df.groupby("GROUP_ID")["REVENUE_COMPANY"].transform("max").fillna(0)
         is_head = (rev > 0) & (rev >= gmax)
@@ -207,7 +205,7 @@ def _enrich(df: pd.DataFrame) -> pd.DataFrame:
         is_head = rev > 0
     df["is_group_head"] = is_head
     by_company = rev >= LARGE_BUSINESS_REVENUE
-    by_group = is_head & (grev >= LARGE_BUSINESS_REVENUE)
+    by_group = grev >= LARGE_BUSINESS_REVENUE
     df["is_large_business"] = by_company | by_group
     df["large_basis"] = np.where(by_company, "company", np.where(by_group, "group", None))
 

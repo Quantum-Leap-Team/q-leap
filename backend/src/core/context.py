@@ -161,7 +161,7 @@ def build_context(uid: str, role: Optional[str] = None,
                          "source": "GROUP_ID"})
     if bool(r.get("is_large_business")):
         basis = ("по выручке компании" if r.get("large_basis") == "company"
-                 else "как головная компания группы с такой выручкой")
+                 else "по суммарной выручке группы")
         features.append({"key": "segment", "label": "Сегмент",
                          "value": f"Крупный бизнес (>15 млрд ₽ {basis})", "source": "REVENUE_COMPANY/GROUP_ID"})
 
