@@ -203,7 +203,7 @@ RSS (ЦБ, Минфин, деловые СМИ) ─┐                 ┌─ П
 | `QLEAP_DAILY_BUDGET_RUB` | `450` | Жёсткий дневной лимит трат на LLM |
 | `QLEAP_OFFLINE` | `0` | `1` — никогда не вызывать LLM |
 | `QLEAP_RUNTIME_DIR` | `data/runtime` | Разборы, аудит, обратная связь |
-| `EMBED_MODEL` | `light` | `full` (bge-m3) / `light` / `mini` — dense-часть поиска |
+| `EMBED_MODEL` | `full` | Модель эмбеддингов для смыслового поиска и ранжирования: `full` — BAAI/bge-m3 (лучшее качество, ≈2,3 ГБ, скачивается при первом запуске и кешируется в томе `hf_cache`), `light` / `mini` — облегчённые |
 | `CORS_ORIGINS` | `http://localhost:8000` | Разрешённые источники CORS |
 | `QLEAP_REASONING_EFFORT` | `low` | Глубина рассуждений модели |
 | `QLEAP_INSIGHT_BUDGET_SEC` | `40` | Бюджет времени фонового уточнения разбора AI |
