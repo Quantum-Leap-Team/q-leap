@@ -426,10 +426,9 @@ function renderBrief(d) {
         <ul>${Object.entries(d.events).sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([k, e]) => `<li>${CITE.map[k] ? `<sup class="cite cite--news">${CITE.map[k]}</sup> ` : ""}<a href="#/event/${esc(e.id)}">${esc(e.title)}</a> <span class="muted small">${esc(e.source_tag || "")}, ${esc(w(e.published))}${e.synthetic ? ", демо" : ""}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">первоисточник</a>` : ""}</span></li>`).join("")}
         ${Object.entries(d.bank).sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([k, b]) => `<li>${CITE.map[k] ? `<sup class="cite cite--bank">${CITE.map[k]}</sup> ` : ""}${esc(b.title)} <span class="muted small">${esc(b.date)}${b.stale ? ", устарел" : ""}</span></li>`).join("")}</ul>
       </details>
-      <div class="brief__foot"><span class="small muted">Событий в окне: ${d.counts.in_window}, в сводку отобрано ${d.counts.considered}. ${d.dropped_unsupported ? `Отброшено утверждений без источника: ${d.dropped_unsupported}.` : ""}</span><span class="no-print"><a class="btn btn--ghost btn--small" href="#/brief/${esc(d.id)}">Открыть отдельно</a> <button class="btn btn--ghost btn--small" id="briefRe">Пересобрать</button> <button class="btn btn--small" data-pdfb="Сводка за ${esc(PERIOD_LABEL[d.period].toLowerCase())}: ${esc(d.company_id)}">Скачать PDF</button></span></div>
+      <div class="brief__foot"><span class="small muted">Событий в окне: ${d.counts.in_window}, в сводку отобрано ${d.counts.considered}. ${d.dropped_unsupported ? `Отброшено утверждений без источника: ${d.dropped_unsupported}.` : ""}</span><span class="no-print"><a class="btn btn--ghost btn--small" href="#/brief/${esc(d.id)}">Открыть отдельно</a> <button class="btn btn--ghost btn--small" id="briefRe">Пересобрать</button> <a class="btn btn--small" href="/api/v2/briefs/${encodeURIComponent(d.id)}/pdf" download>Скачать PDF</a></span></div>
     </div>`;
   $("#briefRe").onclick = () => runBrief(true);
-  box.querySelectorAll("[data-pdfb]").forEach((b) => (b.onclick = () => printReport(b.dataset.pdfb)));
 }
 
 // ---------------------------------------------------------------- поиск и вопросы к корпусу
@@ -545,9 +544,8 @@ async function renderHistory(view) {
 async function renderBriefPage(view, id) {
   const d = await api(`/api/v2/briefs/${encodeURIComponent(id)}`);
   if (d.company_id !== S.companyId) companyUi && companyUi.set(d.company_id);
-  view.innerHTML = `${reportBar(d.id, `Сводка за ${PERIOD_LABEL[d.period].toLowerCase()}: ${d.company_id}`)}<div id="briefBox"></div>`;
+  view.innerHTML = `${reportBar("briefs", d.id)}<div id="briefBox"></div>`;
   renderBrief(d);
-  view.querySelectorAll("[data-pdf]").forEach((b) => (b.onclick = () => printReport(b.dataset.pdf)));
 }
 
 // ---------------------------------------------------------------- radar
@@ -808,7 +806,7 @@ async function renderInsight(view, d) {
   const evList = Object.entries(d.evidence).filter(([, v]) => v.used);
 
   view.innerHTML = `
-    ${reportBar(d.id, `Разбор: ${short(d.headline, 60)}`)}
+    ${reportBar("insights", d.id)}
     ${d.status === "draft" ? `<div class="banner" id="draftBanner" role="status"><span class="spinner"></span><div><b>Предварительный разбор на правилах.</b> AI уточняет формулировки и проверяет выводы по источникам, обычно 20–40 секунд. Страница обновится сама.</div></div>` : ""}
     <section class="ins-hero">
       <div class="ins-hero__event"><span>${esc(ev.is_synthetic ? "Синтетическое событие для демонстрации" : ev.source_tag || "")}, ${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag">Демо</span>` : ""}<span>Для: ${esc(d.company.id)}, ${esc(d.role_label)}</span></div>
@@ -908,7 +906,6 @@ async function renderInsight(view, d) {
     toast("Спасибо, оценка сохранена");
   }));
   view.querySelectorAll("[data-product]").forEach((b) => (b.onclick = () => toast("Заявка передана персональному менеджеру (демо)")));
-  view.querySelectorAll("[data-pdf]").forEach((b) => (b.onclick = () => printReport(b.dataset.pdf)));
   if (d.status === "draft") pollInsight(view, d.id, Date.now());
 }
 
@@ -936,26 +933,13 @@ function pollInsight(view, id, since) {
   }, 3000);
 }
 
-function reportBar(id, title) {
-  return `<div class="report-bar no-print">
+function reportBar(kind, id) {
+  return `<div class="report-bar">
     <a class="back" href="#/radar">← К ленте</a>
     <span class="report-bar__sp"></span>
     <a class="btn btn--ghost btn--small" href="#/history">История</a>
-    <button class="btn btn--small" data-pdf="${esc(title)}">Скачать PDF</button>
-  </div>
-  <div class="print-only print-head"><b>Альфа-Бизнес · Бизнес-радар</b><span>${esc(S.companyId)} · ${new Date().toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}</span></div>`;
-}
-
-// PDF: печать страницы в браузере (диалог «Сохранить как PDF»), все свёрнутые блоки раскрываются
-function printReport(title) {
-  const folds = [...document.querySelectorAll("details")];
-  const was = folds.map((d) => d.open);
-  folds.forEach((d) => (d.open = true));
-  const oldTitle = document.title;
-  document.title = `${title} · ${new Date().toISOString().slice(0, 10)}`;
-  const restore = () => { folds.forEach((d, i) => (d.open = was[i])); document.title = oldTitle; window.removeEventListener("afterprint", restore); };
-  window.addEventListener("afterprint", restore);
-  window.print();
+    <a class="btn btn--small" href="/api/v2/${kind}/${encodeURIComponent(id)}/pdf" download>Скачать PDF</a>
+  </div>`;
 }
 
 function articleNote(d) {
