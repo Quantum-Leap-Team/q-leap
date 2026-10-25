@@ -781,3 +781,6 @@ h3.col-title { display: flex; align-items: center; gap: 8px; font-size: 14px; fo
 .chat__send { width: 40px; height: 40px; flex: none; border: 0; border-radius: 50%; background: var(--red); color: #fff; font-size: 18px; font-weight: 700; cursor: pointer; }
 .chat__send:hover { background: var(--red-hover); }
 @media (max-width: 768px) { .chat:not(.chat--page) { right: 0; bottom: 0; width: 100vw; height: 100dvh; border-radius: 0; } }
+/* период и поиск — отдельной строкой под вкладками, по левому краю */
+.tabs { row-gap: var(--sp-3); }
+.tabs__tools { margin-left: 0; flex-basis: 100%; }
