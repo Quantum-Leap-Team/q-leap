@@ -19,6 +19,7 @@
         <div class="side-nav__sep"></div>
         <a class="side-nav__item" href="#/radar" data-route="radar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Zm0-5a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm0-4 6-6"/></svg><span>Бизнес-радар</span><span class="badge-new">Новое</span><span id="radarCount" class="side-nav__count"></span></a>
         <a class="side-nav__item" href="#/search" data-route="search"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Zm5-2 5 5"/></svg><span>Поиск и вопросы</span></a>
+        <a class="side-nav__item" href="#/chat" data-route="chat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Чаты</span></a>
         <a class="side-nav__item" href="#/history" data-route="history"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Z"/></svg><span>История отчётов</span><span id="bgPill" class="side-nav__bg" hidden></span></a>
         <div class="side-nav__sep"></div>
         <a class="side-nav__item side-nav__item--muted" href="#/quality" data-route="quality"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5 9 17 20 6"/></svg><span>Качество AI</span></a>
@@ -58,7 +59,8 @@
     </div>
   </div>
 
-  <!-- Плавающая кнопка: вопросы AI -->
+  <!-- Плавающая кнопка и окно AI-ассистента -->
+  <section class="chat" id="chat" hidden aria-label="AI-ассистент"></section>
   <button class="fab" id="fab" type="button" aria-label="Спросить AI о вашей компании"><span aria-hidden="true">✦</span><span class="fab__label">Спросить AI</span></button>
 
   <aside id="drawer" class="drawer" aria-hidden="true">

@@ -86,6 +86,10 @@ const ICONS = {
   pdf: "M12 4v11m0 0-4-4m4 4 4-4M5 20h14",
   star: "m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z",
   info: "M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Zm0-10v6m0-9.5v.5",
+  trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
+  expand: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7",
+  shrink: "M4 14h6v6M20 10h-6V4M10 14l-7 7M14 10l7-7",
+  external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   chart: "M4 20V10m6 10V4m6 16v-7m4 7H3",
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
@@ -128,28 +132,114 @@ function openNotes() {
   NOTES.readAll();
 }
 
-// Вопрос AI из любого экрана (плавающая кнопка)
+// AI-ассистент: небольшое окно чата в углу, как поддержка в интернет-магазине. Можно развернуть
+// или открыть в отдельной вкладке (#/chat). История хранится в браузере отдельно для каждой компании.
+const CHAT_EXAMPLES = ["Как ключевая ставка влияет на нашу компанию?", "Какие главные риски на этой неделе?", "Что банк ожидает по курсу рубля?"];
+const Chat = {
+  key: () => `qleap.chat.${S.companyId}`,
+  log() { return loadJSON(this.key(), []); },
+  save(xs) { store.set(this.key(), JSON.stringify(xs.slice(-40))); },
+  root: null,
+  busy: false,
+  open(wide) {
+    const w = $("#chat");
+    w.hidden = false; $("#fab").hidden = true;
+    if (wide !== undefined) w.classList.toggle("chat--wide", wide);
+    this.mount(w);
+    $("#chatQ", w).focus();
+  },
+  close() { $("#chat").hidden = true; $("#fab").hidden = false; },
+  // разметка окна; на странице #/chat то же окно встраивается в экран
+  mount(root, page = false) {
+    this.root = root;
+    root.innerHTML = `<div class="chat__head">
+        <span class="chat__ava">✦</span>
+        <div class="chat__title"><b>AI-ассистент</b><small>${esc(S.companyId)} · новости и аналитика Альфа-Банка</small></div>
+        <button class="chat__btn" type="button" data-chat="clear" title="Очистить историю" aria-label="Очистить историю">${ico("trash")}</button>
+        ${page ? "" : `<button class="chat__btn" type="button" data-chat="wide" title="Развернуть" aria-label="Развернуть">${ico(root.classList.contains("chat--wide") ? "shrink" : "expand")}</button>
+        <button class="chat__btn" type="button" data-chat="tab" title="Открыть в отдельной вкладке" aria-label="Открыть в отдельной вкладке">${ico("external")}</button>
+        <button class="chat__btn" type="button" data-chat="close" title="Свернуть" aria-label="Свернуть">×</button>`}
+      </div>
+      <div class="chat__log" id="chatLog" aria-live="polite"></div>
+      <form class="chat__form" id="chatForm"><textarea id="chatQ" rows="1" placeholder="Спросите о вашей компании…" aria-label="Вопрос"></textarea>
+        <button class="chat__send" type="submit" aria-label="Отправить">↑</button></form>`;
+    root.querySelectorAll("[data-chat]").forEach((b) => (b.onclick = () => {
+      const a = b.dataset.chat;
+      if (a === "close") this.close();
+      else if (a === "wide") { root.classList.toggle("chat--wide"); this.mount(root); }
+      else if (a === "tab") { window.open(`${location.pathname}#/chat`, "_blank", "noopener"); this.close(); }
+      else if (a === "clear") { this.save([]); this.paint(); }
+    }));
+    const q = $("#chatQ", root);
+    q.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#chatForm", root).requestSubmit(); } };
+    q.oninput = () => { q.style.height = "auto"; q.style.height = Math.min(q.scrollHeight, 120) + "px"; };
+    $("#chatForm", root).onsubmit = (e) => { e.preventDefault(); const t = q.value.trim(); if (t) { q.value = ""; q.oninput(); this.send(t); } };
+    this.paint();
+  },
+  paint() {
+    const log = this.root && $("#chatLog", this.root);
+    if (!log) return;
+    const xs = this.log();
+    log.innerHTML = (xs.length ? "" : `<div class="chat__hello">Здравствуйте! Отвечу на вопросы о том, как события влияют на ${esc(S.companyId)}. У каждого утверждения — ссылка на источник.</div>
+      <div class="chat__sugg">${CHAT_EXAMPLES.map((x) => `<button type="button" data-chatex="${esc(x)}">${esc(x)}</button>`).join("")}</div>`)
+      + xs.map((m) => (m.role === "user" ? `<div class="chat__q">${esc(m.text)}</div>` : this.answer(m))).join("")
+      + (this.busy ? `<div class="chat__a chat__a--busy"><span class="spinner"></span> Ищу в новостях и отчётах банка…</div>` : "");
+    log.querySelectorAll("[data-chatex]").forEach((b) => (b.onclick = () => this.send(b.dataset.chatex)));
+    // новый ответ показываем с начала, а не с конца
+    const last = log.lastElementChild;
+    log.scrollTop = last && last.classList.contains("chat__a") && !this.busy ? last.offsetTop - log.offsetTop - 60 : log.scrollHeight;
+  },
+  answer(m) {
+    if (m.error) return `<div class="chat__a chat__a--err">Не удалось получить ответ: ${esc(m.error)}</div>`;
+    const r = m.r, byN = Object.fromEntries((r.sources || []).map((x) => [x.n, x]));
+    const text = esc(r.answer).replace(/\[(\d+)\]/g, (_, n) => {
+      const x = byN[n];
+      return x ? `<sup class="cite" tabindex="0" data-tt="${esc(short(x.title, 90))}" data-tq="${esc(short(x.quote, 240))}">${n}</sup>` : "";
+    }).replace(/\n/g, "<br>");
+    return `<div class="chat__a"><div>${text}</div>
+      ${(r.sources || []).length ? `<details class="chat__src"><summary>Источники · ${r.sources.length}</summary><ol>${r.sources.map((x) => `<li><span class="cite">${x.n}</span> ${x.event_id ? `<a href="#/event/${esc(x.event_id)}">${esc(short(x.title, 90))}</a>` : esc(short(x.title, 90))}${x.link ? ` · <a href="${esc(x.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}<span class="muted"> ${esc(x.source || "")}${x.date ? `, ${esc(String(x.date).slice(0, 10))}` : ""}</span></li>`).join("")}</ol></details>` : ""}</div>`;
+  },
+  async send(q) {
+    if (this.busy) return;
+    const cid = S.companyId, key = this.key();
+    const xs = this.log(); xs.push({ role: "user", text: q, t: isoNow() }); this.save(xs);
+    this.busy = true; this.paint();
+    let m;
+    try { m = { role: "ai", r: await api("/api/v2/assist", { method: "POST", body: { company_id: cid, question: q, role: S.role } }), t: isoNow() }; }
+    catch (e) { m = { role: "ai", error: e.message, t: isoNow() }; }
+    const cur = loadJSON(key, []); cur.push(m); store.set(key, JSON.stringify(cur.slice(-40)));
+    this.busy = false; this.paint();
+    if (location.hash.startsWith("#/chat") && $(".chats")) renderChatPage($("#view"));
+  },
+};
+
 function openAsk(question = "", auto = false) {
-  const examples = ["Как ключевая ставка влияет на нашу компанию?", "Какие главные риски на этой неделе?", "Что банк ожидает по курсу рубля?"];
-  openDrawer(`<div class="small muted">AI-ассистент · ${esc(S.companyId)}</div><h2 id="drawerTitle">Спросить AI о вашей компании</h2>
-    <p class="small muted">Ответ строится по новостям и аналитике Альфа-Банка, у каждого утверждения есть ссылка на источник.</p>
-    <form class="searchbar" id="fabForm" style="margin-top:12px"><textarea class="alfa-input" id="fabQ" rows="2" placeholder="Например: чем нам грозит рост пошлин?" aria-label="Вопрос">${esc(question)}</textarea><button class="btn">Спросить</button></form>
-    <div class="chips" style="margin-bottom:12px">${examples.map((x) => `<button class="filter" type="button" data-fabex="${esc(x)}">${esc(x)}</button>`).join("")}</div>
-    <div id="fabOut"></div>`);
-  const ask = async () => {
-    const q = $("#fabQ").value.trim(), out = $("#fabOut");
-    if (q.length < 5) { out.innerHTML = `<p class="small muted">Сформулируйте вопрос подробнее.</p>`; return; }
-    out.innerHTML = `<div class="panel brief--loading"><span class="spinner"></span> Ищу в новостях и отчётах банка…</div>`;
-    try { out.innerHTML = answerHtml(await api("/api/v2/assist", { method: "POST", body: { company_id: S.companyId, question: q, role: S.role } })); }
-    catch (e) { out.innerHTML = errorState(e.message); }
+  Chat.open();
+  if (question && auto) Chat.send(question);
+  else if (question) $("#chatQ").value = question;
+}
+
+// Раздел «Чаты»: слева переписки по компаниям (у каждой компании своя история), справа — сам чат
+async function renderChatPage(view) {
+  $("#chat").hidden = true; $("#fab").hidden = true;
+  const comps = [...S.me.companies];
+  if (!comps.some((c) => c.id === S.companyId)) comps.unshift({ id: S.companyId, demo_label: `${S.companyId} · демо` });
+  const last = (id) => { const xs = loadJSON(`qleap.chat.${id}`, []); return xs[xs.length - 1]; };
+  const when = (iso) => (iso ? new Date(iso + "Z").toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+  const item = (c) => {
+    const m = last(c.id);
+    const prev = m ? (m.role === "user" ? `Вы: ${m.text}` : m.error ? "Ошибка ответа" : (m.r.answer || "").replace(/\[\d+\]/g, "")) : "Нет сообщений";
+    return `<button class="chats__item ${c.id === S.companyId ? "is-on" : ""}" type="button" data-chatc="${esc(c.id)}">
+      <span class="company__ava">${esc((c.demo_label || c.okved || "U").replace(/[^A-Za-zА-Яа-яЁё]/g, "").slice(0, 1).toUpperCase())}</span>
+      <span class="chats__txt"><span class="chats__top"><b>${esc(short(c.demo_label || c.okved || c.id, 28))}</b><small>${esc(m ? when(m.t) : "")}</small></span>
+      <span class="chats__prev">${esc(short(prev, 70))}</span></span></button>`;
   };
-  $("#fabForm").onsubmit = (e) => { e.preventDefault(); ask(); };
-  $("#drawerBody").querySelectorAll("[data-fabex]").forEach((b) => (b.onclick = () => { $("#fabQ").value = b.dataset.fabex; ask(); }));
-  $("#drawerBody").onclick = (e) => {
-    const c = e.target.closest("[data-src]");
-    if (c) { const el = $(`#src-${c.dataset.src}`); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.classList.add("is-flash"); setTimeout(() => el.classList.remove("is-flash"), 1500); } }
-  };
-  if (auto) ask();
+  // свежие переписки сверху, компании без сообщений — в прежнем порядке
+  comps.sort((a, b) => String((last(b.id) || {}).t || "").localeCompare(String((last(a.id) || {}).t || "")));
+  view.innerHTML = `<div class="chats"><aside class="chats__list" aria-label="Чаты по компаниям"><div class="chats__head">Чаты</div>${comps.map(item).join("")}</aside>
+    <div class="chat chat--page" id="chatPage"></div></div>`;
+  view.querySelectorAll("[data-chatc]").forEach((b) => (b.onclick = () => { companyUi.set(b.dataset.chatc); renderChatPage(view); }));
+  Chat.mount($("#chatPage"), true);
 }
 
 // Фоновые отчёты: пока AI уточняет разбор, можно листать приложение; о готовности скажем уведомлением.
@@ -466,6 +556,8 @@ async function route() {
   const [page, arg] = h.split("/");
   const view = $("#view");
   NOTES.read(location.hash);
+  if (page !== "chat" && $("#chat").hidden) $("#fab").hidden = false;
+  if (!$("#chat").hidden && Chat.root === $("#chat") && !$("#chat").contains(document.activeElement)) Chat.mount($("#chat")); // компания могла смениться
   paintStrip(page === "radar" ? S.companyId : page === "portfolio" ? "all" : null);
   S.insight = null;
   view.onclick = null;
@@ -478,6 +570,7 @@ async function route() {
     else if (page === "history") { setActive("history"); await renderHistory(view); }
     else if (page === "brief") { setActive("radar"); await renderBriefPage(view, arg); }
     else if (page === "quality") { setActive("quality"); await renderQuality(view); }
+    else if (page === "chat") { setActive("chat"); await renderChatPage(view); }
     else if (page === "portfolio") { setActive("radar"); await renderPortfolio(view); }
     else { setActive("home"); await renderHome(view); }
   } catch (e) {
