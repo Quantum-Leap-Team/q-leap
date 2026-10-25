@@ -7,48 +7,62 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- Шапка в стилистике Альфа-Бизнеса (имитация точки входа из интернет-банка) -->
-  <header class="alfa-header">
-    <div class="alfa-header__left">
+  <div class="layout">
+    <!-- Левое меню в стилистике Альфа-Бизнеса: точка входа «Бизнес-радар» — пункт меню интернет-банка -->
+    <aside class="side" aria-label="Меню">
       <a class="alfa-logo" href="#/home" aria-label="Альфа-Бизнес, главная">
         <span class="alfa-logo__mark" aria-hidden="true">A</span>
         <span class="alfa-logo__text">Альфа-Бизнес</span>
       </a>
-      <nav class="alfa-nav" aria-label="Разделы интернет-банка">
-        <a class="alfa-nav__item" href="#/home" data-route="home">Главная</a>
-        <a class="alfa-nav__item" href="#/radar" data-route="radar">Бизнес-радар <span id="radarCount" class="alfa-nav__count"></span></a>
-        <a class="alfa-nav__item" href="#/search" data-route="search">Поиск</a>
-        <a class="alfa-nav__item" href="#/history" data-route="history">История <span id="bgPill" class="alfa-nav__count alfa-nav__count--bg" hidden></span></a>
-        <a class="alfa-nav__item" href="#/quality" data-route="quality">Качество AI</a>
+      <nav class="side-nav" aria-label="Разделы">
+        <a class="side-nav__item" href="#/home" data-route="home"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Главная</span></a>
+        <div class="side-nav__sep"></div>
+        <a class="side-nav__item" href="#/radar" data-route="radar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Zm0-5a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm0-4 6-6"/></svg><span>Бизнес-радар</span><span class="badge-new">Новое</span><span id="radarCount" class="side-nav__count"></span></a>
+        <a class="side-nav__item" href="#/portfolio" data-route="portfolio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v12H4zM9 8V5h6v3M4 13h16"/></svg><span>Все мои компании</span></a>
+        <a class="side-nav__item" href="#/search" data-route="search"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Zm5-2 5 5"/></svg><span>Поиск и вопросы</span></a>
+        <a class="side-nav__item" href="#/history" data-route="history"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Z"/></svg><span>История отчётов</span><span id="bgPill" class="side-nav__bg" hidden></span></a>
+        <div class="side-nav__sep"></div>
+        <a class="side-nav__item side-nav__item--muted" href="#/quality" data-route="quality"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5 9 17 20 6"/></svg><span>Качество AI</span></a>
       </nav>
-    </div>
-    <div class="alfa-header__right">
-      <div class="alfa-user">
-        <div class="alfa-user__avatar">ИВ</div>
-        <div class="alfa-user__info">
-          <div class="alfa-user__name">Иванов В. П.</div>
-          <div class="alfa-user__role">CFO · ООО «ДемоТрейд»</div>
-        </div>
-      </div>
-    </div>
-  </header>
+    </aside>
 
-  <div class="shell">
-    <section id="companyPanel" class="company-panel is-open" aria-label="Выбор компании">
-      <button class="company-panel__sum" id="companyToggle" type="button" aria-expanded="true" aria-controls="companyBody"><span class="company-panel__title">Компания</span><span id="companyCur" class="company-panel__cur"></span></button>
-      <div class="company-panel__body" id="companyBody">
-        <input id="companySearch" type="text" class="alfa-input" placeholder="Поиск по ID или отрасли..." aria-label="Поиск компании" />
-        <select id="companySize" class="alfa-input" aria-label="Размер компании">
-          <option value="">Любой размер</option>
-          <option value="large" selected>Крупные</option>
-          <option value="medium">Средние</option>
-          <option value="small">Малые</option>
-        </select>
-        <div id="companyList" class="company-list" role="listbox" aria-label="Компании">Загрузка...</div>
-      </div>
-    </section>
-    <main id="view" class="app" tabindex="-1"></main>
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar__sp"></div>
+        <button class="icon-btn" id="bellBtn" type="button" aria-label="Уведомления"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zm4 4h4"/></svg><span id="bellCount" class="icon-btn__count" hidden></span></button>
+        <!-- Выбор компании: как «Мои компании» в интернет-банке -->
+        <div class="company" id="companyPanel">
+          <button class="company__btn" id="companyToggle" type="button" aria-expanded="false" aria-controls="companyBody">
+            <span class="company__ava" id="companyAva" aria-hidden="true">U</span>
+            <span class="company__txt"><span class="company__name" id="companyCur"></span><span class="company__sub" id="companyRole"></span></span>
+            <span class="company__chev" aria-hidden="true">▾</span>
+          </button>
+          <div class="company__pop" id="companyBody" hidden>
+            <div class="company__pop-head">Мои компании <span class="small muted" id="companyCount"></span></div>
+            <div id="companyFind" hidden>
+              <input id="companySearch" type="text" class="alfa-input" placeholder="Поиск по ID, отрасли или региону" aria-label="Поиск компании" />
+              <select id="companySize" class="alfa-input" aria-label="Размер компании">
+                <option value="">Любой размер</option>
+                <option value="large" selected>Крупные</option>
+                <option value="medium">Средние</option>
+                <option value="small">Малые</option>
+              </select>
+            </div>
+            <div id="companyList" class="company-list" role="listbox" aria-label="Компании">Загрузка...</div>
+            <label class="company__demo"><input type="checkbox" id="scopeAll" /> Демо-режим: все компании базы</label>
+          </div>
+        </div>
+        <div class="company">
+          <button class="user-pill" id="userBtn" type="button" aria-expanded="false" aria-controls="rolePop"><span class="user-pill__ava" id="userAva" aria-hidden="true">ИВ</span><span class="user-pill__name" id="userName">Иванов В. П.</span></button>
+          <div class="company__pop role-pop" id="rolePop" hidden></div>
+        </div>
+      </header>
+      <main id="view" class="app" tabindex="-1"></main>
+    </div>
   </div>
+
+  <!-- Плавающая кнопка: вопросы AI -->
+  <button class="fab" id="fab" type="button" aria-label="Спросить AI о вашей компании"><span aria-hidden="true">✦</span><span class="fab__label">Спросить AI</span></button>
 
   <aside id="drawer" class="drawer" aria-hidden="true">
     <div class="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
@@ -57,7 +71,6 @@
     </div>
   </aside>
 
-  <!-- Toast для уведомлений -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="/static/app.js"></script>

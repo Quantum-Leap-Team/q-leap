@@ -26,6 +26,9 @@ const S = {
   seenPrev: store_get("qleap.seen"),
   watch: loadJSON("qleap.watch", []),
   saved: loadJSON("qleap.saved", {}),
+  me: null,
+  scope: store_get("qleap.scope") || "mine",
+  roleBy: loadJSON("qleap.roles", {}),
 };
 
 const IMPACT = { risk: "Риск", opportunity: "Возможность", mixed: "Риски и возможности", watch: "Под наблюдением", uncertain: "Под наблюдением" };
@@ -48,7 +51,7 @@ const store = {
 
 async function api(path, opts = {}) {
   const r = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Qleap-Scope": S.scope === "all" ? "all" : "mine" },
     ...opts,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
@@ -72,6 +75,74 @@ function toast(msg, err = false, act = null) {
   t.className = "toast is-on" + (err ? " toast--err" : "") + (act ? " toast--act" : "");
   clearTimeout(toast._t);
   toast._t = setTimeout(() => (t.className = "toast"), act ? 15000 : 3200);
+}
+
+// Иконки (линейные, как в интернет-банке)
+const ICONS = {
+  brief: "M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5",
+  check: "M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Zm5-2 5 5M8.5 11l2 2 3.5-4",
+  refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
+  pdf: "M12 4v11m0 0-4-4m4 4 4-4M5 20h14",
+  star: "m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z",
+  info: "M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Zm0-10v6m0-9.5v.5",
+  chart: "M4 20V10m6 10V4m6 16v-7m4 7H3",
+};
+const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
+
+// Уведомления о готовых отчётах (колокольчик в шапке); хранятся в браузере.
+const NOTES = {
+  key: "qleap.notes",
+  get() { return loadJSON(this.key, []); },
+  add(title, href) {
+    const xs = [{ title, href, t: isoNow(), unread: true }, ...this.get()].slice(0, 30);
+    store.set(this.key, JSON.stringify(xs)); this.paint();
+  },
+  readAll() { store.set(this.key, JSON.stringify(this.get().map((x) => ({ ...x, unread: false })))); this.paint(); },
+  paint() {
+    const n = this.get().filter((x) => x.unread).length, el = $("#bellCount");
+    if (el) { el.hidden = !n; el.textContent = n; }
+  },
+};
+
+function openDrawer(html) {
+  $("#drawerBody").innerHTML = html;
+  $("#drawer").classList.add("is-open"); $("#drawer").setAttribute("aria-hidden", "false"); $("#drawerClose").focus();
+}
+
+function openNotes() {
+  const xs = NOTES.get();
+  const when = (iso) => new Date(iso + "Z").toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const pending = Object.values(BG.get());
+  openDrawer(`<div class="small muted">Альфа-Бизнес</div><h2 id="drawerTitle">Уведомления</h2>
+    ${pending.length ? `<div class="banner"><span class="spinner"></span><div>AI готовит ${pending.length > 1 ? `отчёты: ${pending.length}` : "разбор"}. Можно продолжать работу: сообщим, когда будет готово.</div></div>` : ""}
+    ${xs.length ? `<ul class="notes">${xs.map((x) => `<li class="${x.unread ? "is-new" : ""}"><span class="notes__dot"></span><div><div class="notes__t"><a href="${esc(x.href)}" data-close>${esc(x.title)}</a></div><div class="small muted">${esc(when(x.t))}</div></div></li>`).join("")}</ul>`
+      : `<p class="muted">Пока ничего нет. Когда AI закончит разбор или сводку в фоне, уведомление появится здесь.</p>`}`);
+  $("#drawerBody").querySelectorAll("[data-close]").forEach((a) => (a.onclick = closeDrawer));
+  NOTES.readAll();
+}
+
+// Вопрос AI из любого экрана (плавающая кнопка)
+function openAsk(question = "", auto = false) {
+  const examples = ["Как ключевая ставка влияет на нашу компанию?", "Какие главные риски на этой неделе?", "Что банк ожидает по курсу рубля?"];
+  openDrawer(`<div class="small muted">AI-ассистент · ${esc(S.companyId)}</div><h2 id="drawerTitle">Спросить AI о вашей компании</h2>
+    <p class="small muted">Ответ строится по новостям и аналитике Альфа-Банка, у каждого утверждения есть ссылка на источник.</p>
+    <form class="searchbar" id="fabForm" style="margin-top:12px"><textarea class="alfa-input" id="fabQ" rows="2" placeholder="Например: чем нам грозит рост пошлин?" aria-label="Вопрос">${esc(question)}</textarea><button class="btn">Спросить</button></form>
+    <div class="chips" style="margin-bottom:12px">${examples.map((x) => `<button class="filter" type="button" data-fabex="${esc(x)}">${esc(x)}</button>`).join("")}</div>
+    <div id="fabOut"></div>`);
+  const ask = async () => {
+    const q = $("#fabQ").value.trim(), out = $("#fabOut");
+    if (q.length < 5) { out.innerHTML = `<p class="small muted">Сформулируйте вопрос подробнее.</p>`; return; }
+    out.innerHTML = `<div class="panel brief--loading"><span class="spinner"></span> Ищу в новостях и отчётах банка…</div>`;
+    try { out.innerHTML = answerHtml(await api("/api/v2/assist", { method: "POST", body: { company_id: S.companyId, question: q, role: S.role } })); }
+    catch (e) { out.innerHTML = errorState(e.message); }
+  };
+  $("#fabForm").onsubmit = (e) => { e.preventDefault(); ask(); };
+  $("#drawerBody").querySelectorAll("[data-fabex]").forEach((b) => (b.onclick = () => { $("#fabQ").value = b.dataset.fabex; ask(); }));
+  $("#drawerBody").onclick = (e) => {
+    const c = e.target.closest("[data-src]");
+    if (c) { const el = $(`#src-${c.dataset.src}`); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.classList.add("is-flash"); setTimeout(() => el.classList.remove("is-flash"), 1500); } }
+  };
+  if (auto) ask();
 }
 
 // Фоновые отчёты: пока AI уточняет разбор, можно листать приложение; о готовности скажем уведомлением.
@@ -114,6 +185,7 @@ const BG = {
       } else if (!here) {
         toast(`Полный разбор готов: ${short(m[id].title || d.headline || "", 60)}`, false, { href: `#/insight/${id}`, label: "Открыть" });
       }
+      NOTES.add(`Разбор готов: ${short(d.headline || m[id].title || "", 110)}`, `#/insight/${id}`);
     }
   },
 };
@@ -261,97 +333,177 @@ async function init() {
     return;
   }
   S.roles = S.status.roles;
-  S.role = "cfo"; // роль фиксирована: демо-пользователь — CFO
-
-  const demo = await api("/api/v2/companies/demo");
+  S.me = await api("/api/v2/me");
   const saved = store.get("qleap.company");
-  S.companyId = saved || (demo.items[0] || {}).id || "U_182712";
-  initCompanyPicker(demo.items);
+  S.companyId = saved && (S.scope === "all" || myIds().has(saved)) ? saved : S.me.companies[0].id;
+  S.role = roleFor(S.companyId);
+  initCompanyPicker();
 
   window.addEventListener("hashchange", route);
+  $("#bellBtn").onclick = openNotes;
+  $("#fab").onclick = () => openAsk();
+  NOTES.paint();
   BG.paint(); BG.start();
   route();
 }
 
 let companyUi = null;
 
-function initCompanyPicker(demoItems) {
-  const panel = $("#companyPanel"), cur = $("#companyCur"), list = $("#companyList");
-  const search = $("#companySearch"), size = $("#companySize");
-  const desktop = window.matchMedia("(min-width: 1201px)");
+// ---------------------------------------------------------------- пользователь, компании, роли
+// Пользователь — физлицо (мок интернет-банка) с доступом к нескольким компаниям; роль задаётся для каждой компании.
+const myIds = () => new Set((S.me ? S.me.companies : []).map((x) => x.id));
+const roleFor = (cid) => S.roleBy[cid] || ((S.me && S.me.companies.find((x) => x.id === cid)) || {}).role || "cfo";
+const roleLabel = (r) => (S.me && S.me.roles[r] ? S.me.roles[r].label : OWNER[r] || r);
+function setRole(r) {
+  S.roleBy[S.companyId] = r; S.role = r;
+  store.set("qleap.roles", JSON.stringify(S.roleBy));
+  S.feed = null; S.brief = null; S.pf = null;
+  if (companyUi) companyUi.paint();
+}
+function setScope(all) {
+  S.scope = all ? "all" : "mine"; store.set("qleap.scope", S.scope);
+  if (!all && !myIds().has(S.companyId)) companyUi.set(S.me.companies[0].id);
+}
+
+function initCompanyPicker() {
+  const cur = $("#companyCur"), list = $("#companyList");
+  const search = $("#companySearch"), size = $("#companySize"), scopeAll = $("#scopeAll");
   const sizeLabel = { large: "крупный", medium: "средний", small: "малый" };
   const meta = (x) => `${esc(short(x.demo_label || x.okved || "?", 60))} · ${esc(sizeLabel[x.size_band] || x.size_band || "")} · ${esc(x.region || "")}${x.group_size > 1 ? (x.is_group_head ? ` · головная, группа ${x.group_size}` : ` · дочерняя, группа ${esc(x.group_revenue_fmt)}`) : ""}`;
   const known = {};
-  demoItems.forEach((x) => (known[x.id] = x));
+  S.me.companies.forEach((x) => (known[x.id] = x));
   const label = (id) => (known[id] || {}).demo_label || (known[id] || {}).okved || "";
   const paint = () => {
-    cur.textContent = `${S.companyId}${label(S.companyId) ? " · " + short(label(S.companyId), 26) : ""}`;
-    list.querySelectorAll(".company-item").forEach((el) => el.classList.toggle("company-item--active", el.dataset.uid === S.companyId));
+    S.role = roleFor(S.companyId);
+    cur.textContent = `${S.companyId}${label(S.companyId) ? " · " + short(label(S.companyId), 30) : ""}`;
+    $("#companyRole").textContent = `${S.me.user.short} · ${roleLabel(S.role).toLowerCase()}`;
+    $("#companyAva").textContent = (label(S.companyId) || S.companyId).replace(/[^A-Za-zА-Яа-яЁё]/g, "").slice(0, 1).toUpperCase() || "U";
+    list.querySelectorAll(".company-item[data-uid]").forEach((el) => el.classList.toggle("company-item--active", el.dataset.uid === S.companyId && !location.hash.startsWith("#/portfolio")));
   };
-  const toggle = $("#companyToggle");
-  const setOpen = (v) => { panel.classList.toggle("is-open", v); toggle.setAttribute("aria-expanded", String(v)); };
-  const sync = () => setOpen(desktop.matches);  // на широком экране панель всегда раскрыта, на узком — сворачивается
-  sync(); desktop.addEventListener("change", sync);
-  toggle.onclick = () => { if (!desktop.matches) setOpen(!panel.classList.contains("is-open")); };
+  const toggle = $("#companyToggle"), pop = $("#companyBody");
+  const setOpen = (v) => { pop.hidden = !v; toggle.setAttribute("aria-expanded", String(v)); if (v && S.scope === "all") search.focus(); };
+  toggle.onclick = (e) => { e.stopPropagation(); rolePop(false); setOpen(pop.hidden); };
+  document.addEventListener("click", (e) => { if (!pop.hidden && !e.target.closest("#companyPanel")) setOpen(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { setOpen(false); toggle.focus(); } });
   if (!known[S.companyId]) api(`/api/v2/companies?q=${encodeURIComponent(S.companyId)}&limit=1`).then((r) => { if (r.items[0]) { known[S.companyId] = r.items[0]; paint(); } }).catch(() => {});
 
   const pick = (id) => {
     S.companyId = id; store.set("qleap.company", id); S.feed = null;
     paint();
-    if (!desktop.matches) setOpen(false);
-    route();
+    setOpen(false);
+    if (location.hash.startsWith("#/portfolio")) location.hash = "#/radar"; else route();
   };
-  const render = (items) => {
-    list.innerHTML = items.map((x) => `<div class="company-item" role="option" tabindex="0" data-uid="${esc(x.id)}">
-      <div class="company-item__id">${esc(x.id)}${x.demo_label ? ` <span class="demo-tag">Демо</span>` : ""}</div>
-      <div class="company-item__meta">${meta(x)}</div></div>`).join("") || `<div class="company-item__meta">Ничего не найдено</div>`;
-    list.querySelectorAll(".company-item").forEach((el) => {
-      el.onclick = () => pick(el.dataset.uid);
-      el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(el.dataset.uid); } };
-    });
+  const PAGE = 60;
+  let shown = [], total = 0, loading = false, apiN = 0, apiTotal = 0;
+  const itemHtml = (x) => `<div class="company-item" role="option" tabindex="0" data-uid="${esc(x.id)}">
+      <div class="company-item__id">${esc(x.id)}${myIds().has(x.id) ? "" : ` <span class="demo-tag">Демо</span>`}</div>
+      <div class="company-item__meta">${myIds().has(x.id) ? `<span class="company-item__role">${esc(roleLabel(roleFor(x.id)))}</span> · ` : ""}${meta(x)}</div></div>`;
+  const bind = (root) => root.querySelectorAll(".company-item[data-uid]").forEach((el) => {
+    el.onclick = () => pick(el.dataset.uid);
+    el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(el.dataset.uid); } };
+  });
+  const allRow = `<a class="company-item company-item--all" href="#/portfolio" id="pfRow">${ico("chart")} Все мои компании · ${S.me.companies.length}</a>`;
+  const foot = () => `<div class="company-item__meta company-list__foot">${shown.length ? `Показано ${shown.length} из ${total.toLocaleString("ru-RU")}${apiN < apiTotal ? ": прокрутите вниз, чтобы загрузить ещё" : ""}` : "Ничего не найдено"}</div>`;
+  const render = () => {
+    const mine = S.scope !== "all";
+    $("#companyFind").hidden = mine;
+    $("#companyCount").textContent = mine ? `· ${S.me.companies.length}` : "· демо-режим";
+    list.innerHTML = mine ? allRow + S.me.companies.map(itemHtml).join("") : shown.map(itemHtml).join("") + foot();
+    bind(list);
+    const pf = $("#pfRow"); if (pf) pf.onclick = () => setOpen(false);
     paint();
   };
+  const url = (offset) => `/api/v2/companies?limit=${PAGE}&offset=${offset}&q=${encodeURIComponent(search.value.trim())}${size.value ? `&size_band=${size.value}` : "&segment=all"}`;
   let seq = 0;
   const load = async () => {
-    const my = ++seq, q = search.value.trim();
+    if (S.scope !== "all") { render(); return; }
+    const my = ++seq;
     list.innerHTML = `<div class="company-item__meta">Загрузка...</div>`;
     try {
-      const r = await api(`/api/v2/companies?limit=60&q=${encodeURIComponent(q)}${size.value ? `&size_band=${size.value}` : "&segment=all"}`);
+      const r = await api(url(0));
       if (my !== seq) return;
       r.items.forEach((x) => (known[x.id] = known[x.id] || x));
-      const ql = q.toLowerCase();
-      const demos = demoItems.filter((x) => (!size.value || x.size_band === size.value) &&
-        (!ql || `${x.id} ${x.okved} ${x.demo_label} ${x.region}`.toLowerCase().includes(ql)));
-      const ids = new Set(demos.map((x) => x.id));
-      render([...demos, ...r.items.filter((x) => !ids.has(x.id))]);
+      shown = r.items; apiN = r.items.length; apiTotal = total = r.total;
+      render();
+      list.scrollTop = 0;
     } catch (e) { if (my === seq) list.innerHTML = `<div class="company-item__meta">Ошибка: ${esc(e.message)}</div>`; }
   };
+  const more = async () => {
+    if (S.scope !== "all" || loading || apiN >= apiTotal) return;
+    loading = true;
+    const my = seq, have = new Set(shown.map((x) => x.id));
+    try {
+      const r = await api(url(apiN));
+      if (my !== seq) return;
+      const add = r.items.filter((x) => !have.has(x.id));
+      add.forEach((x) => (known[x.id] = known[x.id] || x));
+      apiN += r.items.length;
+      shown = shown.concat(add);
+      render();
+    } catch { /* повторим при следующей прокрутке */ }
+    loading = false;
+  };
+  list.addEventListener("scroll", () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 200) more(); });
   let t; search.oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
   size.onchange = load;
-  companyUi = { set(id) { S.companyId = id; store.set("qleap.company", id); paint(); } };
+  scopeAll.checked = S.scope === "all";
+  scopeAll.onchange = () => { setScope(scopeAll.checked); load(); route(); };
+  companyUi = { set(id) { S.companyId = id; store.set("qleap.company", id); S.feed = null; paint(); }, paint: () => { paint(); render(); } };
   paint();
   load();
+  initRoleMenu();
+}
+
+// Меню пользователя: кто вошёл и в какой роли он смотрит выбранную компанию
+function rolePop(v) {
+  const pop = $("#rolePop"), btn = $("#userBtn");
+  if (!pop) return;
+  pop.hidden = !v; btn.setAttribute("aria-expanded", String(v));
+  if (v) paintRoleMenu();
+}
+function paintRoleMenu() {
+  const u = S.me.user, mine = myIds().has(S.companyId);
+  $("#rolePop").innerHTML = `
+    <div class="role-pop__user"><span class="user-pill__ava">${esc(u.initials)}</span><div><b>${esc(u.name)}</b>
+      <div class="role-pop__auth">✓ ${esc(S.me.auth)}</div></div></div>
+    <div class="role-pop__title">Моя роль в ${esc(S.companyId)}</div>
+    ${Object.entries(S.me.roles).map(([k, r]) => `<button class="role-opt ${S.role === k ? "is-on" : ""}" type="button" data-role="${k}">
+      <span><b>${esc(r.label)}</b><small>${esc(r.focus)}</small></span></button>`).join("")}
+    <p class="small muted" style="margin-top:10px">${mine ? "Роль запоминается для каждой компании отдельно и меняет ленту, разборы и сводки." : "Компания из демо-режима: роль влияет только на персонализацию."}</p>`;
+  $("#rolePop").querySelectorAll("[data-role]").forEach((b) => (b.onclick = () => {
+    setRole(b.dataset.role); rolePop(false);
+    toast(`Роль: ${roleLabel(b.dataset.role)}. Лента перестроена под ваши задачи`);
+    route();
+  }));
+}
+function initRoleMenu() {
+  $("#userName").textContent = S.me.user.short;
+  $("#userAva").textContent = S.me.user.initials;
+  $("#userBtn").onclick = (e) => { e.stopPropagation(); $("#companyBody").hidden = true; rolePop($("#rolePop").hidden); };
+  document.addEventListener("click", (e) => { if (!e.target.closest("#rolePop") && !e.target.closest("#userBtn")) rolePop(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") rolePop(false); });
 }
 
 function setActive(name) {
-  document.querySelectorAll(".alfa-nav [data-route]").forEach((a) => a.classList.toggle("alfa-nav__item--active", a.dataset.route === name));
+  document.querySelectorAll(".side-nav [data-route]").forEach((a) => a.classList.toggle("side-nav__item--active", a.dataset.route === name));
 }
 
 async function route() {
   const h = location.hash.replace(/^#\/?/, "") || "home";
-  const [page, arg] = h.split("/");
+  const [page, arg, arg2] = h.split("/");
   const view = $("#view");
   S.insight = null;
   view.onclick = null;
   clearTimeout(S.pollTimer);
   try {
     if (page === "radar") { setActive("radar"); await renderRadar(view); }
-    else if (page === "event") { setActive("radar"); await runInsight(view, arg); }
+    else if (page === "event") { setActive("radar"); await runInsight(view, arg, arg2); }
     else if (page === "insight") { setActive("radar"); await renderInsight(view, await api(`/api/v2/insights/${encodeURIComponent(arg)}`)); }
     else if (page === "search") { setActive("search"); await renderSearch(view); }
     else if (page === "history") { setActive("history"); await renderHistory(view); }
     else if (page === "brief") { setActive("radar"); await renderBriefPage(view, arg); }
     else if (page === "quality") { setActive("quality"); await renderQuality(view); }
+    else if (page === "portfolio") { setActive("portfolio"); await renderPortfolio(view); }
     else { setActive("home"); await renderHome(view); }
   } catch (e) {
     view.innerHTML = errorState(e.message);
@@ -381,41 +533,223 @@ async function getCtx(uid) {
 const BRIEF_LABEL = { hour: "час", day: "сутки", week: "неделю", month: "месяц" };
 const briefBtnText = () => `Сводка за ${BRIEF_LABEL[S.period] || BRIEF_LABEL.month}`;
 
+// ---------------------------------------------------------------- виджеты в стиле Альфа-Бизнеса
+const isRisk = (x) => x.impact === "risk" || x.impact === "mixed";
+
+// «Требует внимания»: как «Дела в работе» в интернет-банке — счётчики ведут в нужную вкладку ленты
+function todoHtml(all, asLinks) {
+  const n = (f) => all.filter(f).length;
+  const rows = [
+    ["risk", "Риски", n(isRisk), false],
+    ["opportunity", "Возможности", n((x) => x.impact === "opportunity"), false],
+    ["watch", "Под наблюдением", n((x) => x.impact === "watch" || x.impact === "uncertain"), true],
+    ...(S.seenPrev ? [["new", "Новое с прошлого визита", n(isNew), false]] : []),
+    ["saved", "Избранное", Object.keys(S.saved).length, true],
+  ];
+  return `<div class="hero__card todo"><h3>Требует внимания</h3>${rows.map(([k, label, v, grey]) => {
+    const inner = `<span>${label}</span><span class="todo__n${grey ? " todo__n--grey" : ""}">${v}</span>`;
+    return asLinks ? `<a class="todo__item${v ? "" : " is-zero"}" href="#/radar" data-gocat="${k}">${inner}</a>`
+      : `<button class="todo__item${v ? "" : " is-zero"}" type="button" data-cat="${k}">${inner}</button>`;
+  }).join("")}</div>`;
+}
+
+// Индикатор риска: средняя значимость трёх самых значимых рисков за период (0–100)
+function gaugeHtml(all) {
+  const top = all.filter(isRisk).map((x) => x.relevance).sort((a, b) => b - a).slice(0, 3);
+  const v = top.length ? Math.round(top.reduce((a, b) => a + b, 0) / top.length) : 0;
+  const lvl = v >= 65 ? ["high", "Высокий риск"] : v >= 40 ? ["mid", "Умеренный риск"] : ["low", "Низкий риск"];
+  const col = { high: "#EF3124", mid: "#F0A000", low: "#5FA700" }[lvl[0]];
+  const nRisk = all.filter(isRisk).length;
+  return `<section class="w gauge" title="Средняя значимость трёх самых значимых рисков за ${esc(PERIOD_GEN[S.period])}: ${v} из 100">
+    <div class="w__head"><h3>Индикатор риска</h3><a href="#/radar" data-gocat="risk" aria-label="Открыть риски">›</a></div>
+    <svg viewBox="0 0 240 132" role="img" aria-label="${lvl[1]}: ${v} из 100">
+      <path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="#ECEEF1" stroke-width="14" stroke-linecap="round"/>
+      <path d="M20 120 A100 100 0 0 1 220 120" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.max(v, 1)} 100"/>
+      <text x="120" y="104" text-anchor="middle" class="gauge__num">${v}</text>
+      <text x="120" y="124" text-anchor="middle" class="gauge__of">из 100</text>
+    </svg>
+    <div class="gauge__val gauge__val--${lvl[0]}">${lvl[1]}</div>
+    <div class="gauge__note">${nRisk ? `По ${nRisk} ${nRisk === 1 ? "событию" : "событиям"} с риском за ${esc(PERIOD_GEN[S.period])}` : `Рисков за ${esc(PERIOD_GEN[S.period])} не найдено`}</div>
+  </section>`;
+}
+
+// Позиция Альфа-Банка: фрагменты отчётов ЦМИ по главным для компании факторам
+async function loadStories(ctx) {
+  const key = ctx.company.id;
+  S.stories = S.stories || {};
+  if (S.stories[key]) return S.stories[key];
+  const factors = (ctx.exposures || []).slice(0, 4);
+  const res = await Promise.all(factors.map((f) => api(`/api/v2/search?kind=bank&q=${encodeURIComponent(f.label)}`).then((r) => ({ f, r })).catch(() => null)));
+  const seen = new Set(), out = [];
+  for (const x of res) {
+    if (!x) continue;
+    const hit = x.r.bank.find((b) => b.has_view && !b.stale && !seen.has(b.title)) || x.r.bank.find((b) => !b.stale && !seen.has(b.title));
+    if (!hit) continue;
+    seen.add(hit.title);
+    out.push({ ...hit, factor: x.f.short || x.f.label });
+    if (out.length >= 2) break;
+  }
+  return (S.stories[key] = out);
+}
+
+function storiesHtml(items) {
+  if (!items) return `<section class="w"><div class="w__head"><h3>Позиция Альфа-Банка</h3></div><div class="skeleton-row"></div></section>`;
+  if (!items.length) return "";
+  return `<section class="w"><div class="w__head"><h3>Позиция Альфа-Банка</h3><a href="#/search" aria-label="Вся аналитика">›</a></div>
+    <div class="stories">${items.map((x, i) => `<button class="story" type="button" data-story="${i}">
+      <span><span class="story__kicker">${esc(x.factor)}</span><span class="story__title" style="display:block">${esc(short(x.title, 70))}</span></span>
+      <span class="story__date">ЦМИ · ${esc(monthYear(x.date))}</span></button>`).join("")}</div></section>`;
+}
+
+function bindStories(root, items) {
+  root.querySelectorAll("[data-story]").forEach((b) => (b.onclick = () => {
+    const x = items[+b.dataset.story];
+    openDrawer(`<div class="small muted">Альфа-Банк, Центр макроэкономических исследований · ${esc(monthYear(x.date))}</div>
+      <h2 id="drawerTitle">${esc(x.title)}</h2>
+      <div class="drawer__text">${esc(x.text || x.snippet)}</div>
+      <p><button class="btn" id="storyAsk">Что это значит для моей компании</button></p>`);
+    $("#storyAsk").onclick = () => openAsk(`Что означает позиция банка «${x.title}» для нашей компании и что нам стоит сделать?`, true);
+  }));
+}
+
+async function fillStories(ctx) {
+  const box = $("#storiesBox");
+  if (!box) return;
+  const items = await loadStories(ctx).catch(() => []);
+  if (!document.body.contains(box)) return;
+  box.innerHTML = storiesHtml(items);
+  bindStories(box, items);
+}
+
+function bindGoCat(root) {
+  root.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = () => { S.filter = a.dataset.gocat; S.shown = 20; }));
+}
+
+// Подпись «для кого лента»: роль и что для неё в приоритете
+function roleLineHtml() {
+  const r = S.me.roles[S.role];
+  return `<div class="role-line">Для роли <b>${esc(r.label)}</b>: в приоритете ${esc(r.factors.join(", "))} <button type="button" data-rolemenu>Сменить роль</button></div>`;
+}
+function bindRoleLine(root) {
+  root.querySelectorAll("[data-rolemenu]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); rolePop(true); }));
+}
+
+// ---------------------------------------------------------------- все мои компании
+// Сводная лента холдинга: событие показывается один раз со списком затронутых компаний пользователя.
+async function renderPortfolio(view) {
+  if (S.period === "all") S.period = "week";
+  view.innerHTML = skeleton(1, "skeleton-row--l") + skeleton(4);
+  const roles = S.me.companies.map((c) => `${c.id}:${roleFor(c.id)}`).join(",");
+  const key = roles + S.period + S.demo;
+  if (!S.pf || S.pf.key !== key) S.pf = { key, data: await api(`/api/v2/portfolio?period=${S.period}&demo=${S.demo}&roles=${encodeURIComponent(roles)}&limit=60`) };
+  const d = S.pf.data;
+  const filt = S.pfFilter || "all";
+  const items = d.items.filter((x) => filt === "all" || (filt === "multi" ? x.strong >= 2 : isRisk(x)));
+  const lead = d.items.find((x) => x.strong >= 2) || d.items[0];
+  const totalRisks = d.items.filter(isRisk).length;
+  const goCompany = (id, ev) => { companyUi.set(id); location.hash = ev ? `#/event/${ev}` : "#/radar"; };
+  view.innerHTML = `
+    <section class="hero">
+      <div class="hero__card">
+        <div class="hero__kicker">Все мои компании · ${esc(S.me.user.short)} · за ${esc(PERIOD_GEN[S.period])}</div>
+        <div class="hero__big">${d.total} ${plural(d.total, "событие", "события", "событий")}</div>
+        <div class="hero__sub">по ${d.companies.length} компаниям · ${d.multi} ${plural(d.multi, "затрагивает", "затрагивают", "затрагивают")} сразу несколько</div>
+        ${lead ? `<div class="hero__top"><div class="hero__row">${impactTag(lead.impact)}<span>Затрагивает ${lead.strong || 1} из ${d.companies.length} компаний</span></div>
+          <a class="hero__top-title" href="#/event/${esc(lead.event.id)}" data-go="${esc(lead.companies[0].id)}">${esc(short(lead.event.title, 140))}</a></div>` : ""}
+      </div>
+      <div class="hero__card todo"><h3>Требует внимания</h3>
+        ${d.companies.map((c) => `<button class="pf-row" type="button" data-go="${esc(c.id)}"><span class="pf-row__name">${esc(c.label)}</span>
+          <span class="pf-idx" title="Индикатор риска">${c.risk_index}/100</span><span class="todo__n${c.risks ? "" : " todo__n--grey"}">${c.risks}</span></button>`).join("")}
+      </div>
+      <div class="hero__card promo">
+        <div><h3>Портфель под контролем</h3>
+        <p>Риски по всем компаниям группы на одном экране. Красные счётчики — события с риском; нажмите на компанию, чтобы открыть её ленту.</p></div>
+        <a class="btn btn--small" href="#/radar">Лента текущей компании</a>
+      </div>
+    </section>
+    <div class="tabs">
+      <div class="tabs__list">${[["all", "Все", d.items.length], ["multi", "Несколько компаний", d.items.filter((x) => x.strong >= 2).length], ["risk", "Риски", totalRisks]]
+        .map(([k, v, n]) => `<button class="tab ${filt === k ? "is-on" : ""}" type="button" data-pf="${k}">${v}<sup>${n}</sup></button>`).join("")}</div>
+      <div class="tabs__tools"><div class="seg" role="group" aria-label="Период">${["day", "week", "month"].map((k) =>
+        `<button class="seg__btn ${S.period === k ? "is-on" : ""}" data-period="${k}">${PERIOD_LABEL[k]}</button>`).join("")}</div></div>
+    </div>
+    <div class="board">
+      <div class="feed">${items.length ? items.slice(0, 40).map((x) => {
+        const ev = x.event, cls = ["risk", "opportunity", "mixed"].includes(x.impact) ? x.impact : "watch";
+        return `<article class="item item--${cls}">
+          <div class="item__top">${impactTag(x.impact)}${x.strong >= 2 ? `<span class="multi">${x.strong} ${plural(x.strong, "компания", "компании", "компаний")}</span>` : ""}<span>${esc(ev.is_synthetic ? "Демо" : ev.source_tag || "")}</span><span>${fmtDate(ev.published)}</span><span class="item__right">${scoreBadge(x.relevance)}</span></div>
+          <a class="item__title" href="#/event/${esc(ev.id)}" data-go="${esc(x.companies[0].id)}">${esc(ev.title)}</a>
+          <div class="hits">${x.companies.slice(0, 7).map((c) => `<a class="hit hit--${esc(c.impact)}" href="#/event/${esc(ev.id)}" data-go="${esc(c.id)}" title="${esc(roleLabel(c.role))}: значимость ${c.relevance}/100, ${esc(IMPACT[c.impact] || "")}">${esc(c.label)} <b>${c.relevance}</b></a>`).join("")}</div>
+        </article>`;
+      }).join("") : emptyState("Событий нет", "Выберите другой период или вкладку.")}</div>
+      <aside class="widgets">${gaugeHtml(d.items)}
+        <section class="w"><div class="w__head"><h3>Роли в компаниях</h3></div>
+          <ul class="w__list">${d.companies.map((c) => `<li><div class="w__meta" style="margin:0"><span><b style="color:var(--ink)">${esc(c.label)}</b> · ${esc(c.id)}</span><span>${esc(roleLabel(c.role))}</span></div></li>`).join("")}</ul>
+          <p class="small muted" style="margin-top:8px">Роль меняется в меню пользователя, отдельно для каждой компании.</p></section>
+      </aside>
+    </div>`;
+  view.querySelectorAll("[data-go]").forEach((a) => (a.onclick = (e) => {
+    e.preventDefault();
+    const evm = a.getAttribute("href") && a.getAttribute("href").match(/#\/event\/(.+)$/);
+    goCompany(a.dataset.go, evm ? evm[1] : null);
+  }));
+  view.querySelectorAll("[data-pf]").forEach((b) => (b.onclick = () => { S.pfFilter = b.dataset.pf; renderPortfolio(view); }));
+  view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => { S.period = b.dataset.period; store.set("qleap.period", S.period); S.feed = null; renderPortfolio(view); }));
+  view.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); S.pfFilter = "risk"; renderPortfolio(view); }));
+}
+
 // ---------------------------------------------------------------- home
+// Главная повторяет главную Альфа-Бизнеса: быстрые действия, тёмный блок с показателями, «Требует внимания»,
+// справа — промо-карточка точки входа «Бизнес-радар».
 async function renderHome(view) {
-  view.innerHTML = skeleton(1, "skeleton-row--l") + skeleton(3);
+  view.innerHTML = skeleton(1, "skeleton-row--s") + skeleton(1, "skeleton-row--l") + skeleton(3);
   const [feed, ctx] = await Promise.all([loadFeed(), getCtx(S.companyId)]);
   const c = ctx.company, p = ctx.payments;
   const items = feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE);
-  const top = items.slice(0, 3);
-  const risks = items.filter((x) => x.impact === "risk" || x.impact === "mixed").length;
-  const opps = items.filter((x) => x.impact === "opportunity").length;
-  const stat = (label, value, note, text = false) =>
-    `<div class="stat"><div class="stat__label">${label}</div><div class="stat__value${text ? " stat__value--text" : ""}">${value}</div><div class="stat__note">${note}</div></div>`;
+  const top = items[0];
   view.innerHTML = `
-    <div class="page-head">
-      <div><h1>Главное для вашего бизнеса</h1><p>${esc(short(c.okved, 90))}${c.region ? ` · ${esc(c.region)}` : ""}</p></div>
-      <button class="btn" id="homeBrief" ${S.period === "all" ? "disabled" : ""}>${briefBtnText()}</button>
+    <div class="actions">
+      <a class="act" href="#/radar">${ico("chart")}Бизнес-радар</a>
+      <button class="act" id="homeBrief" type="button">${ico("brief")}${briefBtnText()}</button>
+      <a class="act" href="#/history">${ico("pdf")}Отчёты в PDF</a>
     </div>
-    <div class="stats">
-      ${stat("Выручка", esc(c.revenue_fmt), c.group.size > 1 ? `Группа: ${c.group.size} юрлиц, ${esc(c.group.revenue_fmt)}` : "Без группы компаний")}
-      ${stat("Поступления", esc(p.incoming_fmt), `${p.unique_payers} плательщиков`)}
-      ${stat("Платежи контрагентам", esc(p.outgoing_fmt), `${p.unique_beneficiaries} получателей`)}
-      ${stat("Продукты банка", esc(c.products.join(", ") || "Пока нет"), c.cl_type === "PROSPECT" ? "Потенциальный клиент" : "Действующий клиент", true)}
-    </div>
-    <div class="section-head"><h2>Требует внимания</h2><a class="btn btn--text" href="#/radar">Вся лента${items.length ? ` · ${items.length}` : ""} →</a></div>
-    ${items.length ? `<div class="summary-line"><span><b>${risks}</b>рисков</span><span><b>${opps}</b>возможностей</span><span>за ${esc(PERIOD_GEN[S.period])}</span></div>` : ""}
-    <div class="feed">${top.length ? top.map(feedItem).join("") : emptyState(
-      `За ${PERIOD_GEN[S.period]} значимых событий нет`, "Расширьте период, чтобы увидеть более ранние события.",
-      `<button class="btn" data-setperiod="month">Показать за месяц</button>`)}</div>`;
-  view.onclick = (e) => {
-    const sv = e.target.closest("[data-save]");
-    if (sv) { const x = items.find((z) => z.event.id === sv.dataset.save); if (x) { toggleSaved(x); renderHome(view); } }
-  };
-  $("#homeBrief") && ($("#homeBrief").onclick = () => { S.autoBrief = true; location.hash = "#/radar"; });
+    <section class="hero">
+      <div class="hero__card">
+        <div class="hero__kicker">Выручка компании${c.group.size > 1 ? ` · в группе ${c.group.size} юрлиц` : ""}</div>
+        <div class="hero__big">${esc(c.revenue_fmt)}</div>
+        ${c.group.size > 1 ? `<div class="hero__sub">↳ ${esc(c.group.revenue_fmt)} суммарно по группе</div>` : `<div class="hero__sub">${esc(short(c.okved, 70))}</div>`}
+        ${roleLineHtml()}
+        <div class="hero__tiles">
+          <div class="hero__tile">${ico("refresh")}<div><b>${esc(p.incoming_fmt)}</b><small>Поступления · ${p.unique_payers} плательщиков</small></div></div>
+          <div class="hero__tile">${ico("chart")}<div><b>${esc(p.outgoing_fmt)}</b><small>Платежи · ${p.unique_beneficiaries} получателей</small></div></div>
+        </div>
+      </div>
+      ${todoHtml(items, true)}
+      <div class="hero__card promo">
+        <span class="badge-new promo__tag">Новое</span>
+        <div><h3>Бизнес-радар</h3>
+        <p>${top ? `Главное за ${esc(PERIOD_GEN[S.period])}: ${esc(short(top.event.title, 90))}` : "AI отбирает новости, важные именно для вашей компании, и объясняет последствия."}</p></div>
+        <a class="btn btn--small" href="#/radar">Открыть радар</a>
+      </div>
+    </section>
+    <div class="tabs"><div class="tabs__list"><button class="tab is-on" type="button">Сводка</button><a class="tab" href="#/radar" style="text-decoration:none">Вся лента${items.length ? `<sup>${items.length}</sup>` : ""}</a></div></div>
+    <div class="board">
+      <section class="w">
+        <div class="w__head"><h3>Главные события за ${esc(PERIOD_GEN[S.period])}</h3><a href="#/radar" aria-label="Вся лента">›</a></div>
+        ${items.length ? `<ul class="w__list">${items.slice(0, 5).map((x) => `<li>
+          <a class="w__title" href="#/event/${esc(x.event.id)}">${esc(x.event.title)}</a>
+          <div class="w__meta"><span>${esc(x.event.is_synthetic ? "Демо" : x.event.source_tag || "")} · ${esc(fmtDate(x.event.published))}</span><span>${impactTag(x.impact)}</span></div></li>`).join("")}</ul>`
+          : emptyState(`За ${PERIOD_GEN[S.period]} значимых событий нет`, "Расширьте период, чтобы увидеть более ранние события.", `<button class="btn" data-setperiod="month">Показать за месяц</button>`)}
+      </section>
+      <aside class="widgets">${gaugeHtml(items)}<div id="storiesBox">${storiesHtml(null)}</div></aside>
+    </div>`;
+  bindGoCat(view);
+  bindRoleLine(view);
+  $("#homeBrief").onclick = () => { S.autoBrief = true; location.hash = "#/radar"; };
   view.querySelectorAll("[data-setperiod]").forEach((b) => (b.onclick = () => {
     S.period = b.dataset.setperiod; store.set("qleap.period", S.period); S.feed = null; renderHome(view);
   }));
+  fillStories(ctx);
 }
 
 // ---------------------------------------------------------------- period brief
@@ -427,7 +761,11 @@ async function runBrief(refresh) {
   try {
     const data = await api("/api/v2/period-brief", { method: "POST", body: { company_id: S.companyId, role: S.role, period: S.period, demo: S.demo, refresh } });
     S.brief = { key: S.companyId + S.period + S.demo, data };
-    if (!document.body.contains(box)) { toast("Сводка за период готова", false, { href: `#/brief/${data.id}`, label: "Открыть" }); return; }
+    if (!document.body.contains(box)) {
+      toast("Сводка за период готова", false, { href: `#/brief/${data.id}`, label: "Открыть" });
+      NOTES.add(`Сводка за ${PERIOD_GEN[data.period] || "период"}: ${short(data.headline || "", 90)}`, `#/brief/${data.id}`);
+      return;
+    }
     renderBrief(data);
   } catch (e) {
     if (!document.body.contains(box)) { toast(`Не удалось собрать сводку: ${e.message}`, true); return; }
@@ -619,30 +957,39 @@ async function renderRadar(view) {
   ];
   const lastAt = S.status && S.status.news_refresh && S.status.news_refresh.last_at;
   const nBy = (imp) => count((x) => (imp === "risk" ? x.impact === "risk" || x.impact === "mixed" : x.impact === imp));
-  const categories = [["all", `Все события · ${all.length}`], ["risk", `Риски · ${nBy("risk")}`], ["opportunity", `Возможности · ${nBy("opportunity")}`],
-    ["watch", `Под наблюдением · ${nBy("watch")}`], ...(S.seenPrev && nNew ? [["new", `Новое с прошлого визита · ${nNew}`]] : []), ["saved", `★ Избранное · ${nSaved}`]];
+  const categories = [["all", "Все", all.length], ["risk", "Риски", nBy("risk")], ["opportunity", "Возможности", nBy("opportunity")],
+    ["watch", "Под наблюдением", nBy("watch")], ...(S.seenPrev && nNew ? [["new", "Новое", nNew]] : []), ["saved", "Избранное", nSaved]];
+  if (!categories.some(([k]) => k === S.filter)) S.filter = "all";
+  const lead = all[0];
   view.innerHTML = `
-    <div class="page-head">
-      <h1>Бизнес-радар</h1>
-      <div class="page-head__actions">
-        <button class="btn" id="briefBtn">${briefBtnText()}</button>
-        <div class="menu">
-          <button class="btn btn--ghost btn--icon" id="menuBtn" aria-haspopup="true" aria-expanded="false" aria-label="Ещё">⋯</button>
-          <div class="menu__panel" id="menuPanel" hidden>
-            <button class="menu__item" id="ownToggle">Проверить свою новость</button>
-            <button class="menu__item" id="infoBtn">О компании и источниках</button>
-            <button class="menu__item" id="refreshNews">Обновить новости${lastAt ? ` <span class="muted">· ${esc(String(lastAt).slice(11, 16))}</span>` : ""}</button>
-            <button class="menu__item" id="demoToggle">${S.demo ? "Скрыть демо-события" : "Показать демо-события"}</button>
-          </div>
+    <div class="actions">
+      <button class="act act--primary" id="briefBtn" type="button">${ico("brief")}${briefBtnText()}</button>
+      <button class="act" id="ownToggle" type="button" aria-expanded="${S.ownOpen}">${ico("check")}Проверить свою новость</button>
+      <button class="act" id="refreshNews" type="button">${ico("refresh")}Обновить новости${lastAt ? ` <span class="muted small">${esc(String(lastAt).slice(11, 16))}</span>` : ""}</button>
+      <div class="menu">
+        <button class="act act--more" id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false">Ещё</button>
+        <div class="menu__panel" id="menuPanel" hidden>
+          <button class="menu__item" id="infoBtn">О компании и источниках</button>
+          <button class="menu__item" id="demoToggle">${S.demo ? "Скрыть демо-события" : "Показать демо-события"}</button>
         </div>
       </div>
     </div>
-    <div class="toolbar">
-      <div class="seg" role="group" aria-label="Период">${["hour", "day", "week", "month"].map((k) =>
-        `<button class="seg__btn ${S.period === k ? "is-on" : ""}" data-period="${k}" title="Событий за период: ${feed.period_counts[k]}">${PERIOD_LABEL[k]}</button>`).join("")}</div>
-      <select class="alfa-input toolbar__select" id="catSelect" aria-label="Показать">${categories.map(([k, v]) => `<option value="${k}" ${S.filter === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
-      <input class="alfa-input toolbar__grow" id="feedSearch" type="search" placeholder="Поиск по событиям" aria-label="Поиск по событиям" value="${esc(S.search)}" />
-    </div>
+    <section class="hero">
+      <div class="hero__card">
+        <div class="hero__kicker">Бизнес-радар · ${esc(c.id)} · за ${esc(PERIOD_GEN[S.period])}</div>
+        <div class="hero__big">${all.length} ${plural(all.length, "событие", "события", "событий")}</div>
+        <div class="hero__sub">важных для вашей компании${feed.summary && feed.summary.merged_duplicates ? ` · повторов объединено: ${feed.summary.merged_duplicates}` : ""}</div>
+        ${roleLineHtml()}
+        ${lead ? `<div class="hero__top"><div class="hero__row">${impactTag(lead.impact)}<span>Главное · ${esc(lead.event.source_tag || "")} · ${esc(fmtDate(lead.event.published))}</span></div>
+          <a class="hero__top-title" href="#/event/${esc(lead.event.id)}">${esc(short(lead.event.title, 140))}</a></div>` : ""}
+      </div>
+      ${todoHtml(all, false)}
+      <div class="hero__card promo">
+        <div><h3>Сводка за ${esc(BRIEF_LABEL[S.period] || "период")}</h3>
+        <p>AI соберёт главное в одну страницу: темы, риски и возможности, позицию Альфа-Банка и что сделать. Со ссылками на источники.</p></div>
+        <button class="btn btn--small" id="briefBtn2" type="button">Собрать сводку</button>
+      </div>
+    </section>
     <div class="panel check-own" id="ownBox" ${S.ownOpen ? "" : "hidden"}>
       <div class="panel__title">Проверить свою новость</div>
       <p class="small muted" style="margin-bottom:10px">Вставьте ссылку на статью или текст новости: сервис оценит, как она касается вашей компании, и подготовит разбор.</p>
@@ -650,18 +997,32 @@ async function renderRadar(view) {
       <div class="check-own__row"><span id="ownResult" class="small muted"></span><button class="btn" id="ownBtn">Оценить влияние</button></div>
     </div>
     <div id="briefBox"></div>
-    <div class="radar-split" id="split"><div id="feedBox"></div><aside class="preview" id="previewBox" hidden aria-label="Предпросмотр события"></aside></div>`;
+    <div class="tabs">
+      <div class="tabs__list" role="tablist">${categories.map(([k, v, n]) => `<button class="tab ${S.filter === k ? "is-on" : ""}" type="button" role="tab" aria-selected="${S.filter === k}" data-cat="${k}">${esc(v)}<sup>${n}</sup></button>`).join("")}</div>
+      <div class="tabs__tools">
+        <div class="seg" role="group" aria-label="Период">${["hour", "day", "week", "month"].map((k) =>
+          `<button class="seg__btn ${S.period === k ? "is-on" : ""}" data-period="${k}" title="Событий за период: ${feed.period_counts[k]}">${PERIOD_LABEL[k]}</button>`).join("")}</div>
+        <input class="alfa-input" id="feedSearch" type="search" placeholder="Поиск по событиям" aria-label="Поиск по событиям" value="${esc(S.search)}" />
+      </div>
+    </div>
+    <div class="board" id="split"><div id="feedBox"></div><aside class="widgets" id="sideBox"></aside></div>`;
 
   const wide = window.matchMedia("(min-width: 1280px)");
   const byId = (id) => all.find((x) => x.event.id === id) || S.saved[id];
 
+  // справа: предпросмотр выбранного события, иначе виджеты (индикатор риска, позиция банка)
   const paintPreview = () => {
-    const box = $("#previewBox"), split = $("#split");
+    const box = $("#sideBox");
     const x = S.preview && wide.matches ? byId(S.preview) : null;
-    box.hidden = !x; split.classList.toggle("has-preview", !!x);
-    if (x) box.innerHTML = previewHtml(x);
-    const close = $("#previewClose");
-    if (close) close.onclick = () => { S.preview = null; paintFeed(); };
+    if (x) {
+      box.innerHTML = `<div class="preview">${previewHtml(x)}</div>`;
+      $("#previewClose").onclick = () => { S.preview = null; paintFeed(); };
+    } else if (!box.dataset.widgets) {
+      box.innerHTML = `${gaugeHtml(all)}<div id="storiesBox">${storiesHtml(null)}</div>`;
+      fillStories(ctx);
+      box.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); setCat(a.dataset.gocat); }));
+    }
+    box.dataset.widgets = x ? "" : "1";
   };
 
   const paintFeed = () => {
@@ -706,10 +1067,25 @@ async function renderRadar(view) {
       else location.hash = `#/event/${card.dataset.open}`;
     }
   };
-  const renderCounts = () => { const b = view.querySelector('.filters [data-filter="saved"]'); if (b) b.textContent = `★ Избранное · ${Object.keys(S.saved).length}`; };
+  const renderCounts = () => {
+    const n = Object.keys(S.saved).length;
+    const b = view.querySelector('.tab[data-cat="saved"] sup'); if (b) b.textContent = n;
+    const t = view.querySelector('.todo [data-cat="saved"]');
+    if (t) { t.classList.toggle("is-zero", !n); t.querySelector(".todo__n").textContent = n; }
+  };
   paintFeed();
 
-  $("#catSelect").onchange = (e) => { S.filter = e.target.value; S.shown = 20; paintFeed(); };
+  const setCat = (k) => {
+    S.filter = k; S.shown = 20;
+    view.querySelectorAll(".tab[data-cat]").forEach((t) => { t.classList.toggle("is-on", t.dataset.cat === k); t.setAttribute("aria-selected", String(t.dataset.cat === k)); });
+    paintFeed();
+  };
+  bindRoleLine(view);
+  view.querySelectorAll("[data-cat]").forEach((b) => (b.onclick = () => {
+    if (!view.querySelector(`.tab[data-cat="${b.dataset.cat}"]`)) return;
+    setCat(b.dataset.cat);
+    if (b.closest(".todo")) $("#split").scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
   const menuPanel = $("#menuPanel"), menuBtn = $("#menuBtn");
   menuBtn.onclick = (e) => { e.stopPropagation(); menuPanel.hidden = !menuPanel.hidden; menuBtn.setAttribute("aria-expanded", String(!menuPanel.hidden)); };
   menuPanel.onclick = () => { menuPanel.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); };
@@ -727,6 +1103,7 @@ async function renderRadar(view) {
   }));
   let t; $("#feedSearch").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { S.search = e.target.value; S.shown = 20; paintFeed(); }, 200); };
   $("#briefBtn").onclick = () => runBrief(false);
+  $("#briefBtn2").onclick = () => { runBrief(false); $("#briefBox").scrollIntoView({ behavior: "smooth", block: "start" }); };
   if (S.brief && S.brief.key === S.companyId + S.period + S.demo) renderBrief(S.brief.data);
   if (S.autoBrief && S.period !== "all") { S.autoBrief = false; runBrief(false); }
   S.autoBrief = false;
@@ -737,7 +1114,7 @@ async function renderRadar(view) {
   };
   $("#refreshNews").onclick = async () => {
     const b = $("#refreshNews");
-    b.disabled = true; b.textContent = "Обновляю…"; menuPanel.hidden = false;
+    b.disabled = true; b.textContent = "Обновляю…";
     try {
       const r = await api("/api/v2/news/refresh", { method: "POST" });
       S.status = await api("/api/v2/status");
@@ -759,6 +1136,7 @@ async function renderRadar(view) {
   };
 }
 
+const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k >= 2 && k <= 4 ? b : c; };
 const isoNow = () => new Date().toISOString().slice(0, 19);
 const isNew = (x) => !!(S.seenPrev && x.event.published && String(x.event.published).slice(0, 19) > S.seenPrev);
 const isWatched = (factor) => S.watch.includes(factor);
@@ -785,7 +1163,7 @@ function feedItem(x) {
     <div class="item__top">${impactTag(x.impact)}${isNew(x) ? `<span class="new-dot">Новое</span>` : ""}${ev.is_synthetic ? "" : `<span${alsoTitle}>${esc(ev.source_tag || "")}${also ? ` +${also}` : ""}</span>`}<span>${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag" title="Синтетическое событие для демонстрации">Демо</span>` : ""}<span class="item__right">${scoreBadge(x.relevance)}<button class="star${saved ? " is-on" : ""}" data-save="${esc(ev.id)}" title="${saved ? "Убрать из избранного" : "В избранное"}" aria-label="В избранное" aria-pressed="${saved}">${saved ? "★" : "☆"}</button></span></div>
     <a class="item__title" href="#/event/${esc(ev.id)}">${esc(ev.title)}</a>
     <div class="item__why">${esc(whyLine(x))}</div>
-    <div class="item__foot"><div class="chips">${chips}</div><a class="btn btn--small" href="#/event/${esc(ev.id)}">Разобрать</a></div>
+    <div class="item__foot"><div class="chips">${chips}</div><a class="btn btn--ghost btn--small" href="#/event/${esc(ev.id)}">Разобрать</a></div>
   </article>`;
 }
 
@@ -812,7 +1190,9 @@ const STAGES = [
   "Проверяю выводы по источникам и при необходимости исправляю",
 ];
 
-async function runInsight(view, eventId) {
+async function runInsight(view, eventId, roleAs) {
+  const role = roleAs && S.me.roles[roleAs] ? roleAs : S.role;
+  const hash = location.hash;
   let i = 0;
   // Быстрая оценка (правила, без LLM) уже есть — показываем её сразу, пока агент готовит полный разбор.
   const q = S.quick[eventId] || (S.feed && S.feed.items.find((x) => x.event.id === eventId));
@@ -828,9 +1208,9 @@ async function runInsight(view, eventId) {
   paint();
   const timer = setInterval(() => { if (i < STAGES.length - 1) { i++; paint(); } }, 6000);
   try {
-    const res = await api("/api/v2/insights", { method: "POST", body: { company_id: S.companyId, event_id: eventId, role: S.role } });
+    const res = await api("/api/v2/insights", { method: "POST", body: { company_id: S.companyId, event_id: eventId, role } });
     clearInterval(timer);
-    if (location.hash !== `#/event/${eventId}`) {
+    if (location.hash !== hash) {
       // пользователь ушёл на другой экран: разбор доделается в фоне
       if (res.status === "draft") BG.add(res.id, q ? q.event.title : "");
       else toast("Разбор готов", false, { href: `#/insight/${res.id}`, label: "Открыть" });
@@ -868,7 +1248,7 @@ async function renderInsight(view, d) {
     ${reportBar("insights", d.id)}
     ${d.status === "draft" ? `<div class="banner" id="draftBanner" role="status"><span class="spinner"></span><div><b>Предварительный разбор на правилах.</b> AI уточняет формулировки и проверяет выводы по источникам, обычно 20–40 секунд. Страница обновится сама.</div></div>` : ""}
     <section class="ins-hero">
-      <div class="ins-hero__event"><span>${esc(ev.is_synthetic ? "Синтетическое событие для демонстрации" : ev.source_tag || "")}, ${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag">Демо</span>` : ""}<span>Для: ${esc(d.company.id)}, ${esc(d.role_label)}</span></div>
+      <div class="ins-hero__event"><span>${esc(ev.is_synthetic ? "Синтетическое событие для демонстрации" : ev.source_tag || "")}, ${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag">Демо</span>` : ""}<span>Для: ${esc(d.company.id)}, ${esc(d.role_label)}${d.role !== S.role ? " (взгляд другой роли)" : ""}</span></div>
       <h1>${esc(d.headline)}</h1>
       <div class="ins-hero__badges">
         ${impactTag(d.impact)}
@@ -877,6 +1257,8 @@ async function renderInsight(view, d) {
         <span class="chip" title="${esc(d.confidence.reasons.join("\n"))}">Уверенность: ${CONF[d.confidence.level]}</span>
       </div>
       ${ev.link ? `<a class="origin-link" href="${esc(ev.link)}" target="_blank" rel="noopener">Читать оригинал новости: ${esc(ev.source_tag || "источник")} ↗</a>` : `<div class="small muted" style="margin-top:10px">${ev.is_synthetic ? "Демонстрационное событие: первоисточника нет." : "Ссылка на оригинал недоступна."}</div>`}
+      <div class="lens no-print"><span>Посмотреть глазами:</span>${Object.entries(S.me.roles).map(([k, r]) =>
+        `<a class="lens__btn ${d.role === k ? "is-on" : ""}" href="#/event/${esc(ev.id)}${k === S.role ? "" : "/" + k}" ${d.role === k ? 'aria-current="true"' : ""}>${esc(r.label)}${k === S.role ? " · вы" : ""}</a>`).join("")}</div>
     </section>
 
     <div class="ins-grid">

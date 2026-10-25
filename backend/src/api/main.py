@@ -53,6 +53,18 @@ app.add_middleware(
 )
 
 # Роутеры.
+
+
+@app.middleware("http")
+async def access_scope(request, call_next):
+    """Режим доступа из интерфейса: «mine» — только компании пользователя, «all» — демо-режим (вся база)."""
+    token = v2.ACCESS_SCOPE.set("mine" if request.headers.get("x-qleap-scope") == "mine" else "all")
+    try:
+        return await call_next(request)
+    finally:
+        v2.ACCESS_SCOPE.reset(token)
+
+
 app.include_router(companies.router, prefix="/api/companies", tags=["companies"])
 app.include_router(insights.router, prefix="/api/insights", tags=["insights"])
 app.include_router(news.router, prefix="/api/news", tags=["news"])
