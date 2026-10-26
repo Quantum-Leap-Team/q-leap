@@ -121,3 +121,16 @@ class LiveScenarioTests(unittest.TestCase):
         self.assertFalse(any(e.get("kind") == "live" for e in all_events(include_demo=False)))
         live_scenario.stop("orlov")
         self.assertFalse(any(e.get("kind") == "live" for e in all_events()))
+
+
+class AssistRetrievalTests(unittest.TestCase):
+    def test_question_topic_beats_company_profile(self):
+        """Девелопер спрашивает про рубль: в источниках — прогноз банка по курсу, а не новости про жильё."""
+        from backend.src.agent.assist import _topic, answer
+        self.assertEqual(_topic("Что банк ожидает по курсу рубля?"), "по курсу рубля")
+        uid = helpers.pick_company(("41", "68"))
+        res = answer(uid, "Что банк ожидает по курсу рубля?")
+        bank = [s["quote"] for s in res["sources"] if s["type"] == "bank"]
+        self.assertTrue(any("курс" in q.lower() and "рубл" in q.lower() for q in bank), bank)
+        news = [s["title"].lower() for s in res["sources"] if s["type"] == "news"]
+        self.assertFalse(any("ипотек" in t for t in news), news)
