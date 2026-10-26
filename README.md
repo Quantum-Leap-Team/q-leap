@@ -116,7 +116,7 @@ uvicorn backend.src.api.main:app --port 8000
 | [backend/src/core/taxonomy.py](backend/src/core/taxonomy.py) | Факторы, отраслевые чувствительности, линзы ролей — правится без кода |
 | [backend/src/news](backend/src/news/) | Сбор новостей: 39 RSS-фидов с уровнем доверия, рыночные события (курсы ЦБ, Мосбиржа) |
 | [backend/src/rag/embeddings.py](backend/src/rag/embeddings.py) | Модель эмбеддингов (`EMBED_MODEL`: full / light / mini) |
-| [backend/static](backend/static/) | Интерфейс в стиле Альфа-Бизнеса: SPA без сборки (`app.js`, `styles.css`, `index.html`) |
+| [backend/static](backend/static/) | Интерфейс в стиле Альфа-Бизнеса: SPA без сборки: `index.html`, `styles.css`, `js/` — по файлу на экран (`core.js` — состояние и API, `main.js` — роутинг, `feed.js`, `insight.js`, `digest.js`…) |
 | [tests](tests/) | Юнит- и API-тесты по подсистемам (без сети и LLM); `helpers.py` — общее окружение |
 | [scripts](scripts/) | Оценка качества и проверка против базовой линии, LLM-судьи, снапшоты, lock-файл, проверка импортов и источников, настройка сервера |
 | [data](data/) | Профили компаний, отчёты ЦМИ, снимок и архив новостей, демо-события, календарь ЦБ, базовая линия качества |

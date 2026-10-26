@@ -120,7 +120,7 @@ def index():
         )
     html = index_path.read_text(encoding="utf-8")
     # Версия по времени изменения файлов: после обновления кода браузер не использует старые CSS/JS из кеша.
-    for name in ("styles.css", "app.js"):
+    for name in ["styles.css", *(f"js/{p.name}" for p in sorted((STATIC_DIR / "js").glob("*.js")))]:
         f = STATIC_DIR / name
         if f.exists():
             html = html.replace(f"/static/{name}", f"/static/{name}?v={int(f.stat().st_mtime)}")
