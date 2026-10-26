@@ -28,3 +28,7 @@ class ProjectImportsTests(unittest.TestCase):
                     except ImportError:
                         broken.append(f"{path.name}: {node.module}.{alias.name}")
         self.assertEqual(broken, [])
+
+    def test_alembic_ini_is_ascii(self):
+        """Alembic читает alembic.ini в кодировке системы: в контейнере с ASCII-локалью кириллица роняет старт."""
+        (ROOT / "backend" / "alembic.ini").read_bytes().decode("ascii")
