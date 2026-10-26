@@ -57,28 +57,47 @@ def _dt(value) -> datetime:
 
 
 def _row(model, data: dict):
-    cols = {c.name for c in model.__table__.columns}
-    row = {k: v for k, v in data.items() if k in cols}
-    for k in ("created_at", "updated_at", "ts"):
-        if k in row:
-            row[k] = _dt(row[k])
+    """Строка таблицы из записи JSON: лишние поля отбрасываются, строки обрезаются по длине столбца
+    (PostgreSQL, в отличие от SQLite, отклоняет слишком длинные значения), даты разбираются из ISO."""
+    row = {}
+    for col in model.__table__.columns:
+        if col.name not in data:
+            continue
+        v = data[col.name]
+        if col.name in ("created_at", "updated_at", "ts"):
+            v = _dt(v)
+        elif isinstance(v, str) and getattr(col.type, "length", None):
+            v = v[:col.type.length]
+        elif v is None and not col.nullable:
+            continue
+        row[col.name] = v
     return model(**row)
 
 
 async def import_legacy_files() -> None:
+    """Перенос прежних JSON-данных в пустые таблицы. Ошибка в одной таблице не мешает старту приложения."""
     sources = [(Task, _read_json(RUNTIME_DIR / "actions" / "tasks.json")),
                (Reminder, _read_json(RUNTIME_DIR / "actions" / "reminders.json")),
                (BankRequest, _read_json(RUNTIME_DIR / "actions" / "requests.json")),
                (UsageEvent, _read_jsonl(RUNTIME_DIR / "usage" / "events.jsonl")),
                (Feedback, _read_jsonl(RUNTIME_DIR / "feedback" / "feedback.jsonl"))]
+    for model, rows in sources:
+        if not rows:
+            continue
+        try:
+            await _import(model, rows)
+        except Exception as exc:
+            print(f"[db] перенос в {model.__tablename__} пропущен: {str(exc)[:300]}")
+
+
+async def _import(model, rows: list[dict]) -> None:
+    keep_id = model not in (UsageEvent, Feedback)
     async with session() as s:
-        for model, rows in sources:
-            if not rows or await s.scalar(select(func.count()).select_from(model)):
-                continue
-            s.add_all(_row(model, {k: v for k, v in r.items() if not (model in (UsageEvent, Feedback) and k == "id")})
-                      for r in rows)
-            print(f"[db] перенесено из JSON в {model.__tablename__}: {len(rows)}")
-            if s.bind.dialect.name == "postgresql":  # id перенесены явно — сдвигаем счётчик
-                await s.flush()
-                t = model.__tablename__
-                await s.execute(text(f"SELECT setval(pg_get_serial_sequence('{t}', 'id'), (SELECT MAX(id) FROM {t}))"))
+        if await s.scalar(select(func.count()).select_from(model)):
+            return
+        s.add_all(_row(model, {k: v for k, v in r.items() if keep_id or k != "id"}) for r in rows if isinstance(r, dict))
+        await s.flush()
+        if keep_id and s.bind.dialect.name == "postgresql":  # id перенесены явно — сдвигаем счётчик
+            t = model.__tablename__
+            await s.execute(text(f"SELECT setval(pg_get_serial_sequence('{t}', 'id'), (SELECT MAX(id) FROM {t}))"))
+    print(f"[db] перенесено из JSON в {model.__tablename__}: {len(rows)}")
