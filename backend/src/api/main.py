@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -22,10 +23,14 @@ from .routes import v2
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 STATIC_DIR = PROJECT_ROOT / "frontend"
+THREAD_POOL = int(os.environ.get("QLEAP_THREAD_POOL", "40"))
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Старт: миграции БД (alembic upgrade head), затем прогрев данных в пуле потоков."""
+    """Старт: пул потоков, миграции БД (alembic upgrade head), затем прогрев данных в пуле потоков."""
+    # Пул по умолчанию у asyncio — CPU+4 потоков: на 2-ядерном сервере несколько медленных запросов
+    # (сводная лента, LLM) занимали его целиком и все страницы ждали. 40 — как у синхронных роутов FastAPI.
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=THREAD_POOL, thread_name_prefix="qleap"))
     await migrate.upgrade()
     await asyncio.to_thread(_warmup)
     yield
