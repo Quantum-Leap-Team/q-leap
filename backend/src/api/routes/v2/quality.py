@@ -16,6 +16,7 @@ from ....agent.tools import AUDIT_FILE, REGISTRY
 from ....core import actions as acts
 from ....core.data import DATA_DIR, RUNTIME_DIR, get_store
 from ....core.news_service import REFRESH_STATUS, all_events
+from ....core.periods import news_as_of
 from ....core.research import get_research
 from ....core.semantic import mode as semantic_mode
 from ....core.taxonomy import FACTORS, ROLE_LENSES
@@ -44,6 +45,7 @@ def status():
         "events": len(all_events()),
         "real_events": len(all_events(include_demo=False)),
         "news_refresh": REFRESH_STATUS,
+        "news_as_of": news_as_of().isoformat(timespec="minutes") if news_as_of() else None,  # нет свежих новостей
         "roles": {k: v["label"] for k, v in ROLE_LENSES.items()},
     }
 

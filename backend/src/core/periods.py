@@ -1,9 +1,10 @@
 """
 Окна по времени для ленты и сводки: час / день / неделя / месяц.
 
-Окно считается от текущего момента (UTC: RSS-даты приходят из feedparser в UTC),
-а не от самой свежей новости в архиве. Новости без распознанной даты в окно
-не попадают — иначе «последний час» показывал бы старые публикации.
+Окно считается от текущего момента (UTC: RSS-даты приходят из feedparser в UTC).
+Если свежих новостей нет дольше STALE_AFTER (нет связи с источниками, проверка спустя дни после
+сбора), окна отсчитываются от самой свежей новости архива — иначе «неделя» оказалась бы пустой.
+Новости без распознанной даты в окно не попадают — иначе «последний час» показывал бы старые публикации.
 """
 
 from __future__ import annotations
@@ -22,8 +23,23 @@ PERIODS: dict[str, tuple[str, timedelta]] = {
 DEFAULT_PERIOD = "month"
 
 
+STALE_AFTER = timedelta(hours=36)
+_latest: dict[str, Optional[datetime]] = {"news": None}
+
+
+def set_latest_news(published: Optional[datetime]) -> None:
+    """Время самой свежей реальной новости (вызывает news_service при пересборке событий)."""
+    _latest["news"] = published
+
+
+def news_as_of() -> Optional[datetime]:
+    """Дата, от которой отсчитываются окна, если новости устарели; None — работаем от текущего времени."""
+    latest = _latest["news"]
+    return latest if latest and datetime.utcnow() - latest > STALE_AFTER else None
+
+
 def now_utc() -> datetime:
-    return datetime.utcnow()
+    return news_as_of() or datetime.utcnow()
 
 
 def normalize(period: Optional[str]) -> str:

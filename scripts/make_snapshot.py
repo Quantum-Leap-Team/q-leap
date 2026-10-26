@@ -28,7 +28,7 @@ def main() -> int:
 
     from backend.src.agent.insight_agent import SNAPSHOT_DIR, InsightAgent
     from backend.src.agent.llm import AgentLLM
-    from backend.src.api.routes.v2 import demo_users
+    from backend.src.api.routes.v2.deps import demo_users
     from backend.src.core.context import build_context
     from backend.src.core.news_service import all_events
     from backend.src.core.periods import in_window, now_utc

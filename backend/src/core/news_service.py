@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Optional
 
 from .data import DATA_DIR, get_store
-from .events import classify, event_id
+from .events import classify, event_id, parse_date
+from .periods import set_latest_news
 
 RSS_CACHE = DATA_DIR / "news_cache" / "all_news.json"
 DEMO_EVENTS = DATA_DIR / "demo_news" / "events_demo.json"
@@ -127,6 +128,8 @@ def _all_events() -> list[dict]:
                 _mtimes[str(p)] = p.stat().st_mtime if p.exists() else 0.0
             from .dedup import cluster
             cluster(list(_cache.values()))
+            real = [parse_date(c.get("published")) for c in _cache.values() if c.get("kind") in ("rss", "market")]
+            set_latest_news(max((d for d in real if d), default=None))
         return list(_cache.values()) + list(_user_events.values())
 
 

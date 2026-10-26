@@ -1433,7 +1433,9 @@ async function renderRadar(view) {
     ["watch", "Под наблюдением", nBy("watch")], ...(S.seenPrev && nNew ? [["new", "Новое", nNew]] : []), ["saved", "Избранное", nSaved]];
   if (!categories.some(([k]) => k === S.filter)) S.filter = "all";
   const lead = all[0];
+  const asOf = S.status && S.status.news_as_of;  // нет свежих новостей: периоды отсчитываются от последней новости архива
   view.innerHTML = `
+    ${asOf ? `<div class="note" role="status">Нет связи с источниками новостей — показан собранный архив на ${esc(fmtDate(asOf))}. Периоды «час / сутки / неделя / месяц» отсчитываются от этой даты.</div>` : ""}
     <div class="actions">
       <button class="act act--primary" id="briefBtn" type="button">${ico("brief")}${briefBtnText()}</button>
       <button class="act" id="ownToggle" type="button" aria-expanded="${S.ownOpen}">${ico("check")}Проверить свою новость</button>
