@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      QLEAP_OFFLINE: "1"          # без ключа LLM: проверяем детерминированный контур
+      QLEAP_DENSE: "0"
+      QLEAP_RSS_REFRESH_MIN: "0"
+      QLEAP_RUNTIME_DIR: ${{ github.workspace }}/ci_runtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: Зависимости строго по lock-файлу (без torch — тестам он не нужен)
+        run: uv pip install --system --no-deps --require-hashes -r backend/requirements.lock
+      - name: Юнит-тесты
+        run: python -m unittest discover tests -v
+      - name: Офлайн-оценка качества
+        run: python scripts/eval_quality.py
+      - name: Проверка качества против базовой линии
+        run: python scripts/quality_gate.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: ci_runtime/eval_report.*
+
+  # Автодеплой: каждый push в main после зелёного CI → код на сервер по SSH (rsync) → docker compose up --build.
+  # Секреты репозитория: DEPLOY_HOST, DEPLOY_USER, DEPLOY_KEY (приватный ключ), DEPLOY_PATH. Настройка сервера —
+  # scripts/server_setup.sh. Пока секретов нет, шаг пропускается и CI остаётся зелёным.
+  deploy:
+    needs: test-and-quality
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency: { group: deploy-prod, cancel-in-progress: false }
+    env:
+      HOST: ${{ secrets.DEPLOY_HOST }}
+      USER_NAME: ${{ secrets.DEPLOY_USER }}
+      APP_DIR: ${{ secrets.DEPLOY_PATH }}
+    steps:
+      - name: Есть ли секреты деплоя
+        id: cfg
+        run: echo "ready=$([ -n "$HOST" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ready == 'yes'
+      - name: SSH-ключ
+        if: steps.cfg.outputs.ready == 'yes'
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+      - name: Код на сервер
+        if: steps.cfg.outputs.ready == 'yes'
+        run: |
+          SSH="ssh -i ~/.ssh/deploy -o BatchMode=yes"
+          # .env, кеши и накопленные на сервере данные не трогаем; архив новостей только досеиваем, не затираем
+          rsync -az --delete -e "$SSH" \
+            --exclude .git --exclude .env --exclude ci_runtime \
+            --exclude data/runtime --exclude data/news_cache --exclude data/vector_index \
+            --exclude data/llm_cache --exclude data/news_archive \
+            ./ "$USER_NAME@$HOST:$APP_DIR/"
+          rsync -az --ignore-existing -e "$SSH" data/news_archive/ "$USER_NAME@$HOST:$APP_DIR/data/news_archive/"
+      - name: Сборка и запуск
+        if: steps.cfg.outputs.ready == 'yes'
+        run: |
+          ssh -i ~/.ssh/deploy -o BatchMode=yes "$USER_NAME@$HOST" "cd '$APP_DIR' && docker compose up -d --build --remove-orphans && docker image prune -f >/dev/null"
+      - name: Сервис отвечает
+        if: steps.cfg.outputs.ready == 'yes'
+        run: |
+          for i in $(seq 1 60); do
+            if ssh -i ~/.ssh/deploy -o BatchMode=yes "$USER_NAME@$HOST" "curl -fsS http://localhost:8000/health" >/dev/null; then
+              echo "Сервис работает: http://$HOST:8000"; exit 0; fi
+            sleep 5
+          done
+          ssh -i ~/.ssh/deploy "$USER_NAME@$HOST" "cd '$APP_DIR' && docker compose logs --tail 80"
+          exit 1

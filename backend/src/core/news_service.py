@@ -84,6 +84,19 @@ def _load_raw() -> list[dict]:
     return items
 
 
+def _trust(raw: dict) -> str:
+    """Уровень доверия источника: official / agency / media (RSS_FEEDS), market — данные ЦБ и биржи, demo."""
+    if raw["kind"] in ("demo", "market"):
+        return "demo" if raw["kind"] == "demo" else "official"
+    from ..news.rss_parser import RSS_FEEDS
+    return RSS_FEEDS.get(raw["source"], {}).get("trust", "media")
+
+
+def is_noise(card: dict) -> bool:
+    """Правила не нашли ни фактора, ни отрасли: в ленте такое событие опускается вниз."""
+    return card.get("trust") != "official" and not (card.get("factors") or card.get("sectors") or card.get("okved_prefixes"))
+
+
 def _stale() -> bool:
     for p in (_rss_path(), DEMO_EVENTS, MARKET_EVENTS):
         m = p.stat().st_mtime if p.exists() else 0.0
@@ -106,6 +119,9 @@ def _all_events() -> list[dict]:
                 card = classify(raw["title"], raw["summary"], source=raw["source"],
                                 source_tag=raw["source_tag"], link=raw["link"],
                                 published=raw["published"], kind=raw["kind"], regions=regions)
+                card["trust"] = _trust(raw)
+                if card["trust"] == "official":  # регулятор не уходит в шум, даже если правила не нашли фактор
+                    card["importance"] = max(card["importance"], 0.35)
                 _cache[card["id"]] = card
             for p in (_rss_path(), DEMO_EVENTS, MARKET_EVENTS):
                 _mtimes[str(p)] = p.stat().st_mtime if p.exists() else 0.0
@@ -133,6 +149,7 @@ def add_user_event(text: str, title: Optional[str] = None) -> dict:
                     link=link, published=published or datetime.now().isoformat(timespec="seconds"),
                     kind="user", regions=_regions())
     card["id"] = event_id(title, link or text)
+    card["trust"] = "user"
     with _lock:
         _user_events[card["id"]] = card
         while len(_user_events) > 500:  # память процесса не растёт бесконечно
