@@ -284,12 +284,27 @@ function effectiveTag(ev) {
   return `<a class="eff-tag${n <= 30 ? " eff-tag--soon" : ""}" href="#/calendar" title="Дата вступления в силу: ${esc(fmtDay(d))}">⏱ в силу ${n === 0 ? "сегодня" : `через ${n} ${plural(n, "день", "дня", "дней")}`}</a>`;
 }
 
+// Оценка модели (agent/triage.py): уровень важности и опоры — фрагмент новости и факт о компании
+const MODEL_LEVEL = { high: "высокая", medium: "средняя", low: "низкая" };
+function modelChip(x) {
+  const m = x.model_importance;
+  if (!m) return "";
+  const why = `${m.reason}\n\nНовость: «${m.evidence[0].quote}»\nКомпания: ${m.evidence[1].quote}`;
+  return `<span class="chip chip--model chip--${esc(m.level)}" title="${esc(why)}">Модель: важность ${MODEL_LEVEL[m.level]}</span>`;
+}
+function modelBlock(x) {
+  const m = x.model_importance, t = x.event.triage;
+  if (t && !t.business_relevant) return `<div class="preview__block"><div class="preview__label">Проверка моделью</div><p>Новость не про бизнес${t.evidence[0] ? `: «${esc(short(t.evidence[0], 160))}»` : ""}</p></div>`;
+  if (!m) return "";
+  return `<div class="preview__block"><div class="preview__label">Важность по оценке модели — ${MODEL_LEVEL[m.level]}</div><p>${esc(m.reason)}</p>
+    <p class="small muted">Новость: «${esc(short(m.evidence[0].quote, 200))}»<br>Компания: ${esc(short(m.evidence[1].quote, 200))}</p></div>`;
+}
 function feedItem(x) {
   const ev = x.event;
   const cls = ["risk", "opportunity", "mixed"].includes(x.impact) ? x.impact : "watch";
   const also = (ev.also_reported_by || []).length;
   const alsoTitle = also ? ` title="Тот же сюжет: ${esc([...new Set(ev.also_reported_by.map((a) => a.source_tag))].join(", "))}"` : "";
-  const chips = (ev.factors || []).slice(0, 3).map((f) => `<span class="chip">${esc(f.label)}</span>`).join("");
+  const chips = modelChip(x) + (ev.factors || []).slice(0, 3).map((f) => `<span class="chip"${f.by_model ? ' title="Тема определена моделью"' : ""}>${esc(f.label)}</span>`).join("");
   const saved = !!S.saved[ev.id];
   return `<article class="item item--${cls}${S.preview === ev.id ? " is-selected" : ""}" data-open="${esc(ev.id)}">
     <div class="item__top">${impactTag(x.impact)}${isNew(x) ? `<span class="new-dot">Новое</span>` : ""}${ev.is_synthetic ? "" : `<span${alsoTitle}>${esc(ev.source_tag || "")}${also ? ` +${also}` : ""}</span>${trustTag(ev)}`}<span>${fmtDate(ev.published)}</span>${effectiveTag(ev)}${ev.is_synthetic ? `<span class="demo-tag" title="Синтетическое событие для демонстрации">Демо</span>` : ""}<span class="item__right">${scoreBadge(x.relevance)}<button class="star${saved ? " is-on" : ""}" data-save="${esc(ev.id)}" title="${saved ? "Убрать из избранного" : "В избранное"}" aria-label="В избранное" aria-pressed="${saved}">${saved ? "★" : "☆"}</button><button class="hide-btn" data-hide="${esc(ev.id)}" title="Не про мой бизнес — скрыть и опустить похожие" aria-label="Скрыть новость">×</button></span></div>
@@ -307,6 +322,7 @@ function previewHtml(x) {
     <h3 class="preview__title">${esc(ev.title)}</h3>
     <div class="small muted">${esc(ev.is_synthetic ? "Демо-событие" : ev.source_tag || "")} · ${esc(fmtDate(ev.published))}${ev.link ? ` · <a href="${safeUrl(ev.link)}" target="_blank" rel="noopener">оригинал ↗</a>` : ""}</div>
     <div class="preview__block"><div class="preview__label">Почему это про вас</div><p>${esc(whyLine(x))}</p></div>
+    ${modelBlock(x)}
     ${sum ? `<div class="preview__block"><div class="preview__label">Суть</div><p>${esc(short(sum, 460))}</p></div>` : ""}
     ${(ev.factors || []).length ? `<div class="chips">${ev.factors.slice(0, 5).map((f) => `<span class="chip">${esc(f.label)}</span>`).join("")}</div>` : ""}
     <div class="preview__actions"><a class="btn" href="#/event/${esc(ev.id)}">Полный разбор</a>

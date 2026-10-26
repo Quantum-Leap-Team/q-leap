@@ -25,6 +25,14 @@ class EventTests(unittest.TestCase):
         uid = get_store().profiles.index[0]
         self.assertEqual(rank_events(build_context(uid), [ev])[0]["relevance"], 0)
 
+    def test_abbreviations_match_whole_words_only(self):
+        photo = classify("Первый снимок Земли из космоса", "Фотография сделана в 1946 году, плёнка пережила падение ракеты.")
+        self.assertEqual(photo["factors"], [])  # «ФОТ» не находится в «фотографии»
+        speaker = classify("Спикер Госдумы выступил на форуме", "Опекуны детей получат новые права.")
+        self.assertEqual(speaker["factors"], [])  # ни «СПИК», ни «ОПЕК»
+        self.assertIn("labor", {f["factor"] for f in classify("Компании увеличили ФОТ на 15%", "")["factors"]})
+        self.assertIn("tax_burden", {f["factor"] for f in classify("Ставку НДС повысят до 22%", "")["factors"]})
+
     def test_fx_direction(self):
         ev = classify("Рубль ослаб до 98 за доллар", "")
         f = next(f for f in ev["factors"] if f["factor"] == "fx_rub")

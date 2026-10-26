@@ -17,6 +17,7 @@ from typing import Optional
 from .data import DATA_DIR, get_store
 from .events import classify, event_id, parse_date
 from .periods import set_latest_news
+from .triage_store import apply_topics
 
 RSS_CACHE = DATA_DIR / "news_cache" / "all_news.json"
 DEMO_EVENTS = DATA_DIR / "demo_news" / "events_demo.json"
@@ -126,7 +127,7 @@ def _all_events() -> list[dict]:
                 card["trust"] = _trust(raw)
                 if card["trust"] == "official":  # регулятор не уходит в шум, даже если правила не нашли фактор
                     card["importance"] = max(card["importance"], 0.35)
-                _cache[card["id"]] = card
+                _cache[card["id"]] = apply_topics(card)
             for p in (_rss_path(), DEMO_EVENTS, MARKET_EVENTS):
                 _mtimes[str(p)] = p.stat().st_mtime if p.exists() else 0.0
             from .dedup import cluster
@@ -134,6 +135,12 @@ def _all_events() -> list[dict]:
             real = [parse_date(c.get("published")) for c in _cache.values() if c.get("kind") in ("rss", "market")]
             set_latest_news(max((d for d in real if d), default=None))
         return list(_cache.values()) + list(_user_events.values()) + list(_live_events.values())
+
+
+def invalidate() -> None:
+    """Пересобрать поток событий при следующем обращении (новые темы модели, обновление RSS)."""
+    with _lock:
+        _cache.clear()
 
 
 def get_event(eid: str) -> Optional[dict]:
