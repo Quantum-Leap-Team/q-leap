@@ -29,7 +29,7 @@
 
 | Модель | Версия | Лицензия | Назначение |
 |--------|--------|----------|------------|
-| [BAAI/bge-m3](https://huggingface.co/BAAI/bge-m3) | 1.0 | MIT | Мультиязычные embeddings (1024d), rus+eng, для RAG |
+| [BAAI/bge-m3](https://huggingface.co/BAAI/bge-m3) | 1.0 | MIT | Мультиязычные embeddings (1024d), rus+eng, для RAG (`EMBED_MODEL=full`, по выбору) |
 
 Загружается через `sentence-transformers` с HuggingFace Hub при первом запуске
 (~2.3 GB), кешируется локально. Не относится к списку разрешённых LLM
@@ -154,7 +154,7 @@ HTML-очистка — через `BeautifulSoup`.
 | `PyMuPDF` | 1.26.7 | AGPL-3.0 | Рендеринг PDF в PNG |
 | `pytesseract` | 0.3.13 | Apache 2.0 | Python-обёртка над Tesseract |
 | `Pillow` | 11.0.0 | MIT-CMU | Обработка PNG |
-| `sentence-transformers` | 6.2.0 | Apache 2.0 | Загрузка bge-m3 |
+| `sentence-transformers` | 6.2.0 | Apache 2.0 | Загрузка модели эмбеддингов |
 | `transformers` | 5.20.2 | Apache 2.0 | Backend для embeddings |
 | `torch` | 2.14.1 (на Linux — сборка +cpu) | BSD | Тензорный backend |
 | `feedparser` | 6.0.14 | BSD-2 | RSS-парсер |
@@ -202,7 +202,7 @@ Docker-образ основан на `python:3.12-slim` (Debian Bookworm).
 | Компонент | Лицензия | Назначение |
 |---|---|---|
 | [Golos Text](https://fonts.google.com/specimen/Golos+Text) (Google Fonts) | SIL OFL 1.1 | Шрифт интерфейса, подключается с fonts.googleapis.com, при недоступности — системный шрифт |
-| [paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) | Apache 2.0 | Dense-часть гибридного поиска (`EMBED_MODEL=light`, облегчённый режим; по умолчанию — bge-m3) |
+| [paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) | Apache 2.0 | Dense-часть гибридного поиска (`EMBED_MODEL=light`, по умолчанию) |
 
 ### Источники новостей (RSS)
 
