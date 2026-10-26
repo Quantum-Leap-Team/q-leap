@@ -106,9 +106,10 @@ def warm(events: Optional[list[dict]] = None) -> None:
     probe = _encode(["проверка модели"])
     if probe is None:
         return
-    _state["embedder"] = "ready"
+    # «готово» — только когда посчитаны векторы новостей: иначе первый запрос ленты считал бы их сам
     if events:
         _ensure_event_vecs(events)
+    _state["embedder"] = "ready"
 
 
 def warm_async(events_provider) -> None:
@@ -163,10 +164,35 @@ def _lexical(profile: str, events: list[dict]) -> dict[str, float]:
     return out
 
 
+_bg = {"busy": False}
+
+
+def _encode_missing_async(events: list[dict]) -> None:
+    """Досчитать векторы новых новостей в фоне (одна задача за раз)."""
+    with _lock:
+        if _bg["busy"]:
+            return
+        _bg["busy"] = True
+
+    def run():
+        try:
+            _ensure_event_vecs(events)
+        finally:
+            _bg["busy"] = False
+    threading.Thread(target=run, daemon=True).start()
+
+
 def similarities(ctx: dict, events: list[dict]) -> tuple[dict[str, float], str]:
-    """{id события: близость к профилю компании} и режим расчёта."""
+    """{id события: близость к профилю компании} и режим расчёта.
+
+    Запрос ленты не ждёт модель: если у части новостей ещё нет векторов (свежие новости после обновления RSS),
+    эта выдача считается словарным способом, а векторы досчитываются в фоне — следующая выдача уже по смыслу."""
     profile = profile_text(ctx)
-    if _state["embedder"] == "ready" and _ensure_event_vecs(events):
+    if _state["embedder"] == "ready":
+        missing = [e for e in events if _key(event_text(e)) not in _event_vecs]
+        if missing:
+            _encode_missing_async(missing)
+            return _lexical(profile, events), "lexical"
         pk = _key(profile)
         if pk not in _company_vecs:
             v = _encode([profile])

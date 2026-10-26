@@ -21,6 +21,7 @@ import hashlib
 import json
 import math
 import os
+import threading
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -202,12 +203,17 @@ class ResearchIndex:
         if os.environ.get("QLEAP_DENSE", "1") == "0":
             self._dense_state = "unavailable"
             return False
+        # векторы отчётов считаются в фоне: запрос не ждёт модель, пока идёт расчёт — поиск BM25
         self._dense_state = "loading"
+        threading.Thread(target=self._build_dense, daemon=True).start()
+        return False
+
+    def _build_dense(self) -> None:
         try:
             from ..rag.embeddings import MODEL_NAME, embed_texts
         except Exception:
             self._dense_state = "unavailable"
-            return False
+            return
         try:
             texts = [f"[{c.title}, {c.date}] {c.text}" for c in self.chunks]
             h = hashlib.sha1(("|".join(texts) + MODEL_NAME).encode("utf-8")).hexdigest()[:12]
@@ -223,11 +229,9 @@ class ResearchIndex:
                 np.save(cache, self._dense)
             self._embed = embed_texts
             self._dense_state = "ready"
-            return True
         except Exception as exc:
             print(f"[research] dense-поиск недоступен: {exc}")
             self._dense_state = "unavailable"
-            return False
 
     @property
     def mode(self) -> str:

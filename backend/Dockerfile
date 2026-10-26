@@ -23,12 +23,14 @@ ENV UV_LINK_MODE=copy \
 COPY backend/requirements* /app/backend/
 
 # Зависимости. Если есть lock-файл (scripts/lock.sh) — ставим строго по нему: точные версии и хеши,
-# без дорезолвинга; torch — отдельно, CPU-сборка из индекса PyTorch. Иначе — по пинам requirements.txt.
+# без дорезолвинга; torch — отдельно, CPU-сборка из индекса PyTorch (Intel/AMD и ARM, в т.ч. Mac M1–M4);
+# если сборки под платформу нет, образ всё равно собирается, а поиск по смыслу работает в словарном режиме. Иначе — по пинам requirements.txt.
 RUN --mount=type=cache,target=/root/.cache/uv \
     if [ -f /app/backend/requirements.lock ]; then \
       uv pip install --system --no-deps --require-hashes -r /app/backend/requirements.lock && \
-      uv pip install --system --no-deps --index-url https://download.pytorch.org/whl/cpu \
-        "$(grep -E '^torch==' /app/backend/requirements.txt)"; \
+      { uv pip install --system --no-deps --index-url https://download.pytorch.org/whl/cpu \
+          "$(grep -E '^torch==' /app/backend/requirements.txt)" \
+        || echo "!! torch не установлен (нет сборки под эту платформу): смысловой поиск будет работать по словам"; }; \
     else \
       uv pip install --system \
         --extra-index-url https://download.pytorch.org/whl/cpu \

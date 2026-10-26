@@ -15,12 +15,9 @@ Pillow==11.0.0
 
 # RAG / ML
 sentence-transformers==6.2.0
-faiss-cpu==1.15.1
 transformers==5.20.2
-torch==2.14.1+cpu
-
-# Agent
-langgraph==0.2.62
+# без «+cpu»: на Linux из CPU-индекса возьмётся 2.14.1+cpu (без CUDA), на macOS — обычная сборка с PyPI
+torch==2.14.1
 
 # News
 feedparser==6.0.14
@@ -33,3 +30,6 @@ reportlab==5.1.0
 fastapi==0.128.0
 uvicorn==0.44.0
 pydantic==2.10.4
+
+# Тесты HTTP API (fastapi.testclient)
+httpx==0.28.1

@@ -22,6 +22,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Зависимости строго по lock-файлу (без torch — тестам он не нужен)
         run: uv pip install --system --no-deps --require-hashes -r backend/requirements.lock
+      - name: Все импорты покрыты requirements.txt
+        run: python scripts/check_imports.py
       - name: Юнит-тесты
         run: python -m unittest discover tests -v
       - name: Офлайн-оценка качества
@@ -61,28 +63,29 @@ jobs:
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          # keep-alive: соединение не рвётся, пока команда молча работает минутами
+          printf 'Host *\n  IdentityFile ~/.ssh/deploy\n  BatchMode yes\n  ServerAliveInterval 20\n  ServerAliveCountMax 15\n' > ~/.ssh/config
       - name: Код на сервер
         if: steps.cfg.outputs.ready == 'yes'
         run: |
-          SSH="ssh -i ~/.ssh/deploy -o BatchMode=yes"
           # .env, кеши и накопленные на сервере данные не трогаем; архив новостей только досеиваем, не затираем
-          rsync -az --delete -e "$SSH" \
+          rsync -az --delete \
             --exclude .git --exclude .env --exclude ci_runtime \
             --exclude data/runtime --exclude data/news_cache --exclude data/vector_index \
             --exclude data/llm_cache --exclude data/news_archive \
             ./ "$USER_NAME@$HOST:$APP_DIR/"
-          rsync -az --ignore-existing -e "$SSH" data/news_archive/ "$USER_NAME@$HOST:$APP_DIR/data/news_archive/"
+          rsync -az --ignore-existing data/news_archive/ "$USER_NAME@$HOST:$APP_DIR/data/news_archive/"
       - name: Сборка и запуск
         if: steps.cfg.outputs.ready == 'yes'
         run: |
-          ssh -i ~/.ssh/deploy -o BatchMode=yes "$USER_NAME@$HOST" "cd '$APP_DIR' && docker compose up -d --build --remove-orphans && docker image prune -f >/dev/null"
+          ssh "$USER_NAME@$HOST" "cd '$APP_DIR' && docker compose up -d --build --remove-orphans && docker image prune -f >/dev/null"
       - name: Сервис отвечает
         if: steps.cfg.outputs.ready == 'yes'
         run: |
           for i in $(seq 1 60); do
-            if ssh -i ~/.ssh/deploy -o BatchMode=yes "$USER_NAME@$HOST" "curl -fsS http://localhost:8000/health" >/dev/null; then
+            if ssh "$USER_NAME@$HOST" "curl -fsS http://localhost:8000/health" >/dev/null; then
               echo "Сервис работает: http://$HOST:8000"; exit 0; fi
             sleep 5
           done
-          ssh -i ~/.ssh/deploy "$USER_NAME@$HOST" "cd '$APP_DIR' && docker compose logs --tail 80"
+          ssh "$USER_NAME@$HOST" "cd '$APP_DIR' && docker compose logs --tail 80"
           exit 1

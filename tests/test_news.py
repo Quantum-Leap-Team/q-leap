@@ -1,0 +1,139 @@
+"""Новости: классификация событий, очистка текста, даты вступления в силу, разбор RSS, источники, статьи."""
+
+import unittest
+
+import helpers
+
+helpers.setup_env()
+
+from backend.src.core.context import build_context
+from backend.src.core.data import get_store
+from backend.src.core.events import classify
+from backend.src.core.news_service import add_user_event
+from backend.src.core.ranking import rank_events
+
+
+class EventTests(unittest.TestCase):
+    def test_key_rate_hold(self):
+        ev = classify("Банк России сохранил ключевую ставку на уровне 14%", "Риторика стала жестче.")
+        f = next(f for f in ev["factors"] if f["factor"] == "key_rate")
+        self.assertGreater(f["direction"], 0)
+
+    def test_unrelated_news_has_no_factors_and_zero_relevance(self):
+        ev = classify("Мирожский монастырь открылся после реставрации", "")
+        self.assertFalse(ev["factors"])
+        uid = get_store().profiles.index[0]
+        self.assertEqual(rank_events(build_context(uid), [ev])[0]["relevance"], 0)
+
+    def test_fx_direction(self):
+        ev = classify("Рубль ослаб до 98 за доллар", "")
+        f = next(f for f in ev["factors"] if f["factor"] == "fx_rub")
+        self.assertEqual(f["direction"], 1.0)
+
+    def test_unseen_event(self):
+        ev = add_user_event("Минфин предложил повысить НДПИ для угольных компаний на 10% с 2027 года.")
+        self.assertIn("tax_burden", [f["factor"] for f in ev["factors"]])
+
+
+class ArticleTests(unittest.TestCase):
+    def test_llm_summary_drops_unsupported_numbers(self):
+        from backend.src.agent import article_summary
+        from backend.src.core import article
+
+        text = ("Правительство повысило экспортную пошлину на стальной прокат до 7% с 1 декабря. "
+                "Дополнительная нагрузка на металлургов составит около 40 млрд руб. в год. " * 5)
+        orig = article.fetch_full_text
+        article.fetch_full_text = lambda url, **kw: {"text": text}
+
+        class Fake:
+            available = True
+
+            def json_call(self, *a, **kw):
+                return {"summary": "Пошлина на прокат повышена до 7% с 1 декабря.",
+                        "key_facts": [{"text": "Нагрузка составит 40 млрд руб. в год"},
+                                      {"text": "Экспорт упадёт на 25%"}]}, {"model": "fake"}
+        try:
+            res = article_summary.summarize_event(
+                {"id": "ev_art_test", "title": "Пошлина на прокат", "link": "https://example.com/a"},
+                llm=Fake(), use_cache=False)
+        finally:
+            article.fetch_full_text = orig
+        self.assertEqual(res["method"], "llm")
+        self.assertEqual(res["dropped_facts"], 1)
+        self.assertEqual([f["text"] for f in res["key_facts"]], ["Нагрузка составит 40 млрд руб. в год"])
+        self.assertTrue(res["full_text_loaded"])
+
+    def test_url_detection_and_ssrf_guard(self):
+        from backend.src.core.article import _safe_host, is_url
+        self.assertTrue(is_url("https://example.com/news/1"))
+        self.assertFalse(is_url("Курс юаня вырос"))
+        with self.assertRaises(ValueError):
+            _safe_host("http://127.0.0.1/admin")
+
+
+class TextCleanupTests(unittest.TestCase):
+    def test_html_entities_and_duplicate_facts(self):
+        from backend.src.agent.insight_agent import dedupe_facts
+        ev = classify("Агентство &laquo;Синьхуа&raquo; сообщило", "Лидер уехал &amp;quot;по мосту&amp;quot;")
+        self.assertIn("«Синьхуа»", ev["title"])
+        self.assertNotIn("&", ev["summary"])
+        title = "Ким Чен Ын уехал в КНДР из Китая по новому мосту"
+        facts = [{"text": "Ким Чен Ын уехал в КНДР из Китая по новому мосту."},
+                 {"text": "Мост через реку Ялуцзян открыт для движения в 2026 году, строительство заняло 12 лет."},
+                 {"text": "Мост через реку Ялуцзян открыт для движения в 2026 году."}]
+        out = dedupe_facts(facts, [title])
+        self.assertEqual(len(out), 1)
+        self.assertIn("12 лет", out[0]["text"])
+
+
+class SourcesTests(unittest.TestCase):
+    def test_every_feed_has_trust_and_official_is_not_noise(self):
+        from backend.src.core.news_service import _trust, is_noise
+        from backend.src.news.rss_parser import RSS_FEEDS
+        self.assertTrue(all(c["trust"] in ("official", "agency", "media") for c in RSS_FEEDS.values()))
+        self.assertEqual(_trust({"kind": "rss", "source": "cbr_press"}), "official")
+        self.assertEqual(_trust({"kind": "rss", "source": "tass"}), "agency")
+        empty = {"factors": [], "sectors": [], "okved_prefixes": []}
+        self.assertFalse(is_noise({**empty, "trust": "official"}))
+        self.assertTrue(is_noise({**empty, "trust": "media"}))
+
+
+class EffectiveDatesTests(unittest.TestCase):
+    def test_dates_with_trigger_only(self):
+        from backend.src.core.dates import effective_dates as f
+        self.assertEqual(f("Закон вступит в силу с 1 января 2027 года.", "2026-10-20"), ["2027-01-01"])
+        self.assertEqual(f("Пошлины будут введены с 1 декабря.", "2026-10-20"), ["2026-12-01"])
+        self.assertEqual(f("РЖД с января повышает тарифы на 9%", "2026-10-20"), ["2027-01-01"])
+        self.assertEqual(f("Заседание ЦБ 23 октября.", "2026-10-20"), [])
+        self.assertEqual(f("Курс превысил 12,5 рубля с 1 мая — данные биржи.", "2026-10-20"), [])
+        self.assertEqual(f("Новые требования вступают в силу 01.09.2026.", "2026-10-20"), [])  # в прошлом
+
+
+class FeedParsingTests(unittest.TestCase):
+    def test_truncated_feed_keeps_whole_items(self):
+        from backend.src.news.rss_parser import _parse_feed
+        raw = ("<?xml version='1.0' encoding='utf-8'?><rss version='2.0'><channel><title>t</title>"
+               "<item><title>Первая</title><link>https://a.ru/1</link></item>"
+               "<item><title>Вторая</title><link>https://a.ru/2</link></item>"
+               "<item><title>Оборва").encode("utf-8")
+        self.assertEqual([e.title for e in _parse_feed(raw).entries], ["Первая", "Вторая"])
+
+
+class DeduplicationTests(unittest.TestCase):
+    @staticmethod
+    def cards(*titles):
+        return [{"id": f"e{i}", "title": t, "kind": "rss", "source": "rbc_news", "published": "2026-10-23T10:00:00",
+                 "factors": [{"factor": "key_rate"}], "numbers": []} for i, t in enumerate(titles)]
+
+    def test_same_story_from_two_sources_is_merged(self):
+        from backend.src.core.dedup import cluster
+        cs = self.cards("ЦБ сохранил ключевую ставку на уровне 14%", "Банк России сохранил ключевую ставку на уровне 14%")
+        cluster(cs)
+        self.assertEqual(cs[1].get("duplicate_of"), "e0")
+
+    def test_different_numbers_or_negation_are_not_merged(self):
+        from backend.src.core.dedup import cluster
+        cs = self.cards("ЦБ снизил ключевую ставку до 16%", "ЦБ снизил ключевую ставку до 15%",
+                        "Минфин повысил пошлины на зерно", "Минфин не повысил пошлины на зерно")
+        cluster(cs)
+        self.assertFalse(any(c.get("duplicate_of") for c in cs))

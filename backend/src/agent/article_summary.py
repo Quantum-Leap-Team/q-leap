@@ -21,7 +21,7 @@ import json
 import re
 from typing import Optional
 
-from .data import RUNTIME_DIR
+from ..core.data import RUNTIME_DIR
 
 CACHE_DIR = RUNTIME_DIR / "article_cache"
 NUM = re.compile(r"\d+(?:[.,]\d+)?")
@@ -56,7 +56,7 @@ def _extractive(title: str, text: str) -> dict:
 
 def summarize_event(event: dict, llm=None, use_cache: bool = True) -> dict:
     """Возвращает выжимку статьи события; поле article_text — полный текст (не сохраняется)."""
-    from .article import fetch_full_text
+    from ..core.article import fetch_full_text
     link = event.get("link") or ""
     key = hashlib.sha1((event.get("id", "") + link).encode()).hexdigest()[:16]
     cache_path = CACHE_DIR / f"{key}.json"
@@ -80,7 +80,7 @@ def summarize_event(event: dict, llm=None, use_cache: bool = True) -> dict:
 
     result: Optional[dict] = None
     if llm is not None and llm.available and len(base_text) > 200:
-        from ..agent.llm import sanitize_external
+        from .llm import sanitize_external
         clean, _ = sanitize_external(base_text, 8000)
         prompt = (f"Заголовок: {event.get('title', '')}\n<article>{clean}</article>\n\n"
                   "Сделай выжимку. Верни JSON: {\"summary\": \"3-5 предложений: что произошло, кто, когда, "

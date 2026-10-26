@@ -186,5 +186,5 @@ def lookup_company(company_id: str) -> dict:
 @REGISTRY.register("read_full_article",
                    "Полный текст новости по ссылке (с учётом robots.txt) → проверенная выжимка LLM")
 def read_full_article(event: dict, llm=None) -> dict:
-    from ..core.article_summary import summarize_event
+    from .article_summary import summarize_event
     return summarize_event(event, llm=llm)
