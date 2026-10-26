@@ -1,5 +1,5 @@
 # Сгенерировано scripts/lock.sh (uv pip compile, Python 3.12, linux x86_64), с хешами.
-# torch (torch==2.14.1+cpu) ставится отдельно из CPU-индекса PyTorch — см. backend/Dockerfile.
+# torch (torch==2.14.1, на Linux — сборка +cpu) ставится отдельно из CPU-индекса PyTorch — см. backend/Dockerfile.
 annotated-doc==0.0.5 \
     --hash=sha256:117bac03a25ede5df5440e855b32d556049ca169ead221505badf432fed4b101 \
     --hash=sha256:c7e58ce09192557605d8bbd92836d7e1d520ac9580096042c0bfd197efacf1bb

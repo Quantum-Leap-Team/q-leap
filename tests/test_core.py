@@ -570,3 +570,36 @@ class ProductMetricsTests(unittest.TestCase):
         self.assertEqual(m["active_users"], 1)
         self.assertEqual(m["feed_to_insight"], 1.0)
         self.assertEqual(m["median_open_rank"], 2)
+
+
+class SemanticNonBlockingTests(unittest.TestCase):
+    def test_feed_does_not_wait_for_embeddings(self):
+        import time
+        import numpy as np
+        from backend.src.core import semantic
+        calls = []
+
+        def slow_encode(texts):
+            calls.append(len(texts))
+            time.sleep(0.5)  # «медленная модель»
+            return np.ones((len(texts), 4), dtype=np.float32)
+
+        old = (semantic._encode, dict(semantic._state), dict(semantic._event_vecs))
+        semantic._encode, semantic._state["embedder"] = slow_encode, "ready"
+        semantic._event_vecs.clear()
+        try:
+            events = [{"id": f"e{i}", "title": f"Новость {i}", "summary": ""} for i in range(20)]
+            ctx = {"company": {"okved": "Торговля"}, "counterparties": {}}
+            t0 = time.time()
+            _, mode = semantic.similarities(ctx, events)
+            self.assertEqual(mode, "lexical")          # пока векторов нет — словарный режим, без ожидания
+            self.assertLess(time.time() - t0, 0.3)
+            for _ in range(30):                          # векторы досчитываются в фоне
+                if len(semantic._event_vecs) == 20:
+                    break
+                time.sleep(0.1)
+            self.assertEqual(semantic.similarities(ctx, events)[1], "embeddings")
+        finally:
+            semantic._encode = old[0]
+            semantic._state.clear(); semantic._state.update(old[1])
+            semantic._event_vecs.clear(); semantic._event_vecs.update(old[2])

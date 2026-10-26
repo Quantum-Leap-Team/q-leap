@@ -17,7 +17,8 @@ Pillow==11.0.0
 sentence-transformers==6.2.0
 faiss-cpu==1.15.1
 transformers==5.20.2
-torch==2.14.1+cpu
+# без «+cpu»: на Linux из CPU-индекса возьмётся 2.14.1+cpu (без CUDA), на macOS — обычная сборка с PyPI
+torch==2.14.1
 
 # Agent
 langgraph==0.2.62

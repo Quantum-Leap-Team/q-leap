@@ -25,7 +25,8 @@ if [ ! -f "$APP_DIR/.env" ]; then
 ALPHA_API_KEY=
 ALPHA_API_BASE_URL=https://api.alfahack-gateway26.ru/v1
 ALPHA_MODEL=z-ai/glm-5.3-flash
-EMBED_MODEL=full
+# light (~470 МБ) — для ВМ с 4 ГБ RAM; full (bge-m3, ~2,3 ГБ) — от 8 ГБ
+EMBED_MODEL=light
 QLEAP_RSS_REFRESH_MIN=30
 ENV
   echo "== Создан $APP_DIR/.env — впишите ALPHA_API_KEY"
