@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import threading
-import uuid
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ....agent.insight_agent import InsightAgent, ask, find_insight, find_snapshot, load_insight, save_insight
-from ....agent.llm import AgentLLM
+from ....agent import insight_service
+from ....agent.insight_agent import ask, load_insight
 from ....core.news_service import get_event
-from .deps import check_company, norm_role, pdf_builder, pdf_response
+from ....core.users import norm_role
+from .deps import check_company, pdf_builder, pdf_response
 
 router = APIRouter()
 
@@ -36,58 +35,14 @@ class InsightIn(BaseModel):
     sync: bool = Field(False, description="Дождаться полного разбора с LLM (без быстрого черновика)")
 
 
-_INFLIGHT: dict[tuple, str] = {}           # (компания, событие, роль) → id разбора, который уточняется сейчас
-
-
-_INFLIGHT_LOCK = threading.Lock()
-
-
-_LLM_SLOTS = threading.BoundedSemaphore(3)  # не больше трёх уточнений LLM одновременно
-
-
-def _finish_insight(company_id: str, event_id: str, role: str, iid: str, draft: dict) -> None:
-    """Фоновое уточнение разбора с LLM под тем же id; при сбое остаётся черновик на правилах."""
-    try:
-        with _LLM_SLOTS:
-            InsightAgent(llm=AgentLLM()).run(company_id, event_id, role=role, session=iid, status="final")
-    except Exception as exc:
-        print(f"[insight] уточнение LLM не удалось: {exc}")
-        save_insight({**draft, "status": "final", "ai_error": str(exc)[:200]})
-    finally:
-        with _INFLIGHT_LOCK:
-            _INFLIGHT.pop((company_id, event_id, role), None)
-
-
 @router.post("/insights")
 def create_insight(body: InsightIn):
+    """Разбор события: готовый из кеша, иначе черновик на правилах сразу и уточнение AI в фоне."""
     check_company(body.company_id)
     if get_event(body.event_id) is None:
         raise HTTPException(404, "Событие не найдено")
-    role = norm_role(body.role)
-    if not body.refresh and not body.offline:
-        cached = find_insight(body.company_id, body.event_id, role)
-        if cached:
-            return cached
-    if not body.offline and not body.refresh and not AgentLLM().available:
-        snap = find_snapshot(body.company_id, body.event_id, role)
-        if snap:
-            return snap
-    if body.offline or body.sync or not AgentLLM().available:
-        return InsightAgent(llm=AgentLLM(force_offline=body.offline)).run(
-            body.company_id, body.event_id, role=role, status="final")
-    # Двухэтапный разбор: сразу отдаём проверенный правилами черновик (≈1 с), AI доводит его в фоне.
-    key = (body.company_id, body.event_id, role)
-    with _INFLIGHT_LOCK:
-        busy = _INFLIGHT.get(key)
-    if busy and not body.refresh and load_insight(busy):
-        return load_insight(busy)  # тот же разбор уже уточняется — не запускаем второй (повторный клик, две вкладки)
-    iid = "ins_" + uuid.uuid4().hex[:10]
-    with _INFLIGHT_LOCK:
-        _INFLIGHT[key] = iid
-    draft = InsightAgent(llm=AgentLLM(force_offline=True)).run(
-        body.company_id, body.event_id, role=role, session=iid, fetch_article=False, status="draft")
-    threading.Thread(target=_finish_insight, args=(body.company_id, body.event_id, role, iid, draft), daemon=True).start()
-    return draft
+    return insight_service.get_or_create(body.company_id, body.event_id, norm_role(body.role),
+                                         offline=body.offline, refresh=body.refresh, sync=body.sync)
 
 
 class PrefetchIn(BaseModel):
@@ -98,29 +53,10 @@ class PrefetchIn(BaseModel):
 
 @router.post("/insights/prefetch")
 def prefetch_insights(body: PrefetchIn):
-    """Заранее готовит разборы главных событий ленты (в фоне): к моменту клика AI-разбор уже готов.
-    Повторно не считает — тот же кеш на сутки и защита от дублей, что у обычного разбора."""
+    """Заранее готовит разборы главных событий ленты (в фоне): к моменту клика AI-разбор уже готов."""
     check_company(body.company_id)
-    if not AgentLLM().available:
-        return {"started": 0}
-    role, todo = norm_role(body.role), []
-    for eid in body.event_ids[:3]:
-        if get_event(eid) is None or find_insight(body.company_id, eid, role):
-            continue
-        with _INFLIGHT_LOCK:
-            if (body.company_id, eid, role) in _INFLIGHT:
-                continue
-        todo.append(eid)
-
-    def work():
-        for eid in todo:
-            try:
-                create_insight(InsightIn(company_id=body.company_id, event_id=eid, role=role))
-            except Exception as exc:
-                print(f"[prefetch] {eid}: {exc}")
-    if todo:
-        threading.Thread(target=work, daemon=True).start()
-    return {"started": len(todo)}
+    ids = [eid for eid in body.event_ids if get_event(eid) is not None]
+    return {"started": insight_service.prefetch(body.company_id, ids, norm_role(body.role))}
 
 
 @router.get("/insights/{iid}")

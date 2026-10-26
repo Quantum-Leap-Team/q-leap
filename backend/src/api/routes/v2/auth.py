@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-import hmac
-
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ....core.taxonomy import ROLE_LENSES
-from .deps import DEMO_PASSWORD, current_user, demo_users, make_token
+from ....core.users import authenticate, demo_users, make_token
+from .deps import current_user
 
 router = APIRouter()
+
+ROLES = {k: v["label"] for k, v in ROLE_LENSES.items()}
 
 
 @router.get("/demo-users")
@@ -19,7 +20,7 @@ def list_demo_users():
     return {"password_hint": "alfa2026", "items": [
         {"login": u["login"], "name": u["name"], "initials": u["initials"], "role": u["role"], "role_label": u["role_label"],
          "companies": [c.get("demo_label") or c.get("okved") for c in u["companies"]]} for u in demo_users()],
-        "roles": {k: v["label"] for k, v in ROLE_LENSES.items()}}
+        "roles": ROLES}
 
 
 class LoginIn(BaseModel):
@@ -30,8 +31,8 @@ class LoginIn(BaseModel):
 @router.post("/login")
 def login(body: LoginIn):
     """Вход демо-учёткой. В продукте вход выполняет интернет-банк; здесь — мок с подписанным токеном."""
-    user = next((u for u in demo_users() if u["login"] == body.login.strip().lower()), None)
-    if user is None or not hmac.compare_digest(body.password, DEMO_PASSWORD):
+    user = authenticate(body.login, body.password)
+    if user is None:
         raise HTTPException(401, "Неверный логин или пароль")
     return {"token": make_token(user["login"]), "login": user["login"], "role": user["role"]}
 
@@ -42,5 +43,4 @@ def me():
     u = current_user()
     return {"user": {"id": u["login"], "name": u["name"], "short": u["short"], "initials": u["initials"]},
             "auth": "Полномочия подтверждены при входе в интернет-банк Альфа-Бизнес",
-            "role": u["role"], "role_label": u["role_label"], "companies": u["companies"],
-            "roles": {k: v["label"] for k, v in ROLE_LENSES.items()}}
+            "role": u["role"], "role_label": u["role_label"], "companies": u["companies"], "roles": ROLES}

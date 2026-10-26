@@ -8,7 +8,8 @@ import helpers
 
 helpers.setup_env()
 
-from backend.src.api.routes.v2 import bank as api_bank, deps as api_deps
+from backend.src.api.routes.v2 import bank as api_bank
+from backend.src.core.users import demo_users
 
 
 class ActionsTests(unittest.TestCase):
@@ -37,7 +38,7 @@ class ActionsTests(unittest.TestCase):
 
     def test_reminder_shows_in_calendar(self):
         from datetime import date, timedelta
-        uid = api_deps.demo_users()[0]["companies"][0]["id"]
+        uid = demo_users()[0]["companies"][0]["id"]
         due = (date.today() + timedelta(days=10)).isoformat()
         row, dup = self.acts.add_reminder(uid, "Проверить прайс-листы", due=due, note="разбор", event_id="e1")
         self.assertFalse(dup)

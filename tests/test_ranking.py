@@ -175,3 +175,19 @@ class SemanticNonBlockingTests(unittest.TestCase):
             semantic._encode = old[0]
             semantic._state.clear(); semantic._state.update(old[1])
             semantic._event_vecs.clear(); semantic._event_vecs.update(old[2])
+
+
+class StaleNewsClockTests(unittest.TestCase):
+    def test_windows_follow_the_latest_news_when_archive_is_old(self):
+        from datetime import datetime, timedelta
+        from backend.src.core import periods
+        old = periods._latest["news"]
+        try:
+            periods.set_latest_news(datetime.utcnow() - timedelta(days=10))
+            self.assertLess(datetime.utcnow() - periods.now_utc(), timedelta(days=11))
+            self.assertGreater(datetime.utcnow() - periods.now_utc(), timedelta(days=9))
+            periods.set_latest_news(datetime.utcnow() - timedelta(hours=2))  # свежие новости — обычные часы
+            self.assertIsNone(periods.news_as_of())
+            self.assertLess(datetime.utcnow() - periods.now_utc(), timedelta(seconds=5))
+        finally:
+            periods.set_latest_news(old)

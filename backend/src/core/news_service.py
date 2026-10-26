@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Optional
 
 from .data import DATA_DIR, get_store
-from .events import classify, event_id
+from .events import classify, event_id, parse_date
+from .periods import set_latest_news
 
 RSS_CACHE = DATA_DIR / "news_cache" / "all_news.json"
 DEMO_EVENTS = DATA_DIR / "demo_news" / "events_demo.json"
@@ -127,12 +128,19 @@ def _all_events() -> list[dict]:
                 _mtimes[str(p)] = p.stat().st_mtime if p.exists() else 0.0
             from .dedup import cluster
             cluster(list(_cache.values()))
+            real = [parse_date(c.get("published")) for c in _cache.values() if c.get("kind") in ("rss", "market")]
+            set_latest_news(max((d for d in real if d), default=None))
         return list(_cache.values()) + list(_user_events.values())
 
 
 def get_event(eid: str) -> Optional[dict]:
     all_events()
     return _cache.get(eid) or _user_events.get(eid)
+
+
+def event_title(eid: Optional[str]) -> str:
+    ev = get_event(eid) if eid else None
+    return ev["title"] if ev else ""
 
 
 def add_user_event(text: str, title: Optional[str] = None) -> dict:
@@ -170,6 +178,7 @@ def refresh_rss() -> dict:
     with _lock:
         _cache.clear()
     all_events()
+    REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"), last_fetched=len(items), last_error=None)
     return {"fetched": len(items), "market_events": len(market)}
 
 
@@ -183,9 +192,7 @@ REFRESH_STATUS: dict = {"enabled": False, "interval_min": None, "last_at": None,
 def _refresh_loop(interval_min: float) -> None:
     while True:
         try:
-            res = refresh_rss()
-            REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"),
-                                  last_fetched=res.get("fetched"), last_error=None)
+            refresh_rss()
         except Exception as exc:
             REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"),
                                   last_error=str(exc)[:200])

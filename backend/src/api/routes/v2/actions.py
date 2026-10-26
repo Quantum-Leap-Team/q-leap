@@ -8,7 +8,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ....core import actions as acts
-from .deps import check_company, current_user, event_title, visible_companies
+from ....core.news_service import event_title
+from .deps import check_company, current_user, visible_companies
 
 router = APIRouter()
 

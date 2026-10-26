@@ -766,6 +766,27 @@ def load_insight(iid: str) -> Optional[dict]:
     return None
 
 
+def list_insights(limit: Optional[int] = None) -> list[dict]:
+    """Сохранённые разборы, старые сначала; `limit` — только последние."""
+    paths = sorted(INSIGHTS_DIR.glob("ins_*.json")) if INSIGHTS_DIR.exists() else []
+    out = []
+    for p in paths[-limit:] if limit else paths:
+        try:
+            out.append(json.loads(p.read_text(encoding="utf-8")))
+        except Exception:
+            continue
+    return out
+
+
+def history_item(d: dict) -> dict:
+    """Строка истории отчётов для разбора."""
+    ev = d.get("event") or {}
+    return {"type": "insight", "id": d["id"], "company_id": d.get("company_id"),
+            "created_at": d.get("created_at"), "title": d.get("headline"), "impact": d.get("impact"),
+            "event_title": ev.get("title"), "source_tag": ev.get("source_tag"), "link": ev.get("link"),
+            "role_label": d.get("role_label"), "mode": d.get("mode")}
+
+
 def ask(insight: dict, question: str, llm: Optional[AgentLLM] = None) -> dict:
     """Уточняющий вопрос по готовому инсайту (критерий 10)."""
     llm = llm or AgentLLM()

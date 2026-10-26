@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import json
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from ....agent.insight_agent import INSIGHTS_DIR
+from ....agent.insight_agent import history_item, list_insights
 from ....agent.period_brief import build_period_brief, list_briefs, load_brief
 from ....core.periods import PERIODS
-from .deps import ACCESS_SCOPE, check_company, norm_role, pdf_builder, pdf_response, user_companies
+from ....core.users import norm_role
+from .deps import check_company, pdf_builder, pdf_response, visible_companies
 
 router = APIRouter()
 
@@ -60,22 +60,11 @@ def brief_pdf_file(bid: str):
 @router.get("/history")
 def history(company_id: Optional[str] = None, limit: int = Query(100, ge=1, le=300)):
     """История разборов и сводок: новые сверху."""
-    items = list_briefs()
-    if INSIGHTS_DIR.exists():
-        for p in INSIGHTS_DIR.glob("ins_*.json"):
-            try:
-                d = json.loads(p.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            ev = d.get("event") or {}
-            items.append({"type": "insight", "id": d["id"], "company_id": d.get("company_id"),
-                          "created_at": d.get("created_at"), "title": d.get("headline"), "impact": d.get("impact"),
-                          "event_title": ev.get("title"), "source_tag": ev.get("source_tag"), "link": ev.get("link"),
-                          "role_label": d.get("role_label"), "mode": d.get("mode")})
+    items = list_briefs() + [history_item(d) for d in list_insights()]
     if company_id:
+        check_company(company_id)
         items = [x for x in items if x["company_id"] == company_id]
-    elif ACCESS_SCOPE.get() == "mine":
-        mine = {x["id"] for x in user_companies()}
+    elif (mine := visible_companies()) is not None:
         items = [x for x in items if x["company_id"] in mine]
     items.sort(key=lambda x: x.get("created_at") or "", reverse=True)
     return {"total": len(items), "items": items[:limit]}

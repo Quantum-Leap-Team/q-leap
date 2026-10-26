@@ -21,11 +21,9 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
-import sys
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -358,43 +356,3 @@ def load_cached_news() -> list[dict]:
     if not p.exists():
         return []
     return json.loads(p.read_text(encoding="utf-8"))
-
-
-# --------------------------------------------------------------------------- #
-# CLI
-# --------------------------------------------------------------------------- #
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--fetch", action="store_true", help="Скачать свежие фиды")
-    parser.add_argument(
-        "--sources",
-        nargs="+",
-        default=None,
-        help="Подмножество источников (cbr_press, rbc_business, ...)",
-    )
-    parser.add_argument(
-        "--show", type=int, default=10, help="Показать первые N новостей из кеша"
-    )
-    args = parser.parse_args()
-
-    if args.fetch:
-        fetch_all_feeds(sources=args.sources)
-
-    items = load_cached_news()
-    print(f"\nВ кеше: {len(items)} новостей\n")
-    print(f"--- Топ-{args.show} ---")
-    for it in items[: args.show]:
-        print(f"\n[{it['source_tag']}] {it.get('published', '?')}")
-        print(f"  {it['title']}")
-        if it["summary"]:
-            summary = it["summary"][:150]
-            print(f"  {summary}{'...' if len(it['summary']) > 150 else ''}")
-        if it["link"]:
-            print(f"  {it['link']}")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -72,9 +72,11 @@ jobs:
           rsync -az --delete \
             --exclude .git --exclude .env --exclude ci_runtime \
             --exclude data/runtime --exclude data/news_cache --exclude data/vector_index \
-            --exclude data/llm_cache --exclude data/news_archive \
+            --exclude data/llm_cache --exclude data/news_archive --exclude data/snapshot \
             ./ "$USER_NAME@$HOST:$APP_DIR/"
+          # архив новостей и сохранённые ответы моделей только досеиваем: то, что накоплено на сервере, не затираем
           rsync -az --ignore-existing data/news_archive/ "$USER_NAME@$HOST:$APP_DIR/data/news_archive/"
+          rsync -az --ignore-existing data/snapshot/ "$USER_NAME@$HOST:$APP_DIR/data/snapshot/"
       - name: Сборка и запуск
         if: steps.cfg.outputs.ready == 'yes'
         run: |

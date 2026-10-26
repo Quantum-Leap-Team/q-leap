@@ -9,14 +9,14 @@ helpers.setup_env()
 from fastapi.testclient import TestClient
 
 from backend.src.api.main import app
-from backend.src.api.routes.v2 import deps
+from backend.src.core.users import DEMO_PASSWORD
 
 
 class HttpApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.client = TestClient(app)
-        r = cls.client.post("/api/v2/login", json={"login": "orlov", "password": deps.DEMO_PASSWORD})
+        r = cls.client.post("/api/v2/login", json={"login": "orlov", "password": DEMO_PASSWORD})
         assert r.status_code == 200, r.text
         cls.auth = {"Authorization": f"Bearer {r.json()['token']}", "X-Qleap-Scope": "mine"}
         cls.me = cls.client.get("/api/v2/me", headers=cls.auth).json()

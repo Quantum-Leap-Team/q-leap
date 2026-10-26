@@ -8,7 +8,10 @@ import helpers
 
 helpers.setup_env()
 
+from backend.src.agent import insight_service
+from backend.src.core import usage
 from backend.src.core.data import get_store
+from backend.src.core.users import DEMO_PASSWORD, demo_users, login_from_token
 from backend.src.core.news_service import all_events
 from backend.src.api.routes.v2 import (
     auth as api_auth,
@@ -57,21 +60,21 @@ class SnapshotAndLoginTests(unittest.TestCase):
             fake = {"id": "ins_00000snap1", "company_id": uid, "event_id": ev["id"], "role": "cfo", "mode": "llm",
                     "status": "final", "headline": "из снапшота"}
             (Path(tmp) / "ins_00000snap1.json").write_text(json.dumps(fake), encoding="utf-8")
-            cached = api_insights.find_insight
-            api_insights.find_insight = lambda *a, **k: None  # разбор, сохранённый прошлым прогоном, не должен подменить снапшот
+            cached = insight_service.find_insight
+            insight_service.find_insight = lambda *a, **k: None  # разбор, сохранённый прошлым прогоном, не должен подменить снапшот
             try:
                 res = api_insights.create_insight(api_insights.InsightIn(company_id=uid, event_id=ev["id"], role="cfo"))
             finally:
                 insight_agent.SNAPSHOT_DIR = old
-                api_insights.find_insight = cached
+                insight_service.find_insight = cached
         self.assertTrue(res.get("from_snapshot"))
         self.assertEqual(res["headline"], "из снапшота")
 
     def test_login_token_and_wrong_password(self):
         from fastapi import HTTPException
-        r = api_auth.login(api_auth.LoginIn(login="petrova", password=api_deps.DEMO_PASSWORD))
-        self.assertEqual(api_deps.login_from_token(r["token"]), "petrova")
-        self.assertIsNone(api_deps.login_from_token("petrova.forged"))
+        r = api_auth.login(api_auth.LoginIn(login="petrova", password=DEMO_PASSWORD))
+        self.assertEqual(login_from_token(r["token"]), "petrova")
+        self.assertIsNone(login_from_token("petrova.forged"))
         with self.assertRaises(HTTPException):
             api_auth.login(api_auth.LoginIn(login="petrova", password="wrong"))
         tok = api_deps.CURRENT_USER.set("petrova")
@@ -83,7 +86,7 @@ class SnapshotAndLoginTests(unittest.TestCase):
 
 class DigestTests(unittest.TestCase):
     def test_digest_structure(self):
-        uid = api_deps.demo_users()[0]["companies"][0]["id"]
+        uid = demo_users()[0]["companies"][0]["id"]
         d = api_bank.digest(uid, period="week", role=None, demo=True)
         self.assertEqual(set(d["counts"]), {"risk", "opportunity", "mixed", "watch"})
         self.assertLessEqual(len(d["top"]), 5)
@@ -91,7 +94,7 @@ class DigestTests(unittest.TestCase):
 
     def test_digest_pdf_is_pdf(self):
         from backend.src.core.pdf_report import digest_pdf
-        uid = api_deps.demo_users()[0]["companies"][0]["id"]
+        uid = demo_users()[0]["companies"][0]["id"]
         blob = digest_pdf(api_bank.digest(uid, period="week", role=None, demo=True))
         self.assertTrue(blob.startswith(b"%PDF"))
         self.assertGreater(len(blob), 2000)
@@ -100,17 +103,17 @@ class DigestTests(unittest.TestCase):
 class ProductMetricsTests(unittest.TestCase):
     def test_track_and_product_metrics(self):
         from fastapi import HTTPException
-        old = api_quality.USAGE_FILE
+        old = usage.USAGE_FILE
         with tempfile.TemporaryDirectory() as d:
-            api_quality.USAGE_FILE = Path(d) / "events.jsonl"
+            usage.USAGE_FILE = Path(d) / "events.jsonl"
             try:
                 api_quality.track(api_quality.TrackIn(kind="page", page="radar"))
                 api_quality.track(api_quality.TrackIn(kind="insight_open", event_id="ev_1", rank=2))
                 with self.assertRaises(HTTPException):
                     api_quality.track(api_quality.TrackIn(kind="unknown"))
-                m = api_quality.product_metrics(7)
+                m = usage.product_metrics(7)
             finally:
-                api_quality.USAGE_FILE = old
+                usage.USAGE_FILE = old
         self.assertEqual(m["active_users"], 1)
         self.assertEqual(m["feed_to_insight"], 1.0)
         self.assertEqual(m["median_open_rank"], 2)
