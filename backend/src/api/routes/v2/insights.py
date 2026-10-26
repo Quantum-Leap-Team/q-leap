@@ -11,19 +11,19 @@ from ....agent import insight_service
 from ....agent.insight_agent import ask, load_insight
 from ....core.news_service import get_event
 from ....core.users import norm_role
-from .deps import check_company, pdf_builder, pdf_response
+from .deps import check_company, in_thread, pdf_builder, pdf_response
 
 router = APIRouter()
 
 
 @router.get("/insights/{iid}/pdf")
-def insight_pdf_file(iid: str):
+async def insight_pdf_file(iid: str):
     insight_pdf = pdf_builder("insight_pdf")
-    res = load_insight(iid)
+    res = await in_thread(load_insight, iid)
     if res is None:
         raise HTTPException(404, "Инсайт не найден")
     check_company(res["company_id"])
-    return pdf_response(insight_pdf(res), f"Разбор_{res.get('company_id', '')}_{iid[:8]}.pdf")
+    return pdf_response(await in_thread(insight_pdf, res), f"Разбор_{res.get('company_id', '')}_{iid[:8]}.pdf")
 
 
 class InsightIn(BaseModel):
@@ -36,12 +36,12 @@ class InsightIn(BaseModel):
 
 
 @router.post("/insights")
-def create_insight(body: InsightIn):
+async def create_insight(body: InsightIn):
     """Разбор события: готовый из кеша, иначе черновик на правилах сразу и уточнение AI в фоне."""
     check_company(body.company_id)
     if get_event(body.event_id) is None:
         raise HTTPException(404, "Событие не найдено")
-    return insight_service.get_or_create(body.company_id, body.event_id, norm_role(body.role),
+    return await in_thread(insight_service.get_or_create, body.company_id, body.event_id, norm_role(body.role),
                                          offline=body.offline, refresh=body.refresh, sync=body.sync)
 
 
@@ -52,16 +52,16 @@ class PrefetchIn(BaseModel):
 
 
 @router.post("/insights/prefetch")
-def prefetch_insights(body: PrefetchIn):
+async def prefetch_insights(body: PrefetchIn):
     """Заранее готовит разборы главных событий ленты (в фоне): к моменту клика AI-разбор уже готов."""
     check_company(body.company_id)
     ids = [eid for eid in body.event_ids if get_event(eid) is not None]
-    return {"started": insight_service.prefetch(body.company_id, ids, norm_role(body.role))}
+    return {"started": await in_thread(insight_service.prefetch, body.company_id, ids, norm_role(body.role))}
 
 
 @router.get("/insights/{iid}")
-def get_insight(iid: str):
-    res = load_insight(iid)
+async def get_insight(iid: str):
+    res = await in_thread(load_insight, iid)
     if res is None:
         raise HTTPException(404, "Инсайт не найден")
     check_company(res["company_id"])
@@ -73,9 +73,9 @@ class AskIn(BaseModel):
 
 
 @router.post("/insights/{iid}/ask")
-def ask_insight(iid: str, body: AskIn):
-    res = load_insight(iid)
+async def ask_insight(iid: str, body: AskIn):
+    res = await in_thread(load_insight, iid)
     if res is None:
         raise HTTPException(404, "Инсайт не найден")
     check_company(res["company_id"])
-    return ask(res, body.question)
+    return await in_thread(ask, res, body.question)

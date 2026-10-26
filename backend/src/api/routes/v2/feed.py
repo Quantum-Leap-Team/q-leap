@@ -16,38 +16,42 @@ from ....core.ranking import score_event
 from ....core.search import search_corpus
 from ....core.trends import factor_trends
 from ....core.users import norm_role
-from .deps import check_company
+from .deps import check_company, in_thread
 
 router = APIRouter()
 
 
 @router.get("/sources")
-def news_sources():
+async def news_sources():
     """Источники живого потока: доверие, итог опроса, сколько пришло, склеено и ушло в шум."""
-    return sources_report()
+    return await in_thread(sources_report)
 
 
 @router.get("/feed")
-def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=1, le=100),
-         demo: bool = Query(True, description="Включать синтетические демо-события"),
-         period: str = Query(DEFAULT_PERIOD, description="hour | day | week | month | all")):
+async def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=1, le=100),
+               demo: bool = Query(True, description="Включать синтетические демо-события"),
+               period: str = Query(DEFAULT_PERIOD, description="hour | day | week | month | all")):
     check_company(company_id)
     t0 = time.time()
-    out = company_feed(company_id, norm_role(role), norm_period(period), limit=limit, demo=demo)
+    out = await in_thread(company_feed, company_id, norm_role(role), norm_period(period), limit=limit, demo=demo)
     return {**out, "elapsed_ms": int((time.time() - t0) * 1000)}
 
 
+def _trends(company_id: str, period: str, demo: bool) -> list[dict]:
+    return factor_trends(all_events(include_demo=demo), period, build_context(company_id)["exposures"])
+
+
 @router.get("/trends")
-def trends(company_id: str, period: str = Query("week"), demo: bool = False):
+async def trends(company_id: str, period: str = Query("week"), demo: bool = False):
     check_company(company_id)
     period = norm_period(period)
-    return {"period": period, "items": factor_trends(all_events(include_demo=demo), period, build_context(company_id)["exposures"])}
+    return {"period": period, "items": await in_thread(_trends, company_id, period, demo)}
 
 
 @router.get("/search")
-def search(q: str = Query(..., min_length=2, max_length=200), kind: str = Query("all", pattern="^(all|news|bank)$"),
-           demo: bool = False):
-    return search_corpus(q, kind=kind, include_demo=demo)
+async def search(q: str = Query(..., min_length=2, max_length=200), kind: str = Query("all", pattern="^(all|news|bank)$"),
+                 demo: bool = False):
+    return await in_thread(search_corpus, q, kind=kind, include_demo=demo)
 
 
 class EventIn(BaseModel):
@@ -58,26 +62,27 @@ class EventIn(BaseModel):
 
 
 @router.post("/events")
-def create_event(body: EventIn):
+async def create_event(body: EventIn):
     if body.company_id:
         check_company(body.company_id)
     try:
-        card = add_user_event(body.text, body.title)
+        card = await in_thread(add_user_event, body.text, body.title)  # может скачивать статью по ссылке
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     except Exception as exc:
         raise HTTPException(502, f"Не удалось загрузить новость: {exc}")
     out = {"event": card}
     if body.company_id:
-        out["score"] = score_event(build_context(body.company_id, role=norm_role(body.role)), card)
+        ctx = await in_thread(build_context, body.company_id, role=norm_role(body.role))
+        out["score"] = score_event(ctx, card)
     return out
 
 
 @router.post("/news/refresh")
-def news_refresh():
+async def news_refresh():
     """Обновить RSS-кеш (источники с разрешённым автоматическим сбором)."""
     try:
-        res = refresh_rss()
+        res = await in_thread(refresh_rss)
     except Exception as exc:
         raise HTTPException(502, f"Не удалось обновить RSS: {exc}")
     return {**res, "events": len(all_events()), "real_events": len(all_events(include_demo=False))}

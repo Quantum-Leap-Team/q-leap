@@ -26,7 +26,7 @@ from backend.src.api.routes.v2 import (
 class UserAccessTests(unittest.TestCase):
     def test_user_companies_and_access(self):
         from fastapi import HTTPException
-        me = api_auth.me()
+        me = helpers.run(api_auth.me())
         ids = [c["id"] for c in me["companies"]]
         self.assertGreaterEqual(len(ids), 2)
         other = next(u for u in get_store().profiles.index if u not in ids)
@@ -41,8 +41,8 @@ class UserAccessTests(unittest.TestCase):
         api_deps.check_company(other)  # демо-режим: вся база
 
     def test_portfolio_groups_event_across_companies(self):
-        p = api_companies.portfolio(period="all", demo=True, limit=30)
-        self.assertEqual(len(p["companies"]), len(api_auth.me()["companies"]))
+        p = helpers.run(api_companies.portfolio(period="all", demo=True, limit=30))
+        self.assertEqual(len(p["companies"]), len(helpers.run(api_auth.me())["companies"]))
         for it in p["items"]:
             ids = [c["id"] for c in it["companies"]]
             self.assertEqual(len(ids), len(set(ids)))
@@ -63,7 +63,7 @@ class SnapshotAndLoginTests(unittest.TestCase):
             cached = insight_service.find_insight
             insight_service.find_insight = lambda *a, **k: None  # разбор, сохранённый прошлым прогоном, не должен подменить снапшот
             try:
-                res = api_insights.create_insight(api_insights.InsightIn(company_id=uid, event_id=ev["id"], role="cfo"))
+                res = helpers.run(api_insights.create_insight(api_insights.InsightIn(company_id=uid, event_id=ev["id"], role="cfo")))
             finally:
                 insight_agent.SNAPSHOT_DIR = old
                 insight_service.find_insight = cached
@@ -72,14 +72,14 @@ class SnapshotAndLoginTests(unittest.TestCase):
 
     def test_login_token_and_wrong_password(self):
         from fastapi import HTTPException
-        r = api_auth.login(api_auth.LoginIn(login="petrova", password=DEMO_PASSWORD))
+        r = helpers.run(api_auth.login(api_auth.LoginIn(login="petrova", password=DEMO_PASSWORD)))
         self.assertEqual(login_from_token(r["token"]), "petrova")
         self.assertIsNone(login_from_token("petrova.forged"))
         with self.assertRaises(HTTPException):
-            api_auth.login(api_auth.LoginIn(login="petrova", password="wrong"))
+            helpers.run(api_auth.login(api_auth.LoginIn(login="petrova", password="wrong")))
         tok = api_deps.CURRENT_USER.set("petrova")
         try:
-            self.assertEqual(api_auth.me()["role"], "owner")
+            self.assertEqual(helpers.run(api_auth.me())["role"], "owner")
         finally:
             api_deps.CURRENT_USER.reset(tok)
 
@@ -87,7 +87,7 @@ class SnapshotAndLoginTests(unittest.TestCase):
 class DigestTests(unittest.TestCase):
     def test_digest_structure(self):
         uid = demo_users()[0]["companies"][0]["id"]
-        d = api_bank.digest(uid, period="week", role=None, demo=True)
+        d = helpers.run(api_bank.digest(uid, period="week", role=None, demo=True))
         self.assertEqual(set(d["counts"]), {"risk", "opportunity", "mixed", "watch"})
         self.assertLessEqual(len(d["top"]), 5)
         self.assertEqual(len({r["title"] for r in d["bank_revisions"]}), len(d["bank_revisions"]))  # без повторов
@@ -95,25 +95,30 @@ class DigestTests(unittest.TestCase):
     def test_digest_pdf_is_pdf(self):
         from backend.src.core.pdf_report import digest_pdf
         uid = demo_users()[0]["companies"][0]["id"]
-        blob = digest_pdf(api_bank.digest(uid, period="week", role=None, demo=True))
+        blob = digest_pdf(helpers.run(api_bank.digest(uid, period="week", role=None, demo=True)))
         self.assertTrue(blob.startswith(b"%PDF"))
         self.assertGreater(len(blob), 2000)
 
 
 class ProductMetricsTests(unittest.TestCase):
     def test_track_and_product_metrics(self):
+        import os
         from fastapi import HTTPException
-        old = usage.USAGE_FILE
+        old = os.environ.get("DATABASE_URL")
         with tempfile.TemporaryDirectory() as d:
-            usage.USAGE_FILE = Path(d) / "events.jsonl"
+            os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{Path(d) / 'm.db'}"
             try:
-                api_quality.track(api_quality.TrackIn(kind="page", page="radar"))
-                api_quality.track(api_quality.TrackIn(kind="insight_open", event_id="ev_1", rank=2))
+                helpers.migrate()
+                helpers.run(api_quality.track(api_quality.TrackIn(kind="page", page="radar")))
+                helpers.run(api_quality.track(api_quality.TrackIn(kind="insight_open", event_id="ev_1", rank=2)))
                 with self.assertRaises(HTTPException):
-                    api_quality.track(api_quality.TrackIn(kind="unknown"))
-                m = usage.product_metrics(7)
+                    helpers.run(api_quality.track(api_quality.TrackIn(kind="unknown")))
+                m = helpers.run(usage.product_metrics(7))
             finally:
-                usage.USAGE_FILE = old
+                if old is None:
+                    os.environ.pop("DATABASE_URL")
+                else:
+                    os.environ["DATABASE_URL"] = old
         self.assertEqual(m["active_users"], 1)
         self.assertEqual(m["feed_to_insight"], 1.0)
         self.assertEqual(m["median_open_rank"], 2)

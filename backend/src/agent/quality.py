@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections import Counter
 from typing import Optional
@@ -27,10 +28,10 @@ def _avg(xs) -> Optional[float]:
     return round(sum(xs) / len(xs), 3) if xs else None
 
 
-def quality_metrics() -> dict:
+async def quality_metrics() -> dict:
     """Метрики качества контента, персонализации и AI-компонентов по последним 500 разборам."""
-    ins = list_insights(limit=500)
-    fb = load_feedback()
+    ins = await asyncio.to_thread(list_insights, 500)
+    fb = await load_feedback()
     issues = Counter(i["code"] for r in ins for i in r.get("checks", {}).get("issues", []))
     return {
         "insights": len(ins),
@@ -57,7 +58,7 @@ def quality_metrics() -> dict:
             "positive_share": _avg([1.0 if f["rating"] > 0 else 0.0 for f in fb]),
             "by_section": dict(Counter(f.get("section") or "общая" for f in fb if f["rating"] < 0)),
         },
-        "product": product_metrics(7),
+        "product": await product_metrics(7),
         "offline_eval": _read_json(DATA_DIR / "eval" / "baseline.json"),
         "judges": judges_summary(),
     }

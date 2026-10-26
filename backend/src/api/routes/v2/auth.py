@@ -15,7 +15,7 @@ ROLES = {k: v["label"] for k, v in ROLE_LENSES.items()}
 
 
 @router.get("/demo-users")
-def list_demo_users():
+async def list_demo_users():
     """Демо-учётки для экрана входа (пароль у всех один — см. README)."""
     return {"password_hint": "alfa2026", "items": [
         {"login": u["login"], "name": u["name"], "initials": u["initials"], "role": u["role"], "role_label": u["role_label"],
@@ -29,7 +29,7 @@ class LoginIn(BaseModel):
 
 
 @router.post("/login")
-def login(body: LoginIn):
+async def login(body: LoginIn):
     """Вход демо-учёткой. В продукте вход выполняет интернет-банк; здесь — мок с подписанным токеном."""
     user = authenticate(body.login, body.password)
     if user is None:
@@ -38,7 +38,7 @@ def login(body: LoginIn):
 
 
 @router.get("/me")
-def me():
+async def me():
     """Профиль пользователя: физлицо и компании, к которым у него есть доступ (мок интернет-банка)."""
     u = current_user()
     return {"user": {"id": u["login"], "name": u["name"], "short": u["short"], "initials": u["initials"]},

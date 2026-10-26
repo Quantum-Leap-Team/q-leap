@@ -1,5 +1,6 @@
-"""«Мои действия» и обращения в банк."""
+"""«Мои действия», напоминания и обращения в банк — в отдельной тестовой базе с миграциями."""
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,51 +10,71 @@ import helpers
 helpers.setup_env()
 
 from backend.src.api.routes.v2 import bank as api_bank
+from backend.src.core import actions as acts
 from backend.src.core.users import demo_users
+from backend.src.db import migrate
 
 
-class ActionsTests(unittest.TestCase):
-    def setUp(self):
-        from backend.src.core import actions
-        self.acts, self.tmp = actions, tempfile.TemporaryDirectory()
-        self.old = (actions.DIR, actions.TASKS_FILE, actions.REQUESTS_FILE, actions.REMINDERS_FILE)
-        d = Path(self.tmp.name)
-        actions.DIR, actions.TASKS_FILE, actions.REQUESTS_FILE, actions.REMINDERS_FILE = d, d / "tasks.json", d / "requests.json", d / "reminders.json"
+class ActionsTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = os.environ.get("DATABASE_URL")
+        os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{Path(self.tmp.name) / 'test.db'}"
+        await migrate.upgrade()
 
-    def tearDown(self):
-        self.acts.DIR, self.acts.TASKS_FILE, self.acts.REQUESTS_FILE, self.acts.REMINDERS_FILE = self.old
+    async def asyncTearDown(self):
+        if self.old is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = self.old
         self.tmp.cleanup()
 
-    def test_task_dedupe_due_and_scope(self):
-        a = self.acts
-        t, dup = a.add_task("U_1", "Проверить ковенанты", due=a.default_due("high"))
+    async def test_task_dedupe_due_and_scope(self):
+        t, dup = await acts.add_task("U_1", "Проверить ковенанты", due=acts.default_due("high"))
         self.assertFalse(dup)
-        _, dup = a.add_task("U_1", "Проверить ковенанты")
+        _, dup = await acts.add_task("U_1", "Проверить ковенанты")
         self.assertTrue(dup)
-        self.assertEqual(len(a.list_tasks({"U_1"})), 1)
-        self.assertEqual(a.list_tasks({"U_2"}), [])
-        self.assertIsNone(a.update_task(t["id"], {"U_2"}, status="done"))  # чужая компания
-        self.assertEqual(a.update_task(t["id"], {"U_1"}, status="doing", owner="Главбух")["owner"], "Главбух")
-        self.assertTrue(a.delete_task(t["id"], {"U_1"}))
+        self.assertEqual(len(await acts.list_tasks({"U_1"})), 1)
+        self.assertEqual(await acts.list_tasks({"U_2"}), [])
+        self.assertIsNone(await acts.update_task(t["id"], {"U_2"}, status="done"))  # чужая компания
+        self.assertEqual((await acts.update_task(t["id"], {"U_1"}, status="doing", owner="Главбух"))["owner"], "Главбух")
+        self.assertTrue(await acts.delete_task(t["id"], {"U_1"}))
+        self.assertFalse(await acts.delete_task(t["id"], {"U_1"}))
 
-    def test_reminder_shows_in_calendar(self):
+    async def test_reminder_shows_in_calendar(self):
         from datetime import date, timedelta
         uid = demo_users()[0]["companies"][0]["id"]
         due = (date.today() + timedelta(days=10)).isoformat()
-        row, dup = self.acts.add_reminder(uid, "Проверить прайс-листы", due=due, note="разбор", event_id="e1")
+        row, dup = await acts.add_reminder(uid, "Проверить прайс-листы", due=due, note="разбор", event_id="e1")
         self.assertFalse(dup)
-        _, dup = self.acts.add_reminder(uid, "Проверить прайс-листы", due=due)
+        _, dup = await acts.add_reminder(uid, "Проверить прайс-листы", due=due)
         self.assertTrue(dup)
-        self.assertEqual(row["id"], self.acts.list_reminders({uid})[0]["id"])
-        cal = api_bank.calendar(uid, days=90, demo=True)
+        self.assertEqual(row["id"], (await acts.list_reminders({uid}))[0]["id"])
+        cal = await api_bank.calendar(uid, days=90, demo=True)
         hit = next(x for x in cal["items"] if x["kind"] == "remind" and x["title"] == "Проверить прайс-листы")
         self.assertEqual(hit["date"], due)
         self.assertEqual(hit["event_id"], "e1")
 
-    def test_request_ticket_and_status(self):
-        a = self.acts
-        r = a.add_request("U_1", "callback", comment="Перезвоните")
+    async def test_request_ticket_and_status(self):
+        r = await acts.add_request("U_1", "callback", comment="Перезвоните")
         self.assertEqual(r["ticket"], "AB-000001")
         self.assertEqual(r["status"], "accepted")
-        self.assertEqual(a.update_request(r["id"], {"U_1"}, "resolved")["status_label"], "Решено")
-        self.assertIsNone(a.update_request(r["id"], {"U_9"}, "cancelled"))
+        self.assertEqual((await acts.update_request(r["id"], {"U_1"}, "resolved"))["status_label"], "Решено")
+        self.assertIsNone(await acts.update_request(r["id"], {"U_9"}, "cancelled"))
+
+    async def test_legacy_json_is_imported_once(self):
+        import json
+        from backend.src.db import engine
+        old = engine.RUNTIME_DIR
+        d = Path(self.tmp.name) / "rt"
+        (d / "actions").mkdir(parents=True)
+        (d / "actions" / "tasks.json").write_text(json.dumps([{"id": 7, "company_id": "U_1", "text": "Из файла", "owner": "",
+                                                               "due": "", "status": "todo", "created_at": "2026-10-01T10:00:00"}]))
+        migrate.RUNTIME_DIR = d
+        try:
+            await migrate.import_legacy_files()
+            await migrate.import_legacy_files()  # повторный старт не дублирует
+        finally:
+            migrate.RUNTIME_DIR = old
+        rows = await acts.list_tasks({"U_1"})
+        self.assertEqual([(r["id"], r["text"]) for r in rows], [(7, "Из файла")])

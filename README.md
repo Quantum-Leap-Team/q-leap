@@ -128,7 +128,8 @@ uvicorn backend.src.api.main:app --port 8000
 | [docs/METRICS.md](docs/METRICS.md) | Продуктовые метрики, метрики качества AI, процесс мониторинга |
 | [docs/AUDIT.md](docs/AUDIT.md) | Аудит безопасности и качества |
 | [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI: зависимости по lock, импорты, тесты, оценка качества → деплой на сервер |
-| [docker-compose.yml](docker-compose.yml), [backend/Dockerfile](backend/Dockerfile) | Запуск одной командой; зависимости строго по `backend/requirements.lock` |
+| [docker-compose.yml](docker-compose.yml), [backend/Dockerfile](backend/Dockerfile) | Запуск одной командой: приложение и PostgreSQL; зависимости строго по `backend/requirements.lock` |
+| [backend/migrations](backend/migrations/) | Миграции схемы БД (Alembic), применяются при старте |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Модели, данные, сервисы и смоделированные интеграции |
 
 ## Структура приложения
@@ -179,10 +180,16 @@ backend/
 │   │   ├── research.py, search.py  поиск по отчётам ЦМИ (BM25 + векторы)
 │   │   ├── actions.py              действия и обращения
 │   │   └── article.py, pdf_report.py, periods.py, trends.py
+│   ├── db/
+│   │   ├── engine.py               асинхронный движок по DATABASE_URL (PostgreSQL / SQLite)
+│   │   ├── models.py               таблицы: действия, напоминания, обращения, журнал, отзывы
+│   │   └── migrate.py              миграции при старте, перенос прежних JSON-данных
 │   ├── news/
 │   │   ├── rss_parser.py           RSS-фиды, итог опроса каждого фида
 │   │   └── market_events.py        курсы ЦБ, индекс Мосбиржи
 │   └── rag/embeddings.py           модель эмбеддингов
+├── migrations/                     миграции Alembic (versions/0001_initial.py)
+├── alembic.ini
 ├── Dockerfile
 ├── requirements.txt                прямые зависимости
 └── requirements.lock               все зависимости с версиями и хешами
@@ -327,8 +334,10 @@ RSS (39 фидов: ЦБ, СМИ) ───────┐                 ┌�
 | `QLEAP_MODEL_FAST` | `google/gemma-4-26b-a4b-it` | Планирование и критика |
 | `QLEAP_DAILY_BUDGET_RUB` | `450` | Жёсткий дневной лимит трат на LLM |
 | `QLEAP_OFFLINE` | `0` | `1` — никогда не вызывать LLM |
-| `QLEAP_RUNTIME_DIR` | `data/runtime` | Разборы, аудит, обратная связь |
-| `EMBED_MODEL` | `full` | Модель эмбеддингов для смыслового поиска и ранжирования: `full` — BAAI/bge-m3 (лучшее качество, ≈2,3 ГБ, скачивается при первом запуске и кешируется в томе `hf_cache`), `light` / `mini` — облегчённые |
+| `QLEAP_RUNTIME_DIR` | `data/runtime` | Разборы, сводки, аудит агента; SQLite-база, если `DATABASE_URL` не задан |
+| `DATABASE_URL` | SQLite в `QLEAP_RUNTIME_DIR` | База для действий, обращений, журнала и отзывов; в docker-compose — PostgreSQL (`postgresql+asyncpg://…`) |
+| `POSTGRES_PASSWORD` | `qleap` | Пароль PostgreSQL в docker-compose |
+| `EMBED_MODEL` | `light` | Модель эмбеддингов для смыслового поиска, ранжирования и склейки дублей: `light` — paraphrase-multilingual-MiniLM-L12-v2 (≈470 МБ, скачивается при первом запуске и кешируется в томе `hf_cache`); `full` — BAAI/bge-m3 (≈2,3 ГБ, нужно ≥4 ГБ памяти); `mini` — самая маленькая |
 | `CORS_ORIGINS` | `http://localhost:8000` | Разрешённые источники CORS |
 | `QLEAP_DEMO_PASSWORD` | `alfa2026` | Пароль демо-учёток |
 | `QLEAP_SECRET` | случайный при старте | Ключ подписи токена входа (задайте, чтобы вход переживал перезапуск) |
