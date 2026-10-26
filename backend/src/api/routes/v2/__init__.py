@@ -9,6 +9,7 @@ API v2 — всё, с чем работает интерфейс Бизнес-р
     assistant  AI-ассистент
     actions    «Мои действия», напоминания, обращения в банк
     bank       прогнозы Альфа-Банка, дайджест, календарь, отчёты ЦМИ
+    scenario   сценарий для эксперта: живой поток тестовых новостей через конвейер
     quality    статус, обратная связь, продуктовые метрики, метрики качества, аудит агента
 
 Роутер только разбирает запрос, проверяет доступ и вызывает сервис из core/ или agent/ — бизнес-логики здесь нет.
@@ -17,12 +18,12 @@ API v2 — всё, с чем работает интерфейс Бизнес-р
 
 from fastapi import APIRouter
 
-from . import actions, assistant, auth, bank, companies, feed, insights, quality, reports
+from . import actions, assistant, auth, bank, companies, feed, insights, quality, reports, scenario
 from ....core.users import login_from_token
 from .deps import ACCESS_SCOPE, CURRENT_USER
 
 router = APIRouter()
-for module in (auth, companies, feed, insights, reports, assistant, actions, bank, quality):
+for module in (auth, companies, feed, insights, reports, assistant, actions, bank, scenario, quality):
     router.include_router(module.router)
 
 __all__ = ["router", "ACCESS_SCOPE", "CURRENT_USER", "login_from_token"]

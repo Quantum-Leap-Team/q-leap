@@ -106,9 +106,12 @@ def _stale() -> bool:
     return False
 
 
+SYNTHETIC_KINDS = ("demo", "live")
+
+
 def all_events(include_demo: bool = True) -> list[dict]:
     events = _all_events()
-    return events if include_demo else [e for e in events if e.get("kind") != "demo"]
+    return events if include_demo else [e for e in events if e.get("kind") not in SYNTHETIC_KINDS]
 
 
 def _all_events() -> list[dict]:
@@ -130,12 +133,12 @@ def _all_events() -> list[dict]:
             cluster(list(_cache.values()))
             real = [parse_date(c.get("published")) for c in _cache.values() if c.get("kind") in ("rss", "market")]
             set_latest_news(max((d for d in real if d), default=None))
-        return list(_cache.values()) + list(_user_events.values())
+        return list(_cache.values()) + list(_user_events.values()) + list(_live_events.values())
 
 
 def get_event(eid: str) -> Optional[dict]:
     all_events()
-    return _cache.get(eid) or _user_events.get(eid)
+    return _cache.get(eid) or _user_events.get(eid) or _live_events.get(eid)
 
 
 def event_title(eid: Optional[str]) -> str:
@@ -206,3 +209,32 @@ def start_auto_refresh() -> None:
         return
     REFRESH_STATUS.update(enabled=True, interval_min=interval)
     threading.Thread(target=_refresh_loop, args=(interval,), daemon=True).start()
+
+
+# ---------------------------------------------------------------------------
+# Живой поток сценария эксперта: тестовые новости проходят тот же путь, что RSS
+# ---------------------------------------------------------------------------
+_live_events: dict[str, dict] = {}
+
+
+def add_live_event(title: str, summary: str, source_tag: str, published: str, session: str) -> dict:
+    """Тестовая новость сценария: классификация и склейка повторов как у RSS, пометка «тестовый источник»."""
+    from .dedup import find_duplicate
+    card = classify(title, summary, source=f"live:{session}", source_tag=source_tag, link="",
+                    published=published, kind="live", regions=_regions())
+    card["id"] = f"live_{session}_{event_id(title, source_tag + summary)}"
+    card.update(trust="media", is_synthetic=True, also_reported_by=[], live_session=session)
+    with _lock:
+        same_session = [e for e in _live_events.values() if e.get("live_session") == session]
+        head = find_duplicate(card, same_session)
+        if head:
+            card["duplicate_of"] = head["id"]
+            head["also_reported_by"].append({"id": card["id"], "source_tag": source_tag, "title": title, "link": ""})
+        _live_events[card["id"]] = card
+    return card
+
+
+def clear_live_events(session: Optional[str] = None) -> None:
+    with _lock:
+        for k in [k for k, e in _live_events.items() if session is None or e.get("live_session") == session]:
+            _live_events.pop(k)

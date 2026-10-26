@@ -137,3 +137,22 @@ class DeduplicationTests(unittest.TestCase):
                         "Минфин повысил пошлины на зерно", "Минфин не повысил пошлины на зерно")
         cluster(cs)
         self.assertFalse(any(c.get("duplicate_of") for c in cs))
+
+    def test_paraphrase_is_merged_only_with_close_vectors(self):
+        import numpy as np
+        from backend.src.core import semantic
+        from backend.src.core.dedup import cluster
+        cs = self.cards("ЦБ сохранил ключевую ставку на прежнем уровне", "Банк России оставил ключевую ставку неизменной")
+        cluster(cs)
+        self.assertIsNone(cs[1].get("duplicate_of"))  # слов общих мало, векторов нет — не склеиваем
+        keys = [semantic._key(semantic.event_text(c)) for c in cs]
+        try:
+            semantic._event_vecs.update({keys[0]: np.array([1.0, 0.1]), keys[1]: np.array([1.0, 0.12])})
+            cluster(cs)
+            self.assertEqual(cs[1].get("duplicate_of"), "e0")
+            semantic._event_vecs[keys[1]] = np.array([0.2, 1.0])  # смысл разный
+            cluster(cs)
+            self.assertIsNone(cs[1].get("duplicate_of"))
+        finally:
+            for k in keys:
+                semantic._event_vecs.pop(k, None)

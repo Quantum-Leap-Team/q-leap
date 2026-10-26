@@ -139,6 +139,14 @@ def _ensure_event_vecs(events: list[dict]) -> bool:
     return True
 
 
+def cached_similarity(a: dict, b: dict) -> Optional[float]:
+    """Косинус векторов двух новостей, если оба уже посчитаны; модель здесь не вызывается."""
+    va, vb = _event_vecs.get(_key(event_text(a))), _event_vecs.get(_key(event_text(b)))
+    if va is None or vb is None:
+        return None
+    return float(va @ vb / (np.linalg.norm(va) * np.linalg.norm(vb) + 1e-9))
+
+
 # --------------------------------------------------------------------------- #
 # Близость
 # --------------------------------------------------------------------------- #

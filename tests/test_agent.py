@@ -99,3 +99,25 @@ class CriticNumberTests(unittest.TestCase):
         self.assertIn("11.09", nums)
         self.assertIn("11.09", InsightAgent._numbers("По отчёту Альфа-Банка от 11.09.2026 ставка 14,0%"))
         self.assertIn("14", InsightAgent._numbers("ставка 14,0%"))
+
+
+class LiveScenarioTests(unittest.TestCase):
+    def test_scenario_runs_news_through_pipeline(self):
+        import time
+        from backend.src.agent import live_scenario
+        from backend.src.core.users import find_user
+        user = find_user("orlov")
+        live_scenario.FIRST_SEC, live_scenario.STEP_SEC = 0, 0.1
+        live_scenario.start(user["login"], user["companies"], "cfo")
+        for _ in range(300):
+            st = live_scenario.state("orlov")
+            if not st["running"]:
+                break
+            time.sleep(0.1)
+        kinds = {it["kind"]: it for it in st["items"]}
+        self.assertEqual(kinds["control"]["status"], "noise")
+        self.assertEqual(kinds["repeat"]["status"], "merged")
+        self.assertTrue(any(it["status"] == "ready" and it.get("insight_id") for it in st["items"]))
+        self.assertFalse(any(e.get("kind") == "live" for e in all_events(include_demo=False)))
+        live_scenario.stop("orlov")
+        self.assertFalse(any(e.get("kind") == "live" for e in all_events()))
