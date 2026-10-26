@@ -982,3 +982,11 @@ h3.col-title { display: flex; align-items: center; gap: 8px; font-size: 14px; fo
 .dg-pdf__ico { font-size: 40px; flex: none; }
 .dg-pdf p { margin: 4px 0 8px; }
 @media (max-width: 900px) { .dg { grid-template-columns: minmax(0, 1fr); } }
+
+/* сценарий для эксперта */
+.sc-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
+.sc-item { border: 1px solid var(--line, #e5e5e5); border-radius: 12px; padding: 10px 12px; }
+.sc-item--waiting { opacity: .55; }
+.sc-item__head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+.sc-steps { margin: 4px 0; padding-left: 16px; font-size: 13px; line-height: 1.45; }
+.sc-steps .risk { color: var(--red, #ef3124); }

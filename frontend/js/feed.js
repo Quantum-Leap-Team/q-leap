@@ -29,6 +29,7 @@ async function renderRadar(view) {
     <div class="actions">
       <button class="act act--primary" id="briefBtn" type="button">${ico("brief")}${briefBtnText()}</button>
       <button class="act" id="ownToggle" type="button" aria-expanded="${S.ownOpen}">${ico("check")}Проверить свою новость</button>
+      <button class="act" id="scenarioBtn" type="button">${ico("chart")}Сценарий для эксперта</button>
       <button class="act" id="refreshNews" type="button">${ico("refresh")}Обновить новости${lastAt ? ` <span class="muted small">${esc(String(lastAt).slice(11, 16))}</span>` : ""}</button>
       <div class="menu">
         <button class="act act--more" id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false">Ещё</button>
@@ -194,6 +195,7 @@ async function renderRadar(view) {
     S.ownOpen = !S.ownOpen; $("#ownBox").hidden = !S.ownOpen; $("#ownToggle").setAttribute("aria-expanded", String(S.ownOpen));
     if (S.ownOpen) $("#ownText").focus();
   };
+  $("#scenarioBtn").onclick = () => SCENARIO.open();
   $("#refreshNews").onclick = async () => {
     const b = $("#refreshNews");
     b.disabled = true; b.textContent = "Обновляю…";

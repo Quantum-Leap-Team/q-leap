@@ -1,0 +1,35 @@
+"""Сценарий для эксперта: живой поток тестовых новостей через настоящий конвейер (agent/live_scenario.py)."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+from ....agent import live_scenario
+from ....core.users import norm_role
+from .deps import current_user, user_companies
+
+router = APIRouter()
+
+
+class ScenarioIn(BaseModel):
+    role: Optional[str] = None
+
+
+@router.post("/scenario/start")
+def scenario_start(body: ScenarioIn):
+    """Запустить (или перезапустить) сценарий для компаний текущего пользователя."""
+    return live_scenario.start(current_user()["login"], user_companies(), norm_role(body.role))
+
+
+@router.get("/scenario")
+def scenario_state():
+    return {"session": live_scenario.state(current_user()["login"])}
+
+
+@router.post("/scenario/stop")
+def scenario_stop():
+    live_scenario.stop(current_user()["login"])
+    return {"ok": True}
