@@ -4,12 +4,15 @@
 одной карточкой с перечнем источников.
 
 Сходство: доля общих основ слов заголовка (Жаккар) или общие факторы + общие
-числа; только для новостей, вышедших в пределах 3 суток. Главная карточка —
+числа; только для новостей, вышедших в пределах 3 суток. Похожие заголовки не склеиваются,
+если противоречат друг другу: разные числа («ставка 16%» и «ставка 15%») или отрицание только
+в одном из них («снизил ставку» и «не стал снижать ставку»). Главная карточка —
 официальный источник (ЦБ, Правительство, рыночные данные), иначе самая ранняя.
 """
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
 from .events import parse_date
@@ -24,7 +27,6 @@ SYNONYMS = [(r"банк\w* росси\w*|центробанк\w*|централ�
 
 
 def _sig(card: dict) -> set[str]:
-    import re
     title = card.get("title", "")
     for pat, rep in SYNONYMS:
         title = re.sub(pat, rep, title, flags=re.IGNORECASE)
@@ -38,6 +40,21 @@ def _sig(card: dict) -> set[str]:
         if len(t) > 1:
             out.add(t)
     return out
+
+
+NEGATION = re.compile(r"(?:^|\s)(?:не|нет|без|отказ\w*|отмен\w*)(?=\s|$)", re.IGNORECASE)
+
+
+def _numbers(sig: set[str]) -> set[str]:
+    return {t for t in sig if t[0].isdigit()}
+
+
+def _conflict(a: dict, b: dict, sa: set[str], sb: set[str]) -> bool:
+    """Заголовки похожи, но описывают разное: разные числа или отрицание только в одном."""
+    na, nb = _numbers(sa), _numbers(sb)
+    if na and nb and not na & nb:
+        return True
+    return bool(NEGATION.search(a.get("title", ""))) != bool(NEGATION.search(b.get("title", "")))
 
 
 def _jacc(a: set, b: set) -> float:
@@ -68,7 +85,7 @@ def cluster(cards: list[dict]) -> None:
                 continue
             j = _jacc(sigs[c["id"]], sigs[h["id"]])
             same_facts = bool(facs[c["id"]] & facs[h["id"]]) and bool(nums[c["id"]] & nums[h["id"]])
-            if j >= 0.4 or (j >= 0.2 and same_facts):
+            if (j >= 0.4 or (j >= 0.2 and same_facts)) and not _conflict(c, h, sigs[c["id"]], sigs[h["id"]]):
                 match = h
                 break
         if match is None:

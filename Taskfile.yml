@@ -9,17 +9,14 @@ version: "3"
 # Использование:
 #   task --list              # показать все команды
 #   task up                  # запустить docker compose
-#   task smoke               # smoke-тесты
-#   task e2e-real            # e2e с реальным LLM (нужен ALPHA_API_KEY в .env)
-#   task index -- MAX_COMPANIES=500   # передать переменную
+#   task test                # юнит- и API-тесты (без LLM и сети)
+#   task eval                # офлайн-оценка качества
 
 vars:
   PYTHON: python
   PIP: "{{.PYTHON}} -m pip"
   PORT: "8000"
   HOST: "127.0.0.1"
-  COMPANY: U_92
-  EVENT: "ЦБ РФ сохранил ключевую ставку на уровне 14%"
 
 # Загружаем .env (если есть) — ALPHA_API_KEY и т.п.
 dotenv:
@@ -93,13 +90,6 @@ tasks:
     cmds:
       - "{{.PYTHON}} scripts/build_company_profiles.py"
 
-  index:
-    desc: FAISS-индекс (передайте MAX_COMPANIES=500 для отладочного размера)
-    cmds:
-      - "{{.PYTHON}} -m backend.src.rag.vector_store build"
-    preconditions:
-      - sh: test -f data/enriched/company_profiles.parquet
-        msg: "Сначала запустите 'task profiles'"
 
   news:
     desc: Скачать свежие RSS-новости (новые дописываются в архив data/news_archive)
@@ -111,14 +101,14 @@ tasks:
   # ============================================================
 
   smoke:
-    desc: Smoke-тесты данных (без LLM)
+    desc: Сквозная проверка HTTP API (вход, лента, разбор, действия, банк, метрики; без LLM и сети)
     cmds:
-      - "{{.PYTHON}} scripts/test_pipeline.py --no-llm"
+      - "{{.PYTHON}} -m unittest discover tests -p test_http.py -v"
 
   test:
     desc: Юнит-тесты ядра (без LLM и сети)
     cmds:
-      - "{{.PYTHON}} -m unittest discover -s tests -t . -v"
+      - "{{.PYTHON}} -m unittest discover tests -v"
 
   eval:
     desc: Офлайн-оценка качества (персонализация, ранжирование, агент) → data/runtime/eval_report.md
@@ -167,23 +157,6 @@ tasks:
     cmds:
       - "{{.PYTHON}} scripts/check_imports.py"
 
-  e2e:
-    desc: End-to-end тест пайплайна (mock LLM, без запроса к API)
-    cmds:
-      - >-
-        {{.PYTHON}} scripts/run_insight_pipeline.py
-        --company {{.COMPANY}}
-        "--event" "{{.EVENT}}"
-        --seed 42
-
-  e2e-real:
-    desc: End-to-end тест с реальным LLM (нужен ALPHA_API_KEY в .env)
-    cmds:
-      - >-
-        {{.PYTHON}} scripts/run_insight_pipeline.py
-        --company {{.COMPANY}}
-        "--event" "{{.EVENT}}"
-        --api-key "$ALPHA_API_KEY"
 
   # ============================================================
   # Cleanup
@@ -197,12 +170,12 @@ tasks:
       - find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
 
   clean-all:
-    desc: Полная очистка + удаление FAISS-индекса и parquet
+    desc: Полная очистка + удаление векторного кеша и parquet
     cmds:
       - task: clean
       - rm -f data/vector_index/*
       - rm -f data/enriched/*.parquet
-      - 'echo "Запустите: task ocr profiles index news"'
+      - 'echo "Запустите: task ocr profiles news"'
 
   # ============================================================
   # Демо / показ жюри

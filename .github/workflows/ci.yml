@@ -22,6 +22,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Зависимости строго по lock-файлу (без torch — тестам он не нужен)
         run: uv pip install --system --no-deps --require-hashes -r backend/requirements.lock
+      - name: Все импорты покрыты requirements.txt
+        run: python scripts/check_imports.py
       - name: Юнит-тесты
         run: python -m unittest discover tests -v
       - name: Офлайн-оценка качества

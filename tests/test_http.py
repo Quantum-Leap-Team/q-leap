@@ -1,0 +1,79 @@
+"""HTTP API целиком, как его вызывает интерфейс: вход, доступ к компаниям, лента, разбор, действия, банк, метрики."""
+
+import unittest
+
+import helpers
+
+helpers.setup_env()
+
+from fastapi.testclient import TestClient
+
+from backend.src.api.main import app
+from backend.src.api.routes.v2 import deps
+
+
+class HttpApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app)
+        r = cls.client.post("/api/v2/login", json={"login": "orlov", "password": deps.DEMO_PASSWORD})
+        assert r.status_code == 200, r.text
+        cls.auth = {"Authorization": f"Bearer {r.json()['token']}", "X-Qleap-Scope": "mine"}
+        cls.me = cls.client.get("/api/v2/me", headers=cls.auth).json()
+        cls.uid = cls.me["companies"][0]["id"]
+
+    def get(self, path, **kw):
+        return self.client.get(f"/api/v2{path}", headers=self.auth, **kw)
+
+    def post(self, path, body):
+        return self.client.post(f"/api/v2{path}", headers=self.auth, json=body)
+
+    def test_login_rejects_wrong_password(self):
+        r = self.client.post("/api/v2/login", json={"login": "orlov", "password": "wrong"})
+        self.assertEqual(r.status_code, 401)
+
+    def test_me_is_the_logged_in_user(self):
+        self.assertEqual(self.me["user"]["id"], "orlov")
+        self.assertTrue(self.me["companies"])
+
+    def test_foreign_company_is_forbidden_in_user_scope(self):
+        mine = {c["id"] for c in self.me["companies"]}
+        other = next(c["id"] for c in self.get("/companies", params={"limit": 50}).json()["items"] if c["id"] not in mine)
+        self.assertEqual(self.get("/feed", params={"company_id": other}).status_code, 403)
+        self.assertEqual(self.get("/feed", params={"company_id": "../etc"}).status_code, 400)
+
+    def test_feed_has_ranked_items_and_risk(self):
+        d = self.get("/feed", params={"company_id": self.uid, "limit": 10, "period": "month"}).json()
+        self.assertIn("risk", d)
+        rel = [x["relevance"] for x in d["items"]]
+        self.assertTrue(rel)
+        self.assertEqual(rel[0], max(rel))  # дальше лента разнообразится по темам — строгого убывания нет
+
+    def test_insight_draft_comes_back_with_six_blocks(self):
+        ev = self.get("/feed", params={"company_id": self.uid, "limit": 1, "period": "month"}).json()["items"][0]["event"]
+        d = self.post("/insights", {"company_id": self.uid, "event_id": ev["id"]}).json()
+        for key in ("what_happened", "why_it_matters", "consequences", "actions", "bank_view", "confidence"):
+            self.assertIn(key, d)
+        self.assertEqual(self.get(f"/insights/{d['id']}").status_code, 200)
+        pdf = self.get(f"/insights/{d['id']}/pdf")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+
+    def test_task_lifecycle(self):
+        t = self.post("/tasks", {"company_id": self.uid, "text": "Проверить ковенанты по кредиту", "priority": "high"}).json()["task"]
+        self.assertEqual(t["status"], "todo")
+        r = self.client.patch(f"/api/v2/tasks/{t['id']}", headers=self.auth, json={"status": "done"})
+        self.assertEqual(r.json()["task"]["status"], "done")
+        self.assertEqual(self.client.delete(f"/api/v2/tasks/{t['id']}", headers=self.auth).status_code, 200)
+
+    def test_bank_pages(self):
+        self.assertIn("counts", self.get("/digest", params={"company_id": self.uid}).json())
+        self.assertIn("items", self.get("/calendar", params={"company_id": self.uid}).json())
+        self.assertIn("topics", self.get("/forecasts", params={"company_id": self.uid}).json())
+
+    def test_quality_and_sources(self):
+        self.assertEqual(self.post("/track", {"kind": "page", "page": "radar"}).status_code, 200)
+        m = self.get("/metrics").json()
+        self.assertIn("product", m)
+        self.assertTrue(self.get("/sources").json()["items"])
+        self.assertEqual(self.get("/model/provenance").status_code, 200)

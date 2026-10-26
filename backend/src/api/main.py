@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from .routes import companies, insights, news, cmi, llm, v2
+from .routes import v2
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 STATIC_DIR = PROJECT_ROOT / "backend" / "static"
@@ -52,9 +52,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Роутеры.
-
-
 @app.middleware("http")
 async def access_scope(request, call_next):
     """Пользователь (токен демо-входа) и режим доступа: «mine» — только его компании, «all» — демо-режим (вся база)."""
@@ -68,11 +65,6 @@ async def access_scope(request, call_next):
         v2.CURRENT_USER.reset(user)
 
 
-app.include_router(companies.router, prefix="/api/companies", tags=["companies"])
-app.include_router(insights.router, prefix="/api/insights", tags=["insights"])
-app.include_router(news.router, prefix="/api/news", tags=["news"])
-app.include_router(cmi.router, prefix="/api/cmi-reports", tags=["cmi"])
-app.include_router(llm.router, prefix="/api/llm", tags=["llm"])
 app.include_router(v2.router, prefix="/api/v2", tags=["v2: персональная лента и агент"])
 
 

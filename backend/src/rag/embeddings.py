@@ -9,8 +9,8 @@
   EMBED_MODEL=mini    → cointegrated/rubert-tiny2 (110 MB, 312d)
   EMBED_MODEL=full    → BAAI/bge-m3 (2.3 GB, 1024d, по умолчанию)
 
-Если индекс собран под одну модель, а переключились на другую —
-нужно пересобрать индекс: `python -m backend.src.rag.vector_store build`
+Векторы новостей и отчётов кешируются отдельно для каждой модели (core/semantic.py, core/research.py),
+поэтому при смене модели они пересчитываются автоматически.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ _embedder = None
 _embedder_lock = threading.Lock()
 
 # Конфиг моделей: (model_name, embed_dim).
-# Размерность нужно знать заранее, чтобы FAISS-индекс пересобрался при смене модели.
+# Размерность модели (для справки и проверки векторов).
 MODEL_PROFILES = {
     "full": ("BAAI/bge-m3", 1024),
     "light": ("paraphrase-multilingual-MiniLM-L12-v2", 384),

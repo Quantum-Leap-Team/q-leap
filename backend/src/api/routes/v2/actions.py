@@ -1,0 +1,117 @@
+"""«Мои действия», напоминания и обращения в банк."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from ....core import actions as acts
+from .deps import check_company, current_user, event_title, visible_companies
+
+router = APIRouter()
+
+
+class TaskIn(BaseModel):
+    company_id: str
+    text: str = Field(..., min_length=3, max_length=500)
+    owner: str = Field("", max_length=60)
+    due: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    priority: Optional[str] = None
+    event_id: Optional[str] = Field(None, max_length=80)
+    insight_id: Optional[str] = Field(None, max_length=80)
+
+
+class TaskPatch(BaseModel):
+    status: Optional[str] = Field(None, pattern="^(todo|doing|done)$")
+    owner: Optional[str] = Field(None, max_length=60)
+    due: Optional[str] = Field(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
+
+
+@router.get("/tasks")
+def list_tasks():
+    """Действия по всем компаниям пользователя: открытые сверху, по сроку."""
+    return {"tasks": acts.list_tasks(visible_companies()), "statuses": {"todo": "Сделать", "doing": "В работе", "done": "Готово"}}
+
+
+@router.post("/tasks")
+def create_task(body: TaskIn):
+    check_company(body.company_id)
+    task, dup = acts.add_task(body.company_id, body.text.strip(), owner=body.owner.strip(),
+                              due=body.due or acts.default_due(body.priority), event_id=body.event_id or "",
+                              event_title=event_title(body.event_id), insight_id=body.insight_id or "",
+                              created_by=current_user()["login"])
+    return {"task": task, "duplicate": dup}
+
+
+@router.patch("/tasks/{task_id}")
+def patch_task(task_id: int, body: TaskPatch):
+    task = acts.update_task(task_id, visible_companies(), status=body.status,
+                            owner=None if body.owner is None else body.owner.strip(), due=body.due)
+    if not task:
+        raise HTTPException(404, "Действие не найдено")
+    return {"task": task}
+
+
+class ReminderIn(BaseModel):
+    company_id: str
+    title: str = Field(..., min_length=3, max_length=500)
+    due: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    note: str = Field("", max_length=300)
+    event_id: Optional[str] = Field(None, max_length=80)
+    insight_id: Optional[str] = Field(None, max_length=80)
+    priority: Optional[str] = None
+
+
+@router.post("/reminders")
+def create_reminder(body: ReminderIn):
+    """Напоминание попадает в календарь на сайте, без файла для внешнего календаря."""
+    check_company(body.company_id)
+    item, dup = acts.add_reminder(body.company_id, body.title.strip(), due=body.due or acts.default_due(body.priority),
+                                  note=body.note.strip(), event_id=body.event_id or "", insight_id=body.insight_id or "",
+                                  created_by=current_user()["login"])
+    return {"reminder": item, "duplicate": dup}
+
+
+@router.delete("/tasks/{task_id}")
+def remove_task(task_id: int):
+    if not acts.delete_task(task_id, visible_companies()):
+        raise HTTPException(404, "Действие не найдено")
+    return {"ok": True}
+
+
+class RequestIn(BaseModel):
+    company_id: str
+    kind: str = Field(..., pattern="^(manager|callback|application)$")
+    product: str = Field("", max_length=200)
+    comment: str = Field("", max_length=1000)
+    event_id: Optional[str] = Field(None, max_length=80)
+
+
+class RequestPatch(BaseModel):
+    status: str = Field(..., pattern="^(accepted|resolved|cancelled)$")
+
+
+@router.get("/requests")
+def list_requests():
+    """Мои обращения в банк: номер, тип, продукт, событие, статус."""
+    return {"items": acts.list_requests(visible_companies()), "statuses": acts.REQUEST_STATUS}
+
+
+@router.post("/requests")
+def create_request(body: RequestIn):
+    """Обращение к менеджеру после разбора. В прототипе сохраняется; в банке уходит в CRM менеджеру клиента."""
+    check_company(body.company_id)
+    req = acts.add_request(body.company_id, body.kind, product=body.product.strip(), comment=body.comment.strip(),
+                           event_id=body.event_id or "", event_title=event_title(body.event_id),
+                           created_by=current_user()["login"])
+    return {"request": req, "message": "Менеджер свяжется в течение рабочего дня. В демо обращение сохранено со статусом «принято»."}
+
+
+@router.patch("/requests/{req_id}")
+def patch_request(req_id: int, body: RequestPatch):
+    req = acts.update_request(req_id, visible_companies(), body.status)
+    if not req:
+        raise HTTPException(404, "Обращение не найдено")
+    return {"request": req}
