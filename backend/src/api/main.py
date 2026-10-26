@@ -94,6 +94,8 @@ def _warmup():
         from ..core.news_service import start_auto_refresh
         semantic.warm_async(lambda: [e for e in all_events() if not e.get("duplicate_of")])
         start_auto_refresh()  # первый сбор RSS сразу, затем по расписанию
+        from ..agent import triage
+        triage.start_background(lambda: all_events(include_demo=False))  # темы новостей моделью (если есть ключ)
         # калибровка шкалы индикатора риска по крупным компаниям (в фоне, по периодам)
         from ..core import risk
         from ..core.periods import in_window, now_utc

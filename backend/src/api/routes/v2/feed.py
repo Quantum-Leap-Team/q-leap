@@ -5,9 +5,10 @@ from __future__ import annotations
 import time
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from ....agent import triage
 from ....core.context import build_context
 from ....core.feed import company_feed, sources_report
 from ....core.news_service import add_user_event, all_events, refresh_rss
@@ -28,12 +29,16 @@ async def news_sources():
 
 
 @router.get("/feed")
-async def feed(company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=1, le=100),
+async def feed(tasks: BackgroundTasks, company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=1, le=100),
                demo: bool = Query(True, description="Включать синтетические демо-события"),
                period: str = Query(DEFAULT_PERIOD, description="hour | day | week | month | all")):
     check_company(company_id)
     t0 = time.time()
     out = await in_thread(company_feed, company_id, norm_role(role), norm_period(period), limit=limit, demo=demo)
+    # важность от модели для верхних событий — в фоне после ответа; появится при следующей загрузке ленты
+    pending = [x["event"] for x in out["items"][:triage.FEED_TOP] if x.get("model_importance") is None]
+    if pending:
+        tasks.add_task(in_thread, triage.assess_feed, company_id, pending)
     return {**out, "elapsed_ms": int((time.time() - t0) * 1000)}
 
 

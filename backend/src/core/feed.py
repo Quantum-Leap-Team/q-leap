@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import time
 from collections import Counter
+from typing import Optional
 
 from .context import build_context
 from .news_service import REFRESH_STATUS, all_events, is_noise
@@ -13,12 +14,13 @@ from .periods import counts as period_counts, in_window, now_utc
 from .ranking import rank_events
 from .risk import assess as assess_risk
 from .taxonomy import ROLE_LENSES
+from .triage_store import importance_for
 
 WEAK_RELEVANCE = 20    # ниже — слабая связь с профилем компании: в ленту не попадает
 STRONG_RELEVANCE = 45  # «касается компании»: в счётчиках, дайджесте, сводке по портфелю
 
 FEED_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "kind", "is_synthetic", "category",
-                     "factors", "sectors", "importance", "numbers", "also_reported_by", "effective_dates")
+                     "factors", "sectors", "importance", "numbers", "also_reported_by", "effective_dates", "triage")
 PORTFOLIO_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "is_synthetic", "factors")
 
 
@@ -52,8 +54,15 @@ def company_feed(company_id: str, role: str, period: str, limit: int = 20, demo:
             "mixed": impacts.get("mixed", 0),
         },
         "items": [{**{k: v for k, v in x.items() if k != "event"},
-                   "event": {k: x["event"].get(k) for k in FEED_EVENT_FIELDS}} for x in top],
+                   "event": {k: x["event"].get(k) for k in FEED_EVENT_FIELDS},
+                   "model_importance": _model_importance(company_id, x["event"]["id"])} for x in top],
     }
+
+
+def _model_importance(company_id: str, event_id: str) -> Optional[dict]:
+    """Важность от модели (agent/triage.py), если уже посчитана и прошла проверку."""
+    r = importance_for(company_id, event_id)
+    return r if r and not r.get("rejected") else None
 
 
 _PF_CACHE: dict[tuple, tuple] = {}
