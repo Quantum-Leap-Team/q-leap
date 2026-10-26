@@ -1,13 +1,13 @@
 """
 Локальная embedding-модель для RAG.
 
-По умолчанию BAAI/bge-m3 (1024d, лучшее качество).
+По умолчанию paraphrase-multilingual-MiniLM-L12-v2 (light, 384d): помещается на сервер с 2–4 ГБ памяти.
 Для локальной разработки можно переключить на более лёгкую модель
 через переменную окружения EMBED_MODEL:
 
-  EMBED_MODEL=light   → paraphrase-multilingual-MiniLM-L12-v2 (470 MB, 384d)
+  EMBED_MODEL=light   → paraphrase-multilingual-MiniLM-L12-v2 (470 MB, 384d, по умолчанию)
   EMBED_MODEL=mini    → cointegrated/rubert-tiny2 (110 MB, 312d)
-  EMBED_MODEL=full    → BAAI/bge-m3 (2.3 GB, 1024d, по умолчанию)
+  EMBED_MODEL=full    → BAAI/bge-m3 (2.3 GB, 1024d; нужно ≥4 ГБ памяти)
 
 Векторы новостей и отчётов кешируются отдельно для каждой модели (core/semantic.py, core/research.py),
 поэтому при смене модели они пересчитываются автоматически.
@@ -38,10 +38,10 @@ MODEL_PROFILES = {
 
 def _get_profile():
     """Возвращает (model_name, embed_dim) по EMBED_MODEL env."""
-    profile = os.environ.get("EMBED_MODEL", "full").lower()
+    profile = os.environ.get("EMBED_MODEL", "light").lower()
     if profile not in MODEL_PROFILES:
-        print(f"[embeddings] Неизвестный EMBED_MODEL={profile!r}, использую 'full'")
-        profile = "full"
+        print(f"[embeddings] Неизвестный EMBED_MODEL={profile!r}, использую 'light'")
+        profile = "light"
     return MODEL_PROFILES[profile]
 
 

@@ -27,7 +27,7 @@ CURRENT_USER: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("ql
 
 async def in_thread(fn, *args, **kwargs):
     """Блокирующая работа (pandas, ранжирование, эмбеддинги, LLM, файлы) — в пуле потоков, не в цикле событий.
-    Контекст запроса (пользователь, режим доступа) копируется в поток."""
+    Размер пула задаёт api/main.py (THREAD_POOL). Контекст запроса (пользователь, режим доступа) копируется в поток."""
     return await asyncio.to_thread(functools.partial(fn, *args, **kwargs))
 
 
