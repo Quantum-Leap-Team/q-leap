@@ -15,12 +15,16 @@ from backend.src.core.users import DEMO_PASSWORD
 class HttpApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.client = TestClient(app)
+        cls.client = TestClient(app).__enter__()  # старт приложения: миграции БД и прогрев
         r = cls.client.post("/api/v2/login", json={"login": "orlov", "password": DEMO_PASSWORD})
         assert r.status_code == 200, r.text
         cls.auth = {"Authorization": f"Bearer {r.json()['token']}", "X-Qleap-Scope": "mine"}
         cls.me = cls.client.get("/api/v2/me", headers=cls.auth).json()
         cls.uid = cls.me["companies"][0]["id"]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.client.__exit__(None, None, None)
 
     def get(self, path, **kw):
         return self.client.get(f"/api/v2{path}", headers=self.auth, **kw)

@@ -13,9 +13,29 @@ def setup_env() -> None:
     """Офлайн-режим (без LLM) и временная папка для разборов, действий и журналов."""
     os.environ.setdefault("QLEAP_RUNTIME_DIR", tempfile.mkdtemp(prefix="qleap_rt_"))
     os.environ["QLEAP_OFFLINE"] = "1"
+    os.environ["QLEAP_RSS_REFRESH_MIN"] = "0"  # старт приложения в тестах не ходит в сеть
 
 
 setup_env()
+
+
+_migrated: set[str] = set()
+
+
+def migrate() -> None:
+    """Применить миграции к тестовой базе (SQLite в QLEAP_RUNTIME_DIR) — один раз на адрес базы."""
+    import asyncio
+    from backend.src.db import migrate as db_migrate
+    from backend.src.db.engine import database_url
+    if database_url() not in _migrated:
+        asyncio.run(db_migrate.upgrade())
+        _migrated.add(database_url())
+
+
+def run(coro):
+    """Выполнить корутину сервиса в синхронном тесте."""
+    import asyncio
+    return asyncio.run(coro)
 
 
 def pick_company(prefixes):

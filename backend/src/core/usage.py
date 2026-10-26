@@ -3,53 +3,51 @@
 
 В журнал пишется только тип события, страница, компания, id события и позиция в ленте — без текста
 новостей и вопросов; пользователь — логин демо-учётки (в банке — псевдоним клиента).
+Хранение — таблицы usage_events и feedback.
 """
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta
-from pathlib import Path
 
+from sqlalchemy import select
+
+from ..db.engine import session
+from ..db.models import Feedback, UsageEvent
 from . import actions as acts
-from .data import RUNTIME_DIR
 
-USAGE_FILE = RUNTIME_DIR / "usage" / "events.jsonl"
-FEEDBACK_FILE = RUNTIME_DIR / "feedback" / "feedback.jsonl"
 USAGE_KINDS = {"page", "insight_open", "brief_open", "hide", "pdf", "ask", "notify_on"}
 
 
-def _append(path: Path, rec: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": datetime.now().isoformat(timespec="seconds"), **rec}, ensure_ascii=False) + "\n")
+def _ts(r) -> str:
+    return r.ts.isoformat(timespec="seconds")
 
 
-def _read(path: Path) -> list[dict]:
-    try:
-        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
-    except OSError:
-        return []
-
-
-def record_usage(user: str, event: dict) -> None:
+async def record_usage(user: str, event: dict) -> None:
     if event.get("kind") not in USAGE_KINDS:
         raise ValueError("Неизвестный тип события")
-    _append(USAGE_FILE, {"user": user, **event})
+    async with session() as s:
+        s.add(UsageEvent(ts=datetime.now().replace(microsecond=0), user=user, **event))
 
 
-def record_feedback(feedback: dict) -> None:
-    _append(FEEDBACK_FILE, feedback)
+async def record_feedback(feedback: dict) -> None:
+    async with session() as s:
+        s.add(Feedback(ts=datetime.now().replace(microsecond=0), **feedback))
 
 
-def load_feedback() -> list[dict]:
-    return _read(FEEDBACK_FILE)
+async def load_feedback(since: datetime = datetime.min) -> list[dict]:
+    async with session() as s:
+        rows = (await s.scalars(select(Feedback).where(Feedback.ts >= since))).all()
+    return [{"ts": _ts(r), "rating": r.rating, "section": r.section, "insight_id": r.insight_id} for r in rows]
 
 
-def product_metrics(days: int = 7) -> dict:
+async def product_metrics(days: int = 7) -> dict:
     """Продуктовые метрики за последние `days` дней. Визит — пара «пользователь × день»."""
-    since = (datetime.now() - timedelta(days=days)).isoformat()
-    rows = [r for r in _read(USAGE_FILE) if r["ts"] >= since]
+    since_dt = datetime.now() - timedelta(days=days)
+    since = since_dt.isoformat()
+    async with session() as s:
+        rows = [{"ts": _ts(r), "user": r.user, "kind": r.kind, "page": r.page, "event_id": r.event_id, "rank": r.rank}
+                for r in (await s.scalars(select(UsageEvent).where(UsageEvent.ts >= since_dt))).all()]
     visits = {(r["user"], r["ts"][:10]) for r in rows}
     feed_visits = {(r["user"], r["ts"][:10]) for r in rows if r["kind"] == "page" and r.get("page") == "radar"}
     open_visits = {(r["user"], r["ts"][:10]) for r in rows if r["kind"] == "insight_open"}
@@ -61,11 +59,11 @@ def product_metrics(days: int = 7) -> dict:
     for r in sorted(rows, key=lambda r: r["ts"]):
         first_day.setdefault(r["user"], r["ts"][:10])
     returned = {u for u, d in visits if d > first_day[u]}
-    tasks = [t for t in acts.list_tasks() if t["created_at"] >= since]
-    reqs = [x for x in acts.list_requests() if x["created_at"] >= since]
+    tasks = [t for t in await acts.list_tasks() if t["created_at"] >= since]
+    reqs = [x for x in await acts.list_requests() if x["created_at"] >= since]
     opened_events = {r.get("event_id") for r in opens if r.get("event_id")}
     acted_events = {t["event_id"] for t in tasks if t.get("event_id")} | {x["event_id"] for x in reqs if x.get("event_id")}
-    fb = [f for f in load_feedback() if f["ts"] >= since]
+    fb = await load_feedback(since_dt)
     share = lambda a, b: round(a / b, 3) if b else None  # noqa: E731
     return {
         "days": days, "events": len(rows),

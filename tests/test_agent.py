@@ -78,7 +78,7 @@ class TwoPhaseInsightTests(unittest.TestCase):
             uid = get_store().profiles.index[0]
             ev = next(e for e in all_events(include_demo=False) if e["factors"])
             t0 = time.time()
-            draft = api_insights.create_insight(api_insights.InsightIn(company_id=uid, event_id=ev["id"], refresh=True))
+            draft = helpers.run(api_insights.create_insight(api_insights.InsightIn(company_id=uid, event_id=ev["id"], refresh=True)))
             self.assertEqual(draft["status"], "draft")
             self.assertLess(time.time() - t0, 5)
             for _ in range(60):

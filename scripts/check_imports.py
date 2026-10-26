@@ -22,7 +22,8 @@ LOCAL = {"backend", "helpers"}
 
 # модуль → пакет на PyPI, когда имена различаются
 PACKAGE = {"fitz": "pymupdf", "PIL": "pillow", "bs4": "beautifulsoup4", "dotenv": "python-dotenv",
-           "sklearn": "scikit-learn", "yaml": "pyyaml", "sentence_transformers": "sentence-transformers"}
+           "sklearn": "scikit-learn", "yaml": "pyyaml", "sentence_transformers": "sentence-transformers",
+           "sqlalchemy": "SQLAlchemy"}
 
 
 def required() -> set[str]:

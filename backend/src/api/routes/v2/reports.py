@@ -11,7 +11,7 @@ from ....agent.insight_agent import history_item, list_insights
 from ....agent.period_brief import build_period_brief, list_briefs, load_brief
 from ....core.periods import PERIODS
 from ....core.users import norm_role
-from .deps import check_company, pdf_builder, pdf_response, visible_companies
+from .deps import check_company, in_thread, pdf_builder, pdf_response, visible_companies
 
 router = APIRouter()
 
@@ -26,21 +26,21 @@ class BriefIn(BaseModel):
 
 
 @router.post("/period-brief")
-def period_brief(body: BriefIn):
+async def period_brief(body: BriefIn):
     """Сводка за период (LLM): объединяет значимые события окна в сюжеты для компании."""
     check_company(body.company_id)
     if body.period not in PERIODS:
         raise HTTPException(422, "period: hour | day | week | month")
     try:
-        return build_period_brief(body.company_id, norm_role(body.role), body.period,
+        return await in_thread(build_period_brief, body.company_id, norm_role(body.role), body.period,
                                   include_demo=body.demo, refresh=body.refresh, two_phase=not body.sync)
     except Exception as exc:
         raise HTTPException(500, f"Не удалось собрать сводку: {exc}")
 
 
 @router.get("/briefs/{bid}")
-def get_brief(bid: str):
-    res = load_brief(bid)
+async def get_brief(bid: str):
+    res = await in_thread(load_brief, bid)
     if res is None:
         raise HTTPException(404, "Сводка не найдена")
     check_company(res["company_id"])
@@ -48,19 +48,19 @@ def get_brief(bid: str):
 
 
 @router.get("/briefs/{bid}/pdf")
-def brief_pdf_file(bid: str):
+async def brief_pdf_file(bid: str):
     brief_pdf = pdf_builder("brief_pdf")
-    res = load_brief(bid)
+    res = await in_thread(load_brief, bid)
     if res is None:
         raise HTTPException(404, "Сводка не найдена")
     check_company(res["company_id"])
-    return pdf_response(brief_pdf(res), f"Сводка_{res.get('company_id', '')}_{res.get('period', '')}.pdf")
+    return pdf_response(await in_thread(brief_pdf, res), f"Сводка_{res.get('company_id', '')}_{res.get('period', '')}.pdf")
 
 
 @router.get("/history")
-def history(company_id: Optional[str] = None, limit: int = Query(100, ge=1, le=300)):
+async def history(company_id: Optional[str] = None, limit: int = Query(100, ge=1, le=300)):
     """История разборов и сводок: новые сверху."""
-    items = list_briefs() + [history_item(d) for d in list_insights()]
+    items = await in_thread(lambda: list_briefs() + [history_item(d) for d in list_insights()])
     if company_id:
         check_company(company_id)
         items = [x for x in items if x["company_id"] == company_id]

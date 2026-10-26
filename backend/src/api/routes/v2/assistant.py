@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from ....agent.assist import answer as assist_answer
 from ....core.periods import PERIODS
 from ....core.users import norm_role
-from .deps import check_company
+from .deps import check_company, in_thread
 
 router = APIRouter()
 
@@ -23,11 +23,11 @@ class AssistIn(BaseModel):
 
 
 @router.post("/assist")
-def assist(body: AssistIn):
+async def assist(body: AssistIn):
     check_company(body.company_id)
     if body.period not in PERIODS:
         raise HTTPException(422, "period: hour | day | week | month")
     try:
-        return assist_answer(body.company_id, body.question, role=norm_role(body.role), period=body.period)
+        return await in_thread(assist_answer, body.company_id, body.question, role=norm_role(body.role), period=body.period)
     except Exception as exc:
         raise HTTPException(500, f"Не удалось ответить на вопрос: {exc}")

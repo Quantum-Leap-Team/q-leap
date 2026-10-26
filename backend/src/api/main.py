@@ -7,7 +7,9 @@ Swagger: http://localhost:8000/docs
 
 from __future__ import annotations
 
+import asyncio
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -15,12 +17,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+from ..db import migrate
 from .routes import v2
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 STATIC_DIR = PROJECT_ROOT / "frontend"
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Старт: миграции БД (alembic upgrade head), затем прогрев данных в пуле потоков."""
+    await migrate.upgrade()
+    await asyncio.to_thread(_warmup)
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Новостная аналитика для Альфа-Бизнеса",
     description=(
         "Сервис превращает поток внешних новостей и аналитических материалов "
@@ -59,14 +71,15 @@ app.include_router(v2.router, prefix="/api/v2", tags=["v2: персональн�
 # Health + статика
 # --------------------------------------------------------------------------- #
 
-@app.on_event("startup")
 def _warmup():
     """Прогрев: профили, граф, индекс аналитики и классификация событий — до первого запроса."""
     try:
         from ..core.data import get_store
         from ..core.news_service import all_events
         from ..core.research import get_research
+        from ..core.users import demo_users
         get_store()
+        demo_users()
         all_events()
         # Модель эмбеддингов грузится в фоне: сервис сразу отвечает (BM25),
         # а гибридный поиск включается, как только модель готова.
@@ -87,7 +100,7 @@ def _warmup():
 
 
 @app.get("/health", tags=["meta"])
-def health():
+async def health():
     """Healthcheck для Docker / k8s."""
     return {
         "status": "ok",
@@ -97,7 +110,7 @@ def health():
 
 
 @app.get("/", response_class=HTMLResponse, tags=["frontend"])
-def index():
+async def index():
     """Главная страница — UI в стилистике Альфа-Бизнеса."""
     index_path = STATIC_DIR / "index.html"
     if not index_path.exists():

@@ -18,18 +18,17 @@ from ....core.periods import news_as_of
 from ....core.research import get_research
 from ....core.semantic import mode as semantic_mode
 from ....core.taxonomy import ROLE_LENSES
-from .deps import current_user
+from .deps import current_user, in_thread
 
 router = APIRouter()
 
 
 @router.get("/status")
-def status():
-    store = get_store()
-    research = get_research()
+async def status():
+    store, research = await in_thread(get_store), await in_thread(get_research)
     as_of = news_as_of()
     return {
-        "llm": AgentLLM().status(),
+        "llm": await in_thread(lambda: AgentLLM().status()),
         "profiles_source": store.source.split("/")[-1],
         "companies": int(len(store.profiles)),
         "large_business": int(store.profiles["is_large_business"].sum()),
@@ -54,10 +53,10 @@ class TrackIn(BaseModel):
 
 
 @router.post("/track")
-def track(body: TrackIn):
+async def track(body: TrackIn):
     """События интерфейса для продуктовых метрик — без текста и содержимого запросов."""
     try:
-        usage.record_usage(current_user()["login"], body.model_dump(exclude_none=True))
+        await usage.record_usage(current_user()["login"], body.model_dump(exclude_none=True))
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     return {"ok": True}
@@ -74,33 +73,37 @@ class FeedbackIn(BaseModel):
 
 
 @router.post("/feedback")
-def feedback(body: FeedbackIn):
-    usage.record_feedback(body.model_dump())
+async def feedback(body: FeedbackIn):
+    await usage.record_feedback(body.model_dump())
     return {"ok": True}
 
 
 @router.get("/metrics")
-def metrics():
+async def metrics():
     """Метрики качества контента, персонализации и AI-компонентов, продуктовые метрики (docs/METRICS.md)."""
-    return quality.quality_metrics()
+    return await quality.quality_metrics()
 
 
 @router.get("/model/provenance")
-def model_provenance():
+async def model_provenance():
     """Откуда факторы и отраслевые веса — и как они проверены."""
-    return quality.model_provenance()
+    return await in_thread(quality.model_provenance)
 
 
 @router.get("/agent/tools")
-def agent_tools():
+async def agent_tools():
     return {"tools": REGISTRY.describe(),
             "policy": "Только read-only инструменты из allowlist; вызовы журналируются; "
                       "в LLM передаются обезличенные идентификаторы и агрегаты"}
 
 
 @router.get("/agent/audit")
-def agent_audit(limit: int = Query(50, ge=1, le=500)):
+async def agent_audit(limit: int = Query(50, ge=1, le=500)):
+    return {"items": await in_thread(_audit_tail, limit)}
+
+
+def _audit_tail(limit: int) -> list[dict]:
     if not AUDIT_FILE.exists():
-        return {"items": []}
+        return []
     lines = AUDIT_FILE.read_text(encoding="utf-8").splitlines()[-limit:]
-    return {"items": [json.loads(x) for x in reversed(lines) if x.strip()]}
+    return [json.loads(x) for x in reversed(lines) if x.strip()]

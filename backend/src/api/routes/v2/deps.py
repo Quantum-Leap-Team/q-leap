@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
+import functools
 import re
 from typing import Optional
 from urllib.parse import quote
@@ -21,6 +23,12 @@ UID_RE = re.compile(r"^U_\d{1,9}$")
 ACCESS_SCOPE: contextvars.ContextVar[str] = contextvars.ContextVar("qleap_scope", default="all")
 # Логин из токена запроса; ставит middleware в api/main.py.
 CURRENT_USER: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("qleap_user", default=None)
+
+
+async def in_thread(fn, *args, **kwargs):
+    """Блокирующая работа (pandas, ранжирование, эмбеддинги, LLM, файлы) — в пуле потоков, не в цикле событий.
+    Контекст запроса (пользователь, режим доступа) копируется в поток."""
+    return await asyncio.to_thread(functools.partial(fn, *args, **kwargs))
 
 
 def current_user() -> dict:

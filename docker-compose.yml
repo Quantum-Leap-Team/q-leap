@@ -10,12 +10,16 @@ services:
       - .env
     environment:
       - PYTHONPATH=/app
+      - DATABASE_URL=postgresql+asyncpg://qleap:${POSTGRES_PASSWORD:-qleap}@db:5432/qleap
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "8000:8000"
     volumes:
       - ./data:/app/data
       - llm_cache:/app/data/llm_cache
-      - hf_cache:/root/.cache/huggingface   # модель эмбеддингов (bge-m3 ~2.3 ГБ) скачивается один раз
+      - hf_cache:/root/.cache/huggingface   # модель эмбеддингов (light ~470 МБ) скачивается один раз
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 30s
@@ -23,6 +27,25 @@ services:
       start_period: 30s
       retries: 3
 
+  # Действия, напоминания, обращения в банк, журнал использования, отзывы. Схема — миграции Alembic
+  # (backend/migrations), применяются при старте backend.
+  db:
+    image: postgres:16-alpine
+    container_name: qleap_db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=qleap
+      - POSTGRES_USER=qleap
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-qleap}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qleap -d qleap"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes:
+  pg_data:
   llm_cache:
   hf_cache:
