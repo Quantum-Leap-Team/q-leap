@@ -995,3 +995,8 @@ h3.col-title { display: flex; align-items: center; gap: 8px; font-size: 14px; fo
 .chip--model { background: transparent; border: 1px solid var(--line, #e0e0e0); cursor: help; }
 .chip--model.chip--high { border-color: var(--red, #ef3124); color: var(--red, #ef3124); }
 .chip--model.chip--medium { border-color: #d98a00; color: #b06f00; }
+
+/* действия с разбором — в первом блоке, под заголовком */
+.ins-hero__actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+.ins-hero__actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.ins-hero__actions .ico { width: 16px; height: 16px; }

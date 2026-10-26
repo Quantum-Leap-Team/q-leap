@@ -77,7 +77,7 @@ async function renderInsight(view, d) {
   const facts = dedupeFacts(d.what_happened.facts, [ev.title, d.what_happened.summary]);
 
   view.innerHTML = `
-    ${reportBar("insights", d.id)}
+    <div class="report-bar"><a class="back" href="#/radar">← К ленте</a></div>
     ${d.status === "draft" ? `<div class="banner" id="draftBanner" role="status"><span class="spinner"></span><div><b>Предварительный разбор на правилах.</b> AI уточняет формулировки и проверяет выводы по источникам, обычно 20–40 секунд. Страница обновится сама.</div></div>` : ""}
     <section class="ins-hero">
       <div class="ins-hero__event"><span>${esc(ev.is_synthetic ? "Синтетическое событие для демонстрации" : ev.source_tag || "")}, ${fmtDate(ev.published)}</span>${ev.is_synthetic ? `<span class="demo-tag">Демо</span>` : ""}<span>Для: ${esc(d.company.id)}, ${esc(d.role_label)}</span></div>
@@ -87,6 +87,10 @@ async function renderInsight(view, d) {
         <span class="ins-hero__meta">${esc(cap(SEV[d.severity] || ""))} · Горизонт: ${esc(String(d.horizon).replace(/\s*\(.*\)\s*$/, ""))} · <span title="${esc(d.confidence.reasons.join("\n"))}">Уверенность: ${CONF[d.confidence.level].toLowerCase()}</span></span>
       </div>
       ${ev.link ? `<a class="origin-link" href="${safeUrl(ev.link)}" target="_blank" rel="noopener">Читать оригинал новости: ${esc(ev.source_tag || "источник")} ↗</a>` : `<div class="small muted" style="margin-top:10px">${ev.is_synthetic ? "Демонстрационное событие: первоисточника нет." : "Ссылка на оригинал недоступна."}</div>`}
+      <div class="ins-hero__actions">
+        <a class="btn" href="/api/v2/insights/${encodeURIComponent(d.id)}/pdf" download>${ico("pdf")}Скачать PDF</a>
+        <a class="btn btn--ghost" href="#/history">История отчётов</a>
+      </div>
     </section>
 
     <div class="ins-grid">
