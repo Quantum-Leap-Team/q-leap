@@ -94,7 +94,7 @@ tasks:
   news:
     desc: Скачать свежие RSS-новости (новые дописываются в архив data/news_archive)
     cmds:
-      - "{{.PYTHON}} -m backend.src.news.rss_parser --fetch"
+      - "{{.PYTHON}} scripts/fetch_news.py"
 
   # ============================================================
   # Тесты

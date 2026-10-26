@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 
 from ....agent.assist import answer as assist_answer
 from ....core.periods import PERIODS
-from .deps import check_company, norm_role
+from ....core.users import norm_role
+from .deps import check_company
 
 router = APIRouter()
 

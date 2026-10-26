@@ -138,6 +138,11 @@ def get_event(eid: str) -> Optional[dict]:
     return _cache.get(eid) or _user_events.get(eid)
 
 
+def event_title(eid: Optional[str]) -> str:
+    ev = get_event(eid) if eid else None
+    return ev["title"] if ev else ""
+
+
 def add_user_event(text: str, title: Optional[str] = None) -> dict:
     """Новость по запросу пользователя: текст или ссылка на статью (проверка на новых событиях)."""
     from .article import fetch_article, is_url
@@ -173,6 +178,7 @@ def refresh_rss() -> dict:
     with _lock:
         _cache.clear()
     all_events()
+    REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"), last_fetched=len(items), last_error=None)
     return {"fetched": len(items), "market_events": len(market)}
 
 
@@ -186,9 +192,7 @@ REFRESH_STATUS: dict = {"enabled": False, "interval_min": None, "last_at": None,
 def _refresh_loop(interval_min: float) -> None:
     while True:
         try:
-            res = refresh_rss()
-            REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"),
-                                  last_fetched=res.get("fetched"), last_error=None)
+            refresh_rss()
         except Exception as exc:
             REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"),
                                   last_error=str(exc)[:200])

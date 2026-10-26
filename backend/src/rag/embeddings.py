@@ -94,30 +94,3 @@ def embed_texts(
 def embed_query(text: str) -> "list[float]":
     """Эмбеддинг одного текста."""
     return embed_texts([text], show_progress=False)[0]
-
-
-# --------------------------------------------------------------------------- #
-# Smoke-тест
-# --------------------------------------------------------------------------- #
-
-if __name__ == "__main__":
-    print(f"\n=== Smoke-тест embeddings (model={MODEL_NAME}, dim={EMBED_DIM}) ===\n")
-    samples = [
-        "ЦБ сохранил ключевую ставку на уровне 14%",
-        "Доходность ОФЗ выросла после заседания ЦБ",
-        "Цены на золото обновили исторический максимум",
-        "Инфляция в России замедлилась до 5.9% годовых",
-    ]
-    t0 = time.time()
-    vectors = embed_texts(samples, show_progress=False)
-    print(f"Эмбеддировано {len(vectors)} текстов за {time.time()-t0:.1f} сек.")
-    print(f"Размерность: {len(vectors[0])}")
-
-    import numpy as np
-
-    v = np.array(vectors)
-    sim_01 = float(v[0] @ v[1])
-    sim_02 = float(v[0] @ v[2])
-    print("\nCosine similarity:")
-    print(f"  'ставка ЦБ' vs 'доходность ОФЗ' = {sim_01:.3f}")
-    print(f"  'ставка ЦБ' vs 'цены на золото' = {sim_02:.3f}")

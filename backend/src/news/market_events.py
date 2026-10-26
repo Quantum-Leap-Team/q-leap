@@ -10,7 +10,7 @@
 не засоряется ежедневной статистикой. Это реальные свежие данные, которые
 ложатся прямо на карту экспозиций компании.
 
-  python -m backend.src.news.market_events      # собрать и показать события
+  python scripts/fetch_news.py                   # собрать вместе с RSS и показать
 """
 
 from __future__ import annotations
@@ -115,8 +115,3 @@ def fetch_market_events() -> list[dict]:
         OUT.write_text(json.dumps(events, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"  [market] событий из рыночных данных: {len(events)}")
     return events
-
-
-if __name__ == "__main__":
-    for e in fetch_market_events():
-        print(f"- {e['title']}\n  {e['summary']}")

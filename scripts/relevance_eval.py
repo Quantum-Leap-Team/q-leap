@@ -52,8 +52,8 @@ def proxy_label(title: str) -> str:
 
 
 def _companies() -> list[str]:
-    from backend.src.api.routes.v2.companies import demo_companies
-    return [x["id"] for x in demo_companies()["items"]]
+    from backend.src.core.users import find_user
+    return [x["id"] for x in find_user(None)["companies"]]
 
 
 def cmd_build(args) -> None:

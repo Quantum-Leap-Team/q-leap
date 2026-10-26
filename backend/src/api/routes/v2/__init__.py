@@ -11,13 +11,15 @@ API v2 — всё, с чем работает интерфейс Бизнес-р
     bank       прогнозы Альфа-Банка, дайджест, календарь, отчёты ЦМИ
     quality    статус, обратная связь, продуктовые метрики, метрики качества, аудит агента
 
+Роутер только разбирает запрос, проверяет доступ и вызывает сервис из core/ или agent/ — бизнес-логики здесь нет.
 Общие зависимости (пользователь, доступ к компаниям, ответы PDF) — в deps.py.
 """
 
 from fastapi import APIRouter
 
 from . import actions, assistant, auth, bank, companies, feed, insights, quality, reports
-from .deps import ACCESS_SCOPE, CURRENT_USER, login_from_token
+from ....core.users import login_from_token
+from .deps import ACCESS_SCOPE, CURRENT_USER
 
 router = APIRouter()
 for module in (auth, companies, feed, insights, reports, assistant, actions, bank, quality):

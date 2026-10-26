@@ -39,6 +39,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     fi
 
 COPY backend /app/backend
+COPY frontend /app/frontend
 COPY tests /app/tests
 COPY scripts /app/scripts
 

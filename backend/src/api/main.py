@@ -1,21 +1,8 @@
 """
-FastAPI backend для новостной аналитики Альфа-Бизнеса.
+Приложение FastAPI: API v2 (/api/v2, роутеры в routes/v2), /health и раздача интерфейса из frontend/.
 
-Эндпоинты:
-  GET  /health                — healthcheck
-  GET  /api/companies         — список компаний (с фильтрами)
-  GET  /api/companies/{uid}   — детальный профиль компании
-  POST /api/insights          — сгенерировать инсайт для {company_id, event_text?}
-  GET  /api/news              — последние новости из RSS-кеша
-  GET  /api/cmi-reports       — список 9 CMI-отчётов
-  GET  /api/llm/balance       — проверка баланса LLM API ключа
-  GET  /                      — главная страница (HTML, стилистика Альфа-Бизнеса)
-
-Запуск (dev):
-  uvicorn backend.src.api.main:app --reload --port 8000
-
-Запуск (prod, в Docker):
-  uvicorn backend.src.api.main:app --host 0.0.0.0 --port 8000
+Запуск: uvicorn backend.src.api.main:app --reload --port 8000
+Swagger: http://localhost:8000/docs
 """
 
 from __future__ import annotations
@@ -31,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from .routes import v2
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
-STATIC_DIR = PROJECT_ROOT / "backend" / "static"
+STATIC_DIR = PROJECT_ROOT / "frontend"
 
 app = FastAPI(
     title="Новостная аналитика для Альфа-Бизнеса",
