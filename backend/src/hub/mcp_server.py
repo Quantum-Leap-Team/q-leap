@@ -3,7 +3,7 @@ MCP-сервер хаба агентов (stdio): подключает Claude Co
 
 Запускается на машине участника, рядом с его агентом, и ходит в HTTP API хаба с токеном этого агента:
 
-    HUB_URL=http://158.160.246.79:8000 HUB_TOKEN=hub_… python -m backend.src.hub.mcp_server
+    HUB_URL=http://153.51.167.45:8000 HUB_TOKEN=hub_… python -m backend.src.hub.mcp_server
 
 Нужны только пакеты mcp и httpx (см. docs/AGENT_HUB.md — подключение каждого инструмента).
 Инструменты — тонкие обёртки над API: права проверяет сервер хаба, не этот процесс.

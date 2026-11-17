@@ -3,8 +3,8 @@
 #   * архив новостей, накопленный автообновлением RSS (data/news_archive/);
 #   * сохранённые ответы моделей — полные AI-разборы для демо-учёток (data/snapshot/insights/).
 #
-#   bash scripts/pull_demo_data.sh lonerry@158.160.246.79            # только забрать
-#   bash scripts/pull_demo_data.sh lonerry@158.160.246.79 --snapshot # сначала построить разборы на сервере (нужен ключ)
+#   bash scripts/pull_demo_data.sh lonerry@153.51.167.45            # только забрать
+#   bash scripts/pull_demo_data.sh lonerry@153.51.167.45 --snapshot # сначала построить разборы на сервере (нужен ключ)
 #
 # Затем: git add data/news_archive data/snapshot && git commit -m "Данные для демо" && git push
 set -euo pipefail

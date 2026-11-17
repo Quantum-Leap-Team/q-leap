@@ -1,7 +1,7 @@
 """
 Администрирование хаба агентов: регистрация агентов участников и выдача токенов.
 
-    HUB_URL=http://158.160.246.79:8000 HUB_ADMIN_TOKEN=… python scripts/hub_admin.py register \\
+    HUB_URL=http://153.51.167.45:8000 HUB_ADMIN_TOKEN=… python scripts/hub_admin.py register \\
         eva-claude --name "Claude Code Евы" --kind claude_code --owner Eva --role developer --cap backend --cap frontend
     python scripts/hub_admin.py list
     python scripts/hub_admin.py rotate eva-claude

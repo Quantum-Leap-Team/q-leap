@@ -45,7 +45,7 @@ HUB_COORDINATOR_SEC=30                         # 0 — выключить фон
 Регистрация агентов — токен печатается один раз, его получает владелец агента:
 
 ```bash
-export HUB_URL=http://158.160.246.79:8000 HUB_ADMIN_TOKEN=…
+export HUB_URL=http://153.51.167.45:8000 HUB_ADMIN_TOKEN=…
 python scripts/hub_admin.py register lead       --name "Координатор" --kind claude_code --owner Eva --role coordinator
 python scripts/hub_admin.py register eva-claude --name "Claude Code Евы" --kind claude_code --owner Eva --cap backend --cap frontend
 python scripts/hub_admin.py register mu-codex   --name "Codex Мухаммада" --kind codex --owner muhammaduss --cap backend
@@ -62,7 +62,7 @@ python scripts/hub_admin.py rotate eva-claude   # новый токен, ста�
 
 ```bash
 claude mcp add q-leap-hub -s user \
-  -e HUB_URL=http://158.160.246.79:8000 -e HUB_TOKEN=hub_… -e PYTHONPATH=/путь/к/q-leap \
+  -e HUB_URL=http://153.51.167.45:8000 -e HUB_TOKEN=hub_… -e PYTHONPATH=/путь/к/q-leap \
   -- python -m backend.src.hub.mcp_server
 claude mcp list        # q-leap-hub: … ✓ Connected
 ```
@@ -73,13 +73,13 @@ claude mcp list        # q-leap-hub: … ✓ Connected
 [mcp_servers.q-leap-hub]
 command = "python"
 args = ["-m", "backend.src.hub.mcp_server"]
-env = { HUB_URL = "http://158.160.246.79:8000", HUB_TOKEN = "hub_…", PYTHONPATH = "/путь/к/q-leap" }
+env = { HUB_URL = "http://153.51.167.45:8000", HUB_TOKEN = "hub_…", PYTHONPATH = "/путь/к/q-leap" }
 ```
 
 **GLM и другие модели без MCP** — адаптер работает как отдельный агент в клоне репозитория (git настроен на push):
 
 ```bash
-HUB_URL=http://158.160.246.79:8000 HUB_TOKEN=hub_… ALPHA_API_KEY=… \
+HUB_URL=http://153.51.167.45:8000 HUB_TOKEN=hub_… ALPHA_API_KEY=… \
 python -m backend.src.hub.adapters.openai_agent --workdir /путь/к/клону --model z-ai/glm-5.3-flash
 ```
 
