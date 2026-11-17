@@ -107,8 +107,10 @@ python -m backend.src.hub.adapters.openai_agent --workdir /путь/к/клон�
    bash scripts/hub_autopilot.sh codex 20     # Codex CLI
    python -m backend.src.hub.adapters.openai_agent --workdir . --propose   # GLM и др.
    ```
-4. **Защитите `main` на GitHub** (Settings → Branches → Add rule для `main`): «Require a pull request before
-   merging» и «Require approvals: 1». Тогда влить PR можно только с одобрением человека, даже если агент ошибётся.
+4. **Защита `main`.** Хаб PR не вливает — такого действия в нём нет. Клон автопилота блокирует пуш в `main`
+   git-хуком (`.githooks/pre-push`, включается скриптом автопилота). Правило защиты ветки на GitHub
+   (Settings → Branches: «Require a pull request», «Require approvals: 1») для приватного репозитория работает
+   только на тарифе Team/Enterprise — на бесплатном оно сохраняется, но не применяется.
    Ревью агентов — комментарии, они не считаются одобрением GitHub.
 
 Автопилот расходует лимиты моделей каждого участника; интервал между проходами регулирует нагрузку.
