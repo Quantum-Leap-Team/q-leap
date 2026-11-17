@@ -95,14 +95,12 @@ def _trust(raw: dict) -> str:
 
 
 def _strict(source: Optional[str]) -> bool:
-    """Официальная лента с большой долей записей не про бизнес (RSS_FEEDS strict=True): шум отсекается правилами."""
     from ..news.rss_parser import RSS_FEEDS
     return bool(RSS_FEEDS.get(source or "", {}).get("strict"))
 
 
 def is_noise(card: dict) -> bool:
-    """Правила не нашли ни фактора, ни отрасли: в ленте такое событие опускается вниз.
-    Официальный источник в шум не уходит, кроме лент strict=True (Кремль, проекты НПА)."""
+    """Правила не нашли ни фактора, ни отрасли: в ленте такое событие опускается вниз."""
     exempt = card.get("trust") == "official" and not _strict(card.get("source"))
     return not exempt and not (card.get("factors") or card.get("sectors") or card.get("okved_prefixes"))
 
@@ -133,7 +131,7 @@ def _all_events() -> list[dict]:
                                 source_tag=raw["source_tag"], link=raw["link"],
                                 published=raw["published"], kind=raw["kind"], regions=regions)
                 card["trust"] = _trust(raw)
-                if card["trust"] == "official" and not _strict(raw["source"]):  # регулятор не уходит в шум
+                if card["trust"] == "official" and not _strict(raw["source"]):  # регулятор не уходит в шум, даже если правила не нашли фактор
                     card["importance"] = max(card["importance"], 0.35)
                 _cache[card["id"]] = apply_topics(card)
             for p in (_rss_path(), DEMO_EVENTS, MARKET_EVENTS):

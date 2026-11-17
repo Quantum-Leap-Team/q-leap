@@ -82,8 +82,6 @@ def _feed(url, tag, trust, title=None, category="business", home=None, **kw):
             "home": home, **kw}
 
 
-# Проверка 17.11.2026 с зарубежного адреса: 403/503 «доступ ограничен» или не резолвится домен. Блокировки не
-# обходим; с сервера в РФ ленту можно включить: QLEAP_ENABLED_FEEDS=minfin_news,...
 _GEO_OFF = "закрыт для зарубежных IP; на сервере в РФ — QLEAP_ENABLED_FEEDS"
 _VED = "https://www.vedomosti.ru"
 _KOM = "https://www.kommersant.ru"
@@ -97,11 +95,8 @@ RSS_FEEDS = {
                       "regulator", "https://www.cbr.ru", timeout=30),
     "government": _feed("http://government.ru/all/rss/", "Правительство РФ", "official", "Правительство России",
                         "regulator", "http://government.ru", alt=["http://government.ru/news/rss/"]),
-    # strict=True — много записей не про бизнес (протокол, ратификации, ведомственные приказы): без фактора
-    # и отрасли событие уходит в шум, как у СМИ. Остальные официальные ленты в шум не уходят.
     "kremlin": _feed("http://kremlin.ru/events/all/feed", "Президент России", "official", "Президент России — события",
                      "regulator", "http://kremlin.ru", strict=True),
-    # npa=True — дата в описании («Дата создания: …»), в описании ФИО разработчика: разбор в _npa_entry.
     "regulation": _feed("https://regulation.gov.ru/api/public/rss", "Проекты НПА", "official",
                         "Проекты НПА (regulation.gov.ru)", "regulator", "https://regulation.gov.ru", strict=True, npa=True),
     "minfin_news": _feed("https://minfin.gov.ru/common/rss/", "Минфин", "official", category="regulator",
@@ -170,8 +165,8 @@ RSS_FEEDS = {
                                   off_reason="англоязычный"),
 }
 
-# enabled=False — источник не ответил при проверке 24.10.2026 и 17.11.2026 (403/503/404/DNS; часть госсайтов
-# недоступна из-за пределов РФ или требует сертификат НУЦ Минцифры), причина — в off_reason. Эти же сайты не подключены и в других
+# enabled=False — источник не ответил при проверке 24.10.2026 (403/503/таймаут/SSL; часть госсайтов
+# недоступна из-за пределов РФ или требует сертификат НУЦ Минцифры). Эти же сайты не подключены и в других
 # решениях кейса: регуляторные новости приходят через ЦБ, Правительство, Интерфакс, ТАСС и Парламентскую газету. scripts/check_sources.py
 # проверяет и их; включить обратно — QLEAP_ENABLED_FEEDS=economy,rosstat,...
 DISABLED_FEEDS = set(filter(None, os.environ.get("QLEAP_DISABLED_FEEDS", "").split(",")))
@@ -228,8 +223,6 @@ _NPA_DROP = re.compile(r"^\s*(?:ID проекта|Разработчик):.*$", 
 
 
 def _npa_entry(title: str, summary: str, published: Optional[str]) -> tuple[str, str, Optional[str]]:
-    """Лента regulation.gov.ru: заголовок с переносами строк, дата только в описании («Дата создания: 17 November
-    2026»), в описании ФИО разработчика — его не показываем. Остаются вид проекта и процедура."""
     m = _NPA_DATE.search(summary)
     if not published and m and m.group(2).lower() in _MONTHS:
         published = datetime(int(m.group(3)), _MONTHS[m.group(2).lower()], int(m.group(1))).isoformat()

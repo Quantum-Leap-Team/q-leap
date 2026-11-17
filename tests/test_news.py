@@ -109,13 +109,13 @@ class SourcesTests(unittest.TestCase):
         from backend.src.core.news_service import is_noise
         empty = {"factors": [], "sectors": [], "okved_prefixes": [], "trust": "official"}
         self.assertFalse(is_noise({**empty, "source": "cbr_press"}))
-        self.assertTrue(is_noise({**empty, "source": "kremlin"}))   # ратификации, протокол — в шум
+        self.assertTrue(is_noise({**empty, "source": "kremlin"}))
         self.assertFalse(is_noise({**empty, "source": "kremlin", "sectors": ["C"]}))
 
     def test_disabled_feeds_explain_why(self):
         from backend.src.news.rss_parser import RSS_FEEDS
         off = [sid for sid, c in RSS_FEEDS.items() if c.get("enabled") is False and not c.get("off_reason")]
-        self.assertEqual(off, [])  # иначе на странице «Источники» — безликое «не ответил при проверке»
+        self.assertEqual(off, [])
 
 
 class EffectiveDatesTests(unittest.TestCase):
