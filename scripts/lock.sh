@@ -9,6 +9,9 @@ grep -v "extra-index-url" backend/requirements.txt | sed 's/^torch==\(.*\)+cpu/t
 gpu=$(uv pip compile "$tmp" --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --quiet \
       | grep -oE "^(torch|triton|nvidia[a-z0-9-]*|cuda[a-z0-9-]*)==" | tr -d '=')
 args=(); for p in $gpu; do args+=(--no-emit-package "$p"); done
+# прежний lock — предпочтения для uv: версии уже закреплённых пакетов не меняются без нужды,
+# новая зависимость добавляет только себя и то, что ей действительно требуется
+[ -f backend/requirements.lock ] && grep -v "^#" backend/requirements.lock > backend/requirements.lock.tmp
 uv pip compile "$tmp" --python-version 3.12 --python-platform x86_64-unknown-linux-gnu \
   --generate-hashes --no-header "${args[@]}" -o backend/requirements.lock.tmp
 { echo "# Сгенерировано scripts/lock.sh (uv pip compile, Python 3.12, linux x86_64), с хешами."
