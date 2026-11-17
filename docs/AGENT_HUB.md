@@ -26,7 +26,11 @@
 | Dashboard | `/hub`: агенты (на связи / нет), доска задач по статусам с веткой и PR, лента сообщений, общая память, прогресс |
 
 Роли: `coordinator` — всё; `developer` — задачи, PR, память `project`; `reviewer` — задачи без PR, память;
-`observer` — только чтение. Права проверяет сервер хаба, а не клиент.
+`observer` — только чтение. Права проверяет сервер хаба, а не клиент. Один токен на всех не используйте:
+хаб различает агентов по токену (кто взял задачу, кому передать, чьи входящие).
+
+Метки умений (`--cap`) необязательны. Агент без меток берёт любую задачу; агент с метками — только задачи,
+все метки которых у него есть. Метки на задаче — подсказка о её теме.
 
 ## Запуск хаба (администратор)
 
@@ -46,10 +50,9 @@ HUB_COORDINATOR_SEC=30                         # 0 — выключить фон
 
 ```bash
 export HUB_URL=http://153.51.167.45:8000 HUB_ADMIN_TOKEN=…
-python scripts/hub_admin.py register lead       --name "Координатор" --kind claude_code --owner Eva --role coordinator
-python scripts/hub_admin.py register eva-claude --name "Claude Code Евы" --kind claude_code --owner Eva --cap backend --cap frontend
-python scripts/hub_admin.py register mu-codex   --name "Codex Мухаммада" --kind codex --owner muhammaduss --cap backend
-python scripts/hub_admin.py register glm-review --name "GLM-ревьюер" --kind glm --owner team --role reviewer --cap review
+# равные права: у каждого свой токен, у всех роль coordinator, без меток умений — любой берёт любую задачу
+python scripts/hub_admin.py register eva-claude --name "Claude Code Евы" --kind claude_code --owner Eva --role coordinator
+python scripts/hub_admin.py register mu-codex   --name "Codex Мухаммада" --kind codex --owner muhammaduss --role coordinator
 python scripts/hub_admin.py list                # агенты и кто на связи
 python scripts/hub_admin.py rotate eva-claude   # новый токен, старый перестаёт работать
 ```

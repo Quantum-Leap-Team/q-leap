@@ -45,6 +45,12 @@ def admin_token() -> Optional[str]:
     return os.environ.get("HUB_ADMIN_TOKEN") or None
 
 
+def fits(agent_caps, task_caps) -> bool:
+    """Подходит ли агент задаче. Агент без меток умений — универсальный: берёт любую задачу.
+    Метки ограничивают только агентов, у которых они заданы."""
+    return not agent_caps or set(task_caps or []) <= set(agent_caps)
+
+
 def can(agent: dict, action: str) -> bool:
     return action in CAN.get(agent["role"], set())
 

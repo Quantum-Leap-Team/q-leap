@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 from ..db.engine import session
 from ..db.models import HubAgent, HubTask
 from . import github
-from .agents import HubError, can, require
+from .agents import HubError, can, fits, require
 from .messaging import send
 
 STATUSES = ("open", "assigned", "in_progress", "blocked", "review", "done", "failed", "cancelled")
@@ -115,8 +115,8 @@ async def take(agent: dict, task_id: int) -> dict:
             return view(t)
         if t.status not in ("open", "assigned") or (t.assignee and t.assignee != agent["id"]):
             raise HubError(f"Задача #{t.id} уже {t.status} у {t.assignee}", 409)
-        missing = set(t.capabilities or []) - set(agent["capabilities"])
-        if missing:
+        if not fits(agent["capabilities"], t.capabilities):
+            missing = set(t.capabilities or []) - set(agent["capabilities"])
             raise HubError(f"Для задачи нужны умения: {', '.join(sorted(missing))}", 409)
         t.assignee, t.status, t.lease_until, t.updated_at = agent["id"], "in_progress", _now() + LEASE, _now()
         await _log(s, agent["id"], t, "взята в работу")

@@ -65,7 +65,7 @@ class HubFlowTests(unittest.TestCase):
         cls.tokens = {}
         for aid, kind, role, caps in [("lead", "claude_code", "coordinator", []), ("eva-claude", "claude_code", "developer", ["backend", "frontend"]),
                                       ("mu-codex", "codex", "developer", ["backend"]), ("glm-review", "glm", "reviewer", ["review"]),
-                                      ("watcher", "other", "observer", [])]:
+                                      ("watcher", "other", "observer", []), ("anyone", "other", "developer", [])]:
             r = cls.client.post("/api/hub/agents", headers=cls.h(ADMIN), json={"id": aid, "name": aid, "kind": kind, "owner": "team",
                                                                                 "role": role, "capabilities": caps})
             assert r.status_code == 200, r.text
@@ -154,6 +154,11 @@ class HubFlowTests(unittest.TestCase):
         found = {(x["scope"], x["key"]) for x in self.call("mu-codex", "GET", "/memory?q=")["items"]}
         self.assertIn(("decisions", "db"), found)
         self.assertNotIn(("private:eva-claude", "todo"), found)
+
+    def test_agent_without_labels_takes_any_task(self):
+        t = self.call("lead", "POST", "/tasks", {"title": "Задача с меткой", "capabilities": ["frontend"]})
+        self.call("mu-codex", "POST", f"/tasks/{t['id']}/take", status=409)    # у mu-codex метки есть, frontend нет
+        self.assertEqual(self.call("anyone", "POST", f"/tasks/{t['id']}/take")["assignee"], "anyone")
 
     def test_dashboard_overview_and_page(self):
         d = self.call("watcher", "GET", "/overview")

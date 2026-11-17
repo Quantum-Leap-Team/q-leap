@@ -4,7 +4,8 @@ HUB_COORDINATOR_SEC секунд (по умолчанию 30, 0 — выключ
 
 За проход:
   1. Брошенные задачи: аренда истекла (агент не отвечает) — задача снова open, исполнителю и всем сообщение.
-  2. Распределение open-задач: агент на связи, роль позволяет брать задачи, есть все нужные умения,
+  2. Распределение open-задач: агент на связи, роль позволяет брать задачи, подходит по умениям (агент
+     без меток подходит к любой задаче),
      активных задач меньше MAX_ACTIVE; из подходящих — наименее загруженный. Агенту — сообщение handoff.
   3. Сверка с GitHub задач на ревью: PR влит — done; закрыт без слияния — обратно в работу исполнителю.
 
@@ -23,7 +24,7 @@ from sqlalchemy import select
 from ..db.engine import session
 from ..db.models import HubAgent, HubTask
 from . import github
-from .agents import ONLINE_WINDOW, can
+from .agents import ONLINE_WINDOW, can, fits
 from .tasks import ACTIVE, LEASE, _log, _now
 
 SENDER = "hub"
@@ -52,8 +53,7 @@ async def _assign(s, now: datetime) -> list[tuple[int, str]]:
             load[t.assignee] += 1
     done = []
     for t in (await s.scalars(select(HubTask).where(HubTask.status == "open").order_by(HubTask.priority, HubTask.id))).all():
-        need = set(t.capabilities or [])
-        fit = [a for a in agents if need <= set(a.capabilities or []) and load[a.id] < MAX_ACTIVE]
+        fit = [a for a in agents if fits(a.capabilities, t.capabilities) and load[a.id] < MAX_ACTIVE]
         if not fit:
             continue
         a = min(fit, key=lambda a: (load[a.id], a.role != "developer", a.id))
