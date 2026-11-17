@@ -33,9 +33,13 @@ pydantic==2.10.4
 
 # База данных: асинхронный SQLAlchemy, миграции Alembic; PostgreSQL в Docker, SQLite локально
 SQLAlchemy==2.0.43
+greenlet==3.5.6       # нужен асинхронному SQLAlchemy; на Mac M1–M4 (arm64) сам не ставится
 alembic==1.16.5
 asyncpg==0.30.0
 aiosqlite==0.21.0
+
+# Хаб AI-агентов: MCP-сервер для Claude Code и Codex (backend/src/hub/mcp_server.py)
+mcp==1.12.4
 
 # Тесты HTTP API (fastapi.testclient)
 httpx==0.28.1

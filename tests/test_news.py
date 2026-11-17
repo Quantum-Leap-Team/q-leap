@@ -105,6 +105,18 @@ class SourcesTests(unittest.TestCase):
         self.assertFalse(is_noise({**empty, "trust": "official"}))
         self.assertTrue(is_noise({**empty, "trust": "media"}))
 
+    def test_strict_official_feed_goes_to_noise_without_signal(self):
+        from backend.src.core.news_service import is_noise
+        empty = {"factors": [], "sectors": [], "okved_prefixes": [], "trust": "official"}
+        self.assertFalse(is_noise({**empty, "source": "cbr_press"}))
+        self.assertTrue(is_noise({**empty, "source": "kremlin"}))
+        self.assertFalse(is_noise({**empty, "source": "kremlin", "sectors": ["C"]}))
+
+    def test_disabled_feeds_explain_why(self):
+        from backend.src.news.rss_parser import RSS_FEEDS
+        off = [sid for sid, c in RSS_FEEDS.items() if c.get("enabled") is False and not c.get("off_reason")]
+        self.assertEqual(off, [])
+
 
 class EffectiveDatesTests(unittest.TestCase):
     def test_dates_with_trigger_only(self):
@@ -117,7 +129,30 @@ class EffectiveDatesTests(unittest.TestCase):
         self.assertEqual(f("Новые требования вступают в силу 01.09.2026.", "2026-10-20"), [])  # в прошлом
 
 
+NPA_RSS = """<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Правовые нормативные акты</title>
+<item><guid isPermaLink="false">172915</guid><link>https://regulation.gov.ru/projects/172915</link>
+<author>dev@example.gov.ru</author><title>О внесении изменений в часть вторую
+Налогового кодекса Российской Федерации</title>
+<description>ID проекта: 02/04/11-26/00172915
+Дата создания: 7 November 2026
+Разработчик: "Иванов Иван Иванович"
+Процедура: "Оценка регулирующего воздействия"
+Вид: "Проект федерального закона"</description></item></channel></rss>""".encode()
+
+
 class FeedParsingTests(unittest.TestCase):
+    def test_npa_feed_date_title_and_no_developer_name(self):
+        from unittest import mock
+        from backend.src.news import rss_parser as rp
+        resp = mock.Mock(status_code=200, content=NPA_RSS)
+        with mock.patch("requests.get", return_value=resp), mock.patch("builtins.print"):
+            [item] = rp.parse_one_feed("regulation", rp.RSS_FEEDS["regulation"])
+        self.assertEqual(item.title, "О внесении изменений в часть вторую Налогового кодекса Российской Федерации")
+        self.assertEqual(item.published, "2026-11-07T00:00:00")
+        self.assertNotIn("Иванов", item.summary)
+        self.assertNotIn("ID проекта", item.summary)
+        self.assertIn("Проект федерального закона", item.summary)
+
     def test_truncated_feed_keeps_whole_items(self):
         from backend.src.news.rss_parser import _parse_feed
         raw = ("<?xml version='1.0' encoding='utf-8'?><rss version='2.0'><channel><title>t</title>"

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Первичная настройка сервера для автодеплоя из GitHub Actions (один раз, на сервере под своим пользователем):
 #
-#   curl -fsSL https://raw.githubusercontent.com/Quantum-Leap-Team/q-leap/main/scripts/server_setup.sh | bash
-#   (или скопировать файл на сервер и запустить: bash server_setup.sh)
+#   со своего компьютера, из клона репозитория:  scp scripts/server_setup.sh <user>@<сервер>:~/
+#   на сервере:                                   bash ~/server_setup.sh
+#   (репозиторий приватный, поэтому скачать скрипт по прямой ссылке raw.githubusercontent.com нельзя — 404)
 #
 # Что делает: ставит Docker с плагином compose (Ubuntu/Debian), создаёт ~/q-leap и .env из примера,
 # создаёт SSH-ключ для деплоя и печатает, что положить в секреты репозитория.

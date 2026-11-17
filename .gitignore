@@ -233,3 +233,4 @@ data/runtime/
 data/vector_index/research_*.npy
 
 .DS_Store
+autopilot.log
