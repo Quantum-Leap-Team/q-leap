@@ -148,6 +148,23 @@ async def submit_pr(task_id: int, body: PrIn, who: dict = Depends(caller)):
     return await tasks.submit_pr(who, task_id, body.summary, body.draft)
 
 
+class ReviewIn(BaseModel):
+    verdict: str = Field(..., pattern="^(approve|changes)$")
+    comments: str = Field("", max_length=20000)
+
+
+@router.get("/tasks/{task_id}/diff")
+async def task_diff(task_id: int, who: dict = Depends(caller)):
+    """Изменения PR задачи (для ревью — проверяемого PR): файлы и патчи."""
+    return await tasks.pr_diff(who, task_id)
+
+
+@router.post("/tasks/{task_id}/review")
+async def submit_review(task_id: int, body: ReviewIn, who: dict = Depends(caller)):
+    """Вердикт ревьюера: комментарий в PR на GitHub; changes — задача возвращается автору с замечаниями."""
+    return await tasks.submit_review(who, task_id, body.verdict, body.comments)
+
+
 @router.post("/tasks/{task_id}/complete")
 async def complete(task_id: int, body: ResultIn, who: dict = Depends(caller)):
     return await tasks.complete(who, task_id, body.result)

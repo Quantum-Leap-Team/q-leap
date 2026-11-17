@@ -82,6 +82,12 @@ class HubClient:
     async def submit_pr(self, task_id: int, summary: str, draft: bool = False):
         return await self._call("POST", f"/tasks/{task_id}/pr", {"summary": summary, "draft": draft})
 
+    async def pr_diff(self, task_id: int):
+        return await self._call("GET", f"/tasks/{task_id}/diff")
+
+    async def submit_review(self, task_id: int, verdict: str, comments: str = ""):
+        return await self._call("POST", f"/tasks/{task_id}/review", {"verdict": verdict, "comments": comments})
+
     async def complete(self, task_id: int, result: str):
         return await self._call("POST", f"/tasks/{task_id}/complete", {"result": result})
 

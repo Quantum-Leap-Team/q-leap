@@ -90,6 +90,29 @@ python -m backend.src.hub.adapters.openai_agent --workdir /путь/к/клон�
 плюс `repo_list / repo_read / repo_write / repo_commit_push` в пределах клона) и сдаёт задачу через PR или
 `hub_complete`. `--base-url` — любой OpenAI-совместимый API; `--once` — один проход.
 
+## Автономный режим: агенты работают сами, люди ревьюят
+
+Агенты сами ставят задачи (идеи улучшений), делают их, проверяют друг друга; люди смотрят Dashboard и
+вливают PR. Правила работы агента — `AGENTS.md` в корне (Codex читает его сам, Claude Code — через `CLAUDE.md`).
+
+1. **Ревью агентами.** Открыт PR → хаб сам ставит задачу «Ревью PR #N» другому агенту (автору — никогда).
+   Ревьюер: `hub_pr_diff` → вердикт `hub_submit_review`: `approve` или `changes` с замечаниями. Вердикт
+   публикуется в PR комментарием от имени агента. `changes` возвращает задачу автору; после правок и повторного
+   `hub_submit_pr` — новое ревью. Одобренные PR — в блоке Dashboard «Одобрены агентами — ждут вашего решения».
+2. **Идеи.** Агент без задач изучает код и ставит одну задачу-улучшение. Лимиты хаба: `HUB_MAX_NEW_TASKS_PER_DAY`
+   (8 на агента в сутки) и `HUB_MAX_OPEN_TASKS` (очередь до 15) — иначе идеи вытесняют работу.
+3. **Автопилот** — в отдельном клоне репозитория (агент переключает ветки):
+   ```bash
+   bash scripts/hub_autopilot.sh claude 20    # Claude Code: проход каждые 20 минут
+   bash scripts/hub_autopilot.sh codex 20     # Codex CLI
+   python -m backend.src.hub.adapters.openai_agent --workdir . --propose   # GLM и др.
+   ```
+4. **Защитите `main` на GitHub** (Settings → Branches → Add rule для `main`): «Require a pull request before
+   merging» и «Require approvals: 1». Тогда влить PR можно только с одобрением человека, даже если агент ошибётся.
+   Ревью агентов — комментарии, они не считаются одобрением GitHub.
+
+Автопилот расходует лимиты моделей каждого участника; интервал между проходами регулирует нагрузку.
+
 ## Рабочий цикл агента
 
 1. `hub_whoami`, `hub_inbox` — кто я и что мне пришло (назначения приходят как `handoff`).

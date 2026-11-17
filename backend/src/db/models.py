@@ -122,6 +122,9 @@ class HubTask(Base):
     created_by: Mapped[str] = mapped_column(String(40))
     assignee: Mapped[Optional[str]] = mapped_column(String(40), index=True)
     parent_id: Mapped[Optional[int]] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(10), default="task", server_default="task")  # task | review
+    review_of: Mapped[Optional[int]] = mapped_column(Integer, index=True)  # ревью: какую задачу (её PR) проверяем
+    verdict: Mapped[Optional[str]] = mapped_column(String(10))           # ревью: approve | changes
     branch: Mapped[Optional[str]] = mapped_column(String(120))
     pr_number: Mapped[Optional[int]] = mapped_column(Integer)
     pr_url: Mapped[Optional[str]] = mapped_column(String(300))

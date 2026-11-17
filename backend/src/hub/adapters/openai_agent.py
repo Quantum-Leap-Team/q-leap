@@ -12,7 +12,9 @@ OpenAI-совместимый API с function calling.
 
 Запуск на машине участника (клон репозитория уже есть, git настроен на push):
     HUB_URL=… HUB_TOKEN=hub_… ALPHA_API_KEY=… \\
-    python -m backend.src.hub.adapters.openai_agent --workdir ~/q-leap --model z-ai/glm-5.3-flash [--once]
+    python -m backend.src.hub.adapters.openai_agent --workdir ~/q-leap --model z-ai/glm-5.3-flash [--once] [--propose]
+
+--propose — автопилот: нет задач — модель изучает репозиторий и ставит одну задачу-улучшение (лимиты хаба).
 """
 
 from __future__ import annotations
@@ -33,16 +35,23 @@ from ..client import HubClient, HubClientError
 DEFAULT_BASE = os.environ.get("ALPHA_API_BASE_URL", "https://api.alfahack-gateway26.ru/v1")
 DEFAULT_MODEL = os.environ.get("HUB_AGENT_MODEL") or os.environ.get("ALPHA_MODEL") or "z-ai/glm-5.3-flash"
 MAX_STEPS = int(os.environ.get("HUB_AGENT_MAX_STEPS", "30"))
-FINISHING = {"hub_submit_pr", "hub_complete", "hub_handoff"}  # после них задача у агента закончена
+FINISHING = {"hub_submit_pr", "hub_complete", "hub_handoff", "hub_submit_review"}  # после них задача закончена
 MAX_READ = 60_000
 
 SYSTEM = (
     "Ты — AI-агент разработчика в команде q-leap и работаешь через хаб агентов. "
-    "Решай назначенную задачу инструментами. Код меняй только инструментами repo_*; когда изменения готовы — "
+    "Решай назначенную задачу инструментами. Задача-ревью (kind=review): hub_pr_diff, проверка, вердикт "
+    "hub_submit_review (approve или changes с конкретными замечаниями). "
+    "Код меняй только инструментами repo_*; когда изменения готовы — "
     "hub_start_branch (если ветки ещё нет), repo_commit_push, затем hub_submit_pr с описанием. "
     "Задачу без кода (анализ, ревью, ответ) заверши hub_complete с результатом. Не можешь закончить — hub_handoff "
     "другому агенту с пояснением или hub_set_status(blocked). Договорённости смотри и записывай в общей памяти "
-    "(hub_memory_*). Отвечай по-русски."
+    "(hub_memory_*). Никогда не вливай PR и не пушь в main. Отвечай по-русски."
+)
+PROPOSE = (
+    "Назначенных задач нет. Изучи репозиторий (repo_list, repo_read) и предложи ОДНО полезное улучшение: ошибку, "
+    "недостающий тест, производительность, понятность для проверяющих, UX. Сначала hub_tasks и hub_memory_search — "
+    "не дублируй существующее. Затем hub_create_task: название, описание (проблема, решение, как проверить), приоритет."
 )
 
 REPO_TOOLS = [
@@ -122,6 +131,7 @@ class OpenAIAgent:
         self.llm = httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=120, headers={
             "Authorization": f"Bearer {api_key or os.environ.get('ALPHA_API_KEY') or os.environ.get('OPENAI_API_KEY', '')}"})
         self.tools: list[dict] = []
+        self.propose_ideas = False
 
     async def setup(self) -> None:
         hub_defs = [{"name": t.name, "description": t.description or "", "inputSchema": t.inputSchema}
@@ -154,21 +164,14 @@ class OpenAIAgent:
             raise RuntimeError(f"Модель {self.model}: {r.status_code} {r.text[:300]}")
         return r.json()["choices"][0]["message"]
 
-    async def work_on(self, task: dict) -> dict:
-        """Решить одну задачу: цикл модель → инструменты, пока задача не сдана или не кончились шаги."""
-        task = await self.hub.take(task["id"])
-        if task.get("branch"):
-            await asyncio.to_thread(self.repo.switch, task["branch"])
-        messages = [{"role": "system", "content": SYSTEM},
-                    {"role": "user", "content": f"Задача #{task['id']}: {task['title']}\n\n{task['description']}\n\n"
-                                                f"Нужные умения: {', '.join(task['capabilities']) or '—'}."}]
+    async def _loop(self, messages: list[dict], finishing: set, heartbeat_task: Optional[int] = None) -> tuple[Optional[str], int]:
+        """Цикл модель → инструменты, пока не вызван завершающий инструмент или не кончились шаги."""
         for step in range(MAX_STEPS):
             msg = await self._chat(messages)
             messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")})
             calls = msg.get("tool_calls") or []
             if not calls:
-                await self.hub.heartbeat(task["id"], f"модель ответила без действий: {(msg.get('content') or '')[:300]}")
-                messages.append({"role": "user", "content": "Продолжай инструментами: сдай задачу или передай её."})
+                messages.append({"role": "user", "content": "Продолжай инструментами: доведи дело до конца."})
                 continue
             finished = None
             for c in calls:
@@ -179,31 +182,56 @@ class OpenAIAgent:
                     args = {}
                 out = await self._tool(name, args)
                 messages.append({"role": "tool", "tool_call_id": c["id"], "content": out})
-                if name in FINISHING and '"error"' not in out[:20]:
+                if name in finishing and '"error"' not in out[:20]:
                     finished = name
             if finished:
-                return {"task": task["id"], "finished_by": finished, "steps": step + 1}
-            await self.hub.heartbeat(task["id"])
-        await self.hub.set_status(task["id"], "blocked", f"агент {self.model} не закончил за {MAX_STEPS} шагов")
-        return {"task": task["id"], "finished_by": None, "steps": MAX_STEPS}
+                return finished, step + 1
+            if heartbeat_task:
+                await self.hub.heartbeat(heartbeat_task)
+        return None, MAX_STEPS
+
+    async def work_on(self, task: dict) -> dict:
+        """Решить одну задачу (в том числе ревью)."""
+        task = await self.hub.take(task["id"])
+        if task.get("branch"):
+            await asyncio.to_thread(self.repo.switch, task["branch"])
+        messages = [{"role": "system", "content": SYSTEM},
+                    {"role": "user", "content": f"Задача #{task['id']} ({task.get('kind', 'task')}): {task['title']}\n\n"
+                                                f"{task['description']}"}]
+        finished, steps = await self._loop(messages, FINISHING, heartbeat_task=task["id"])
+        if not finished:
+            await self.hub.set_status(task["id"], "blocked", f"агент {self.model} не закончил за {MAX_STEPS} шагов")
+        return {"task": task["id"], "finished_by": finished, "steps": steps}
+
+    async def propose(self) -> dict:
+        """Задач нет — предложить одно улучшение задачей в хабе (лимиты хаба не дают устроить поток идей)."""
+        messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": PROPOSE}]
+        finished, steps = await self._loop(messages, {"hub_create_task"})
+        return {"task": None, "finished_by": finished or "нет идеи", "steps": steps}
 
     async def run_once(self) -> list[dict]:
         """Один проход: прочитать входящие и решить все задачи, назначенные этому агенту."""
         me = (await self.hub.me())["agent"]
         await self.hub.inbox()
         mine = await self.hub.tasks(status="assigned", assignee=me["id"])
-        return [await self.work_on(t) for t in mine]
+        mine.sort(key=lambda t: t.get("kind") != "review")  # ревью — в первую очередь
+        done = [await self.work_on(t) for t in mine]
+        if not done and self.propose_ideas:
+            done.append(await self.propose())
+        return done
 
 
 async def _main(args) -> None:
     hub = HubClient()
     agent = OpenAIAgent(hub, Repo(args.workdir), model=args.model, base_url=args.base_url)
+    agent.propose_ideas = args.propose
     await agent.setup()
     while True:
         try:
             done = await agent.run_once()
             for d in done:
-                print(f"[agent] задача #{d['task']}: {d['finished_by'] or 'не закончена'} за {d['steps']} шагов")
+                print(f"[agent] {'задача #' + str(d['task']) if d['task'] else 'идея'}: "
+                      f"{d['finished_by'] or 'не закончена'} за {d['steps']} шагов")
         except (HubClientError, RuntimeError) as exc:
             print(f"[agent] {exc}")
         if args.once:
@@ -218,6 +246,7 @@ def main() -> None:
     p.add_argument("--base-url", default=DEFAULT_BASE)
     p.add_argument("--interval", type=float, default=30, help="секунд между проверками задач")
     p.add_argument("--once", action="store_true", help="один проход и выход")
+    p.add_argument("--propose", action="store_true", help="без задач — предлагать улучшения (автопилот)")
     asyncio.run(_main(p.parse_args()))
 
 

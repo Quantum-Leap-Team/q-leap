@@ -7,6 +7,7 @@ HUB_COORDINATOR_SEC секунд (по умолчанию 30, 0 — выключ
   2. Распределение open-задач: агент на связи, роль позволяет брать задачи, подходит по умениям (агент
      без меток подходит к любой задаче),
      активных задач меньше MAX_ACTIVE; из подходящих — наименее загруженный. Агенту — сообщение handoff.
+     Задачу-ревью PR никогда не получает автор этого PR — агенты проверяют друг друга.
   3. Сверка с GitHub задач на ревью: PR влит — done; закрыт без слияния — обратно в работу исполнителю.
 
 Агент-координатор (роль coordinator) работает поверх этого: ставит и назначает задачи, передаёт их,
@@ -53,7 +54,8 @@ async def _assign(s, now: datetime) -> list[tuple[int, str]]:
             load[t.assignee] += 1
     done = []
     for t in (await s.scalars(select(HubTask).where(HubTask.status == "open").order_by(HubTask.priority, HubTask.id))).all():
-        fit = [a for a in agents if fits(a.capabilities, t.capabilities) and load[a.id] < MAX_ACTIVE]
+        author = (await s.get(HubTask, t.review_of)).assignee if t.kind == "review" and t.review_of else None
+        fit = [a for a in agents if fits(a.capabilities, t.capabilities) and load[a.id] < MAX_ACTIVE and a.id != author]
         if not fit:
             continue
         a = min(fit, key=lambda a: (load[a.id], a.role != "developer", a.id))

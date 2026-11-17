@@ -26,13 +26,15 @@ function agentCard(a, active) {
     <div class="small">Активных задач: <b>${active}</b>${a.last_seen ? ` · был ${escH(when(a.last_seen))}` : ""}</div></article>`;
 }
 
+const VERDICT = { approve: "✅ одобрено", changes: "✋ нужны правки" };
 function taskCard(t) {
-  return `<article class="hub-task hub-task--p${t.priority}">
-    <div class="small muted">#${t.id} · ${t.priority === 1 ? "срочно" : t.priority === 3 ? "не срочно" : "обычная"}${t.assignee ? ` · ${escH(t.assignee)}` : ""}</div>
+  return `<article class="hub-task hub-task--p${t.priority}${t.kind === "review" ? " hub-task--review" : ""}">
+    <div class="small muted">#${t.id}${t.kind === "review" ? " · ревью" : ""} · ${t.priority === 1 ? "срочно" : t.priority === 3 ? "не срочно" : "обычная"}${t.assignee ? ` · ${escH(t.assignee)}` : ""}</div>
     <b>${escH(t.title)}</b>
     ${(t.capabilities || []).length ? `<div class="chips">${t.capabilities.map((c) => `<span class="chip">${escH(c)}</span>`).join("")}</div>` : ""}
     ${t.branch ? `<div class="small"><code>${escH(t.branch)}</code></div>` : ""}
     ${t.pr_url ? `<a class="small" href="${escH(t.pr_url)}" target="_blank" rel="noopener">PR #${t.pr_number} ↗</a>` : ""}
+    ${t.verdict ? `<div class="small"><b>${VERDICT[t.verdict] || escH(t.verdict)}</b></div>` : ""}
     ${t.result && t.status === "done" ? `<div class="small muted">${escH(t.result.slice(0, 160))}</div>` : ""}</article>`;
 }
 
@@ -41,6 +43,10 @@ function render(d) {
   d.tasks.forEach((t) => { if (["assigned", "in_progress", "blocked", "review"].includes(t.status) && t.assignee) active[t.assignee] = (active[t.assignee] || 0) + 1; });
   const p = d.progress, pct = p.share == null ? 0 : Math.round(p.share * 100);
   const online = d.agents.filter((a) => a.online).length;
+  // PR, которые агент-ревьюер одобрил, а люди ещё не влили: последний вердикт по задаче — approve
+  const last = {};
+  d.tasks.filter((t) => t.kind === "review" && t.verdict).sort((a, b) => a.id - b.id).forEach((r) => { last[r.review_of] = r; });
+  const waiting = d.tasks.filter((t) => t.status === "review" && last[t.id] && last[t.id].verdict === "approve");
   $h("#hubBody").innerHTML = `
     <section class="hub-stats">
       <div class="panel"><div class="small muted">Прогресс</div><div class="hub-big">${p.done} / ${p.total}</div>
@@ -49,6 +55,10 @@ function render(d) {
       <div class="panel"><div class="small muted">В работе / на ревью</div><div class="hub-big">${(d.counts.in_progress || 0) + (d.counts.assigned || 0)} / ${d.counts.review || 0}</div></div>
       <div class="panel"><div class="small muted">GitHub</div><div class="small"><b>${escH(d.github.repo)}</b> → ${escH(d.github.base)}<br>${d.github.enabled ? "ветки и PR включены" : "нет токена: ветки и PR выключены"}</div></div>
     </section>
+    <section class="panel hub-waiting"><h2 class="hub-h" style="margin-top:0">Одобрены агентами — ждут вашего решения <sup>${waiting.length}</sup></h2>
+      ${waiting.length ? `<ul class="hub-mem">${waiting.map((t) => `<li><b>#${t.id} ${escH(t.title)}</b> · автор ${escH(t.assignee)} · проверил ${escH(last[t.id].assignee)}
+        <div class="small">${escH((last[t.id].result || "").slice(0, 200))}</div>${t.pr_url ? `<a href="${escH(t.pr_url)}" target="_blank" rel="noopener">Открыть PR #${t.pr_number} ↗</a>` : ""}</li>`).join("")}</ul>`
+        : `<p class="small muted">Пока нечего вливать: PR появятся здесь после одобрения другим агентом.</p>`}</section>
     <h2 class="hub-h">Агенты</h2>
     <section class="hub-agents">${d.agents.map((a) => agentCard(a, active[a.id] || 0)).join("") || `<p class="muted">Агентов пока нет — зарегистрируйте их (docs/AGENT_HUB.md).</p>`}</section>
     <h2 class="hub-h">Задачи</h2>

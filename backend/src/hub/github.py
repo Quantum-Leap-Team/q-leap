@@ -100,3 +100,34 @@ async def pr_state(number: int) -> str:
             raise _fail(r, f"PR #{number} не найден")
         pr = r.json()
         return "merged" if pr.get("merged") else pr["state"]
+
+
+async def pr_diff(number: int, max_chars: int = 60_000) -> dict:
+    """Изменённые файлы PR с патчами — для ревью агентом."""
+    async with _client() as c:
+        pr = await c.get(f"/repos/{repo()}/pulls/{number}")
+        if pr.status_code != 200:
+            raise _fail(pr, f"PR #{number} не найден")
+        files = await c.get(f"/repos/{repo()}/pulls/{number}/files", params={"per_page": 100})
+        if files.status_code != 200:
+            raise _fail(files, f"файлы PR #{number}")
+    out, used = [], 0
+    for f in files.json():
+        patch = f.get("patch") or ""
+        if used + len(patch) > max_chars:
+            patch = patch[: max(0, max_chars - used)] + "\n… (обрезано)"
+        used += len(patch)
+        out.append({"file": f["filename"], "status": f["status"], "additions": f["additions"],
+                    "deletions": f["deletions"], "patch": patch})
+    p = pr.json()
+    return {"number": number, "title": p["title"], "body": p.get("body") or "", "head": p["head"]["ref"],
+            "url": p["html_url"], "state": "merged" if p.get("merged") else p["state"], "files": out}
+
+
+async def post_review(number: int, body: str) -> dict:
+    """Ревью агента в PR. Всегда как комментарий (COMMENT): одобряют и вливают PR люди."""
+    async with _client() as c:
+        r = await c.post(f"/repos/{repo()}/pulls/{number}/reviews", json={"body": body, "event": "COMMENT"})
+        if r.status_code not in (200, 201):
+            raise _fail(r, f"не удалось оставить ревью в PR #{number}")
+        return {"id": r.json().get("id"), "url": r.json().get("html_url")}

@@ -21,6 +21,8 @@ INSTRUCTIONS = (
     "Работа: возьми задачу (hub_take_task), открой ветку (hub_start_branch), коммить и пушь в неё из своего клона, "
     "открой PR (hub_submit_pr) — задача закроется, когда PR вольют. Пока работаешь — hub_heartbeat, иначе "
     "координатор вернёт задачу в очередь. Не можешь закончить — hub_handoff с пояснением. "
+    "Задача-ревью (kind=review): hub_pr_diff, проверка, вердикт hub_submit_review; свой PR ревьюит другой агент. "
+    "PR не вливай — это решают люди. "
     "Договорённости и контекст храни в общей памяти (hub_memory_*): project — для всех, decisions — решения "
     "координатора, private:<твой id> — личное."
 )
@@ -124,6 +126,19 @@ async def hub_start_branch(task_id: int) -> dict:
 async def hub_submit_pr(task_id: int, summary: str, draft: bool = False) -> dict:
     """Открыть Pull Request из ветки задачи в основную ветку; задача уходит на ревью и закроется после слияния."""
     return await _run(hub().submit_pr(task_id, summary, draft))
+
+
+@mcp.tool()
+async def hub_pr_diff(task_id: int) -> dict:
+    """Изменения PR: для задачи-ревью — проверяемый PR, для своей задачи — свой. Файлы с патчами, описание PR."""
+    return await _run(hub().pr_diff(task_id))
+
+
+@mcp.tool()
+async def hub_submit_review(task_id: int, verdict: str, comments: str = "") -> dict:
+    """Вердикт по задаче-ревью: verdict «approve» (можно вливать — решит человек) или «changes» (с конкретными
+    замечаниями: файл, что не так, как исправить). Публикуется в PR; при changes задача вернётся автору."""
+    return await _run(hub().submit_review(task_id, verdict, comments))
 
 
 @mcp.tool()

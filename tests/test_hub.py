@@ -27,6 +27,7 @@ class FakeGitHub:
     def __init__(self):
         self.refs = {"main": "a" * 40}
         self.pulls = {}
+        self.reviews = []
 
     def handler(self, req: httpx.Request) -> httpx.Response:
         path, m = req.url.path, req.method
@@ -44,10 +45,18 @@ class FakeGitHub:
             body = json.loads(req.content)
             n = len(self.pulls) + 1
             self.pulls[n] = {"number": n, "html_url": f"https://github.com/o/r/pull/{n}", "head": body["head"],
-                             "state": "open", "merged": False}
+                             "title": body["title"], "body": body["body"], "state": "open", "merged": False}
             return httpx.Response(201, json=self.pulls[n])
+        if m == "GET" and path.endswith("/files"):
+            return httpx.Response(200, json=[{"filename": "backend/src/api/main.py", "status": "modified", "additions": 3,
+                                              "deletions": 0, "patch": "@@ +limit = 10"}])
+        if m == "POST" and path.endswith("/reviews"):
+            n = int(path.split("/pulls/")[1].split("/")[0])
+            self.reviews.append((n, json.loads(req.content)))
+            return httpx.Response(200, json={"id": len(self.reviews), "html_url": f"https://github.com/o/r/pull/{n}#r"})
         if m == "GET" and "/pulls/" in path:
-            return httpx.Response(200, json=self.pulls[int(path.rsplit("/", 1)[1])])
+            pr = self.pulls[int(path.rsplit("/", 1)[1])]
+            return httpx.Response(200, json={**pr, "head": {"ref": pr["head"]}})
         return httpx.Response(404, json={"message": f"{m} {path}"})
 
 
@@ -154,6 +163,96 @@ class HubFlowTests(unittest.TestCase):
         found = {(x["scope"], x["key"]) for x in self.call("mu-codex", "GET", "/memory?q=")["items"]}
         self.assertIn(("decisions", "db"), found)
         self.assertNotIn(("private:eva-claude", "todo"), found)
+
+    def test_peer_review_round_trip(self):
+        t = self.call("eva-claude", "POST", "/tasks", {"title": "Peer review flow"})
+        self.call("eva-claude", "POST", f"/tasks/{t['id']}/take")
+        self.call("eva-claude", "POST", f"/tasks/{t['id']}/branch")
+        pr = self.call("eva-claude", "POST", f"/tasks/{t['id']}/pr", {"summary": "Сделано"})
+        reviews = [x for x in self.call("lead", "GET", "/tasks")["items"] if x["kind"] == "review" and x["review_of"] == t["id"]]
+        self.assertEqual(len(reviews), 1)                                       # ревью создано само
+        r = reviews[0]
+        self.call("eva-claude", "POST", f"/tasks/{r['id']}/take", status=409)   # свой PR не ревьюит
+        self.call("mu-codex", "POST", f"/tasks/{r['id']}/take")
+        diff = self.call("mu-codex", "GET", f"/tasks/{r['id']}/diff")
+        self.assertEqual((diff["number"], diff["files"][0]["file"]), (pr["pr_number"], "backend/src/api/main.py"))
+        self.call("mu-codex", "POST", f"/tasks/{r['id']}/complete", {"result": "ok"}, status=409)   # только вердиктом
+        self.call("mu-codex", "POST", f"/tasks/{r['id']}/review", {"verdict": "changes", "comments": "мало"}, status=400)
+        self.call("mu-codex", "POST", f"/tasks/{r['id']}/review",
+                  {"verdict": "changes", "comments": "main.py: лимит захардкожен, вынесите в настройку"})
+        self.assertEqual(self.call("lead", "GET", f"/tasks/{t['id']}")["status"], "in_progress")   # вернулась автору
+        self.assertTrue(any("лимит захардкожен" in m["body"] for m in self.call("eva-claude", "GET", "/messages/inbox")["items"]))
+        n, posted = self.gh.reviews[-1]
+        self.assertEqual((n, posted["event"]), (pr["pr_number"], "COMMENT"))     # одобряют и вливают люди
+        self.assertIn("mu-codex", posted["body"])
+        self.call("eva-claude", "POST", f"/tasks/{t['id']}/pr", {"summary": "Исправлено по ревью"})
+        again = [x for x in self.call("lead", "GET", "/tasks?status=open")["items"] if x["review_of"] == t["id"]]
+        self.assertEqual(len(again), 1)                                         # повторное ревью после правок
+        self.call("mu-codex", "POST", f"/tasks/{again[0]['id']}/take")
+        self.call("mu-codex", "POST", f"/tasks/{again[0]['id']}/review", {"verdict": "approve"})
+        self.assertEqual(self.call("lead", "GET", f"/tasks/{t['id']}")["status"], "review")       # ждёт человека
+
+    def test_coordinator_never_assigns_review_to_author(self):
+        t = self.call("mu-codex", "POST", "/tasks", {"title": "Author check"})
+        self.call("mu-codex", "POST", f"/tasks/{t['id']}/take")
+        self.call("mu-codex", "POST", f"/tasks/{t['id']}/branch")
+        self.call("mu-codex", "POST", f"/tasks/{t['id']}/pr", {"summary": "Сделано"})
+        for _ in range(3):
+            self.call("lead", "POST", "/coordinator/run")
+        r = next(x for x in self.call("lead", "GET", "/tasks")["items"] if x["review_of"] == t["id"])
+        self.assertNotEqual(r["assignee"], "mu-codex")
+
+    def test_glm_adapter_reviews_then_proposes_idea(self):
+        """Адаптер: ревью назначенного PR (diff → вердикт), затем без задач — одна идея улучшения задачей."""
+        from backend.src.hub.adapters.openai_agent import OpenAIAgent, Repo
+        from backend.src.hub.client import HubClient
+        reg = self.client.post("/api/hub/agents", headers=self.h(ADMIN), json={"id": "glm-solo", "name": "GLM", "kind": "glm",
+                                                                             "owner": "mu", "role": "coordinator"})
+        self.tokens["glm-solo"] = reg.json()["token"]
+        t = self.call("eva-claude", "POST", "/tasks", {"title": "Adapter review target"})
+        self.call("eva-claude", "POST", f"/tasks/{t['id']}/take")
+        self.call("eva-claude", "POST", f"/tasks/{t['id']}/branch")
+        self.call("eva-claude", "POST", f"/tasks/{t['id']}/pr", {"summary": "Сделано"})
+        r = next(x for x in self.call("lead", "GET", "/tasks?status=open")["items"] if x["review_of"] == t["id"])
+        self.call("lead", "POST", f"/tasks/{r['id']}/handoff", {"to": "glm-solo", "note": "Проверь, пожалуйста"})
+        script = {"review": [("hub_pr_diff", {"task_id": r["id"]}), ("hub_submit_review", {"task_id": r["id"], "verdict": "approve"})],
+                  "idea": [("hub_tasks", {"status": "open"}), ("hub_create_task", {"title": "Тест на лимит запросов",
+                                                                                 "description": "Нет теста — добавить"})]}
+
+        async def run():
+            hub = HubClient("http://hub.test", self.tokens["glm-solo"])
+            hub._http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://hub.test/api/hub",
+                                          headers={"Authorization": f"Bearer {self.tokens['glm-solo']}"})
+            agent = OpenAIAgent(hub, Repo(None), api_key="x")
+            await agent.setup()
+            agent.propose_ideas = True
+
+            async def fake_chat(messages):
+                plan = script["idea" if "Назначенных задач нет" in messages[1]["content"] else "review"]
+                name, args = plan[min(sum(m["role"] == "tool" for m in messages), len(plan) - 1)]
+                return {"role": "assistant", "content": None, "tool_calls": [
+                    {"id": f"c{len(messages)}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]}
+            agent._chat = fake_chat
+            first = await agent.run_once()
+            second = await agent.run_once()
+            await hub.close()
+            return first, second
+        first, second = asyncio.run(run())
+        self.assertEqual(first, [{"task": r["id"], "finished_by": "hub_submit_review", "steps": 2}])
+        self.assertEqual(second[0]["finished_by"], "hub_create_task")
+        self.assertEqual(self.call("lead", "GET", f"/tasks/{r['id']}")["verdict"], "approve")
+        self.assertTrue(any(x["title"] == "Тест на лимит запросов" and x["created_by"] == "glm-solo"
+                            for x in self.call("lead", "GET", "/tasks")["items"]))
+
+    def test_task_limits(self):
+        import backend.src.hub.tasks as hub_tasks
+        old = os.environ.get("HUB_MAX_NEW_TASKS_PER_DAY")
+        os.environ["HUB_MAX_NEW_TASKS_PER_DAY"] = "0"
+        try:
+            self.call("anyone", "POST", "/tasks", {"title": "ещё идея"}, status=429)
+        finally:
+            os.environ.pop("HUB_MAX_NEW_TASKS_PER_DAY") if old is None else os.environ.__setitem__("HUB_MAX_NEW_TASKS_PER_DAY", old)
+        self.assertEqual(hub_tasks.max_new_per_day(), 8)
 
     def test_agent_without_labels_takes_any_task(self):
         t = self.call("lead", "POST", "/tasks", {"title": "Задача с меткой", "capabilities": ["frontend"]})

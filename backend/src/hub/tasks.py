@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -29,6 +30,18 @@ from .messaging import send
 STATUSES = ("open", "assigned", "in_progress", "blocked", "review", "done", "failed", "cancelled")
 ACTIVE = ("assigned", "in_progress", "blocked", "review")
 LEASE = timedelta(minutes=30)
+VERDICTS = {"approve": "✅ одобрено, ждёт человека", "changes": "✋ нужны правки"}
+SYSTEM_AUTHORS = ("hub", "admin")  # задачи хаба и администратора не ограничиваются лимитами
+
+
+def max_new_per_day() -> int:
+    """Сколько задач агент может поставить за сутки (идеи улучшений не превращаются в поток)."""
+    return int(os.environ.get("HUB_MAX_NEW_TASKS_PER_DAY", "8"))
+
+
+def max_open() -> int:
+    """Потолок очереди: открытых и назначенных задач (без ревью). Выше — новые задачи не принимаются."""
+    return int(os.environ.get("HUB_MAX_OPEN_TASKS", "15"))
 # переходы, которые исполнитель делает сам через update_status (остальные — отдельными действиями)
 MANUAL = {"in_progress": {"blocked", "failed"}, "blocked": {"in_progress", "failed"}, "review": {"in_progress"}}
 
@@ -41,7 +54,8 @@ def view(t: HubTask) -> dict:
     iso = lambda d: d.isoformat(timespec="seconds") if d else None  # noqa: E731
     return {"id": t.id, "title": t.title, "description": t.description, "status": t.status, "priority": t.priority,
             "capabilities": t.capabilities or [], "created_by": t.created_by, "assignee": t.assignee,
-            "parent_id": t.parent_id, "branch": t.branch, "pr_number": t.pr_number, "pr_url": t.pr_url,
+            "parent_id": t.parent_id, "kind": t.kind or "task", "review_of": t.review_of, "verdict": t.verdict,
+            "branch": t.branch, "pr_number": t.pr_number, "pr_url": t.pr_url,
             "result": t.result, "lease_until": iso(t.lease_until), "created_at": iso(t.created_at),
             "updated_at": iso(t.updated_at)}
 
@@ -51,6 +65,12 @@ async def _load(s, task_id: int) -> HubTask:
     if not t:
         raise HubError(f"Задача #{task_id} не найдена", 404)
     return t
+
+
+async def _author(s, review: HubTask) -> Optional[str]:
+    """Автор проверяемой работы — исполнитель задачи, PR которой ревьюят."""
+    src = await s.get(HubTask, review.review_of) if review.review_of else None
+    return src.assignee if src else None
 
 
 def _owner_or_coordinator(agent: dict, t: HubTask) -> None:
@@ -71,6 +91,8 @@ async def create(agent: dict, title: str, description: str = "", priority: int =
     if assignee and assignee != agent["id"]:
         require(agent, "assign")
     async with session() as s:
+        if agent["id"] not in SYSTEM_AUTHORS:
+            await _check_limits(s, agent["id"])
         if assignee:
             target = await s.get(HubAgent, assignee)
             if not target or not can({"role": target.role}, "take_task"):
@@ -87,6 +109,18 @@ async def create(agent: dict, title: str, description: str = "", priority: int =
         if assignee and assignee != agent["id"]:
             await _log(s, agent["id"], t, "назначена вам", recipient=assignee, kind="handoff")
         return view(t)
+
+
+async def _check_limits(s, agent_id: str) -> None:
+    since = _now() - timedelta(days=1)
+    mine = await s.scalar(select(func.count()).select_from(HubTask).where(
+        HubTask.created_by == agent_id, HubTask.created_at >= since, HubTask.kind == "task"))
+    if mine >= max_new_per_day():
+        raise HubError(f"Лимит: не больше {max_new_per_day()} новых задач в сутки на агента. Доделайте и проверьте текущие", 429)
+    queue = await s.scalar(select(func.count()).select_from(HubTask).where(
+        HubTask.status.in_(("open", "assigned")), HubTask.kind == "task"))
+    if queue >= max_open():
+        raise HubError(f"Очередь полна ({queue} задач): сначала возьмите или проверьте существующие", 429)
 
 
 async def list_tasks(status: Optional[str] = None, assignee: Optional[str] = None, limit: int = 200) -> list[dict]:
@@ -115,6 +149,8 @@ async def take(agent: dict, task_id: int) -> dict:
             return view(t)
         if t.status not in ("open", "assigned") or (t.assignee and t.assignee != agent["id"]):
             raise HubError(f"Задача #{t.id} уже {t.status} у {t.assignee}", 409)
+        if t.kind == "review" and await _author(s, t) == agent["id"]:
+            raise HubError("Свой PR проверяет другой агент", 409)
         if not fits(agent["capabilities"], t.capabilities):
             missing = set(t.capabilities or []) - set(agent["capabilities"])
             raise HubError(f"Для задачи нужны умения: {', '.join(sorted(missing))}", 409)
@@ -205,7 +241,24 @@ async def submit_pr(agent: dict, task_id: int, summary: str, draft: bool = False
         t.pr_number, t.pr_url, t.status, t.result, t.updated_at = pr["number"], pr["url"], "review", summary or t.result, _now()
         t.lease_until = _now() + LEASE
         await _log(s, agent["id"], t, f"PR #{pr['number']} на ревью: {pr['url']}")
+        await _open_review(s, t)
         return {**view(t), "pr": pr}
+
+
+async def _open_review(s, t: HubTask) -> None:
+    """Задача-ревью для другого агента; повторно — после исправлений по замечаниям."""
+    busy = await s.scalar(select(func.count()).select_from(HubTask).where(
+        HubTask.review_of == t.id, HubTask.status.in_(("open", "assigned", "in_progress"))))
+    if busy:
+        return
+    r = HubTask(title=f"Ревью PR #{t.pr_number}: {t.title}"[:200], kind="review", review_of=t.id, created_by="hub",
+                description=(f"Проверь PR {t.pr_url} (задача #{t.id}, автор {t.assignee}). Получи изменения: hub_pr_diff, "
+                             "проверь корректность, тесты и соответствие задаче; вердикт — hub_submit_review "
+                             "(approve или changes с конкретными замечаниями)."),
+                priority=t.priority, capabilities=[], status="open", created_at=_now(), updated_at=_now())
+    s.add(r)
+    await s.flush()
+    await _log(s, "hub", r, f"нужно ревью PR #{t.pr_number} от агента, кроме {t.assignee}")
 
 
 async def complete(agent: dict, task_id: int, result: str) -> dict:
@@ -215,6 +268,8 @@ async def complete(agent: dict, task_id: int, result: str) -> dict:
         _owner_or_coordinator(agent, t)
         if t.branch:
             raise HubError("У задачи есть ветка: откройте PR (submit_pr) — задача закроется, когда его вольют", 409)
+        if t.kind == "review":
+            raise HubError("Ревью завершается вердиктом: submit_review (approve или changes)", 409)
         if t.status not in ("in_progress", "blocked"):
             raise HubError(f"Задача #{t.id} в статусе {t.status}", 409)
         if not (result or "").strip():
@@ -238,3 +293,46 @@ async def counts() -> dict:
     async with session() as s:
         rows = (await s.execute(select(HubTask.status, func.count()).group_by(HubTask.status))).all()
         return {st: n for st, n in rows}
+
+
+async def pr_diff(agent: dict, task_id: int) -> dict:
+    """Изменения PR: для задачи-ревью — проверяемого PR, для обычной задачи — её собственного."""
+    async with session() as s:
+        t = await _load(s, task_id)
+        src = await s.get(HubTask, t.review_of) if t.kind == "review" else t
+        if not src or not src.pr_number:
+            raise HubError(f"У задачи #{task_id} нет PR", 409)
+        number = src.pr_number
+    return await github.pr_diff(number)
+
+
+async def submit_review(agent: dict, task_id: int, verdict: str, comments: str) -> dict:
+    """Вердикт ревьюера: публикуется в PR комментарием; «changes» возвращает задачу автору с замечаниями."""
+    if verdict not in VERDICTS:
+        raise HubError("verdict: approve или changes")
+    comments = (comments or "").strip()
+    if verdict == "changes" and len(comments) < 10:
+        raise HubError("Для «changes» нужны конкретные замечания")
+    async with session() as s:
+        r = await _load(s, task_id)
+        if r.kind != "review" or r.assignee != agent["id"] or r.status != "in_progress":
+            raise HubError("Вердикт выносит ревьюер, взявший задачу-ревью в работу", 409)
+        src = await _load(s, r.review_of)
+        number = src.pr_number
+    posted = None
+    if number and github.enabled():
+        body = f"**Ревью агента {agent['id']}: {VERDICTS[verdict]}**\n\n{comments or 'Замечаний нет.'}"
+        posted = await github.post_review(number, body)
+    async with session() as s:
+        r = await _load(s, task_id)
+        src = await _load(s, r.review_of)
+        r.status, r.verdict, r.result, r.lease_until, r.updated_at = "done", verdict, comments, None, _now()
+        await _log(s, agent["id"], r, f"вердикт: {VERDICTS[verdict]}")
+        if verdict == "changes" and src.status == "review":
+            src.status, src.lease_until, src.updated_at = "in_progress", _now() + LEASE, _now()
+            await _log(s, agent["id"], src, f"нужны правки по ревью {agent['id']}: {comments}", recipient=src.assignee,
+                       kind="handoff")
+        elif verdict == "approve":
+            await _log(s, agent["id"], src, f"PR #{src.pr_number} одобрен {agent['id']} — ждёт решения человека",
+                       recipient=src.assignee)
+        return {**view(r), "github_review": posted}

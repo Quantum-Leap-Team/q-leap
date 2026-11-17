@@ -1030,3 +1030,5 @@ h3.col-title { display: flex; align-items: center; gap: 8px; font-size: 14px; fo
 .hub-msg--handoff { border-left: 3px solid var(--violet, #7B61FF); }
 .hub-msg--system { border-left: 3px solid #D98A00; }
 @media (max-width: 900px) { .hub-split { grid-template-columns: 1fr; } .hub-board { grid-template-columns: repeat(6, 220px); } }
+.hub-task--review { border-left: 3px solid var(--violet, #7B61FF); }
+.hub-waiting { margin-top: var(--sp-4); }
