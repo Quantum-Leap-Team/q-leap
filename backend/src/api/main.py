@@ -15,10 +15,13 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..db import migrate
+from ..hub import coordinator as hub_coordinator
+from ..hub.agents import HubError
+from .routes import hub as hub_routes
 from .routes import v2
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
@@ -33,7 +36,9 @@ async def lifespan(_app: FastAPI):
     asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=THREAD_POOL, thread_name_prefix="qleap"))
     await migrate.upgrade()
     await asyncio.to_thread(_warmup)
+    hub_loop = asyncio.create_task(hub_coordinator.loop())  # координатор хаба агентов (HUB_COORDINATOR_SEC)
     yield
+    hub_loop.cancel()
 
 
 app = FastAPI(
@@ -70,6 +75,12 @@ async def access_scope(request, call_next):
 
 
 app.include_router(v2.router, prefix="/api/v2", tags=["v2: персональная лента и агент"])
+app.include_router(hub_routes.router, prefix="/api/hub", tags=["hub: агенты команды"])
+
+
+@app.exception_handler(HubError)
+async def hub_error(_request, exc: HubError):
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
 
 # --------------------------------------------------------------------------- #
@@ -119,18 +130,25 @@ async def health():
 @app.get("/", response_class=HTMLResponse, tags=["frontend"])
 async def index():
     """Главная страница — UI в стилистике Альфа-Бизнеса."""
-    index_path = STATIC_DIR / "index.html"
-    if not index_path.exists():
-        return HTMLResponse(
-            "<h1>Backend OK</h1><p>Static index.html не найден.</p>",
-            status_code=200,
-        )
-    html = index_path.read_text(encoding="utf-8")
+    return _page("index.html")
+
+
+@app.get("/hub", response_class=HTMLResponse, tags=["frontend"])
+async def hub_dashboard():
+    """Dashboard хаба агентов команды: агенты, задачи, сообщения, общая память, прогресс."""
+    return _page("hub.html")
+
+
+def _page(name: str) -> HTMLResponse:
+    path = STATIC_DIR / name
+    if not path.exists():
+        return HTMLResponse(f"<h1>Backend OK</h1><p>Static {name} не найден.</p>", status_code=200)
+    html = path.read_text(encoding="utf-8")
     # Версия по времени изменения файлов: после обновления кода браузер не использует старые CSS/JS из кеша.
-    for name in ["styles.css", *(f"js/{p.name}" for p in sorted((STATIC_DIR / "js").glob("*.js")))]:
-        f = STATIC_DIR / name
+    for asset in ["styles.css", *(f"js/{p.name}" for p in sorted((STATIC_DIR / "js").glob("*.js")))]:
+        f = STATIC_DIR / asset
         if f.exists():
-            html = html.replace(f"/static/{name}", f"/static/{name}?v={int(f.stat().st_mtime)}")
+            html = html.replace(f"/static/{asset}", f"/static/{asset}?v={int(f.stat().st_mtime)}")
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
