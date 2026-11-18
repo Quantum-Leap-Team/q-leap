@@ -35,7 +35,11 @@ class UserAccessTests(unittest.TestCase):
             self.assertEqual(cm.exception.status_code, 403)
         finally:
             api_deps.ACCESS_SCOPE.reset(token)
-        api_deps.check_company(other)  # демо-режим: вся база
+        token = api_deps.ACCESS_SCOPE.set("all")
+        try:
+            api_deps.check_company(other)  # демо-режим: вся база
+        finally:
+            api_deps.ACCESS_SCOPE.reset(token)
 
     def test_portfolio_groups_event_across_companies(self):
         p = helpers.run(api_companies.portfolio(period="all", demo=True, limit=30))

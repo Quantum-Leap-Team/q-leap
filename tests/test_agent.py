@@ -13,6 +13,7 @@ from backend.src.core.news_service import all_events
 from backend.src.core.research import get_research
 from backend.src.agent import insight_service
 from backend.src.api.routes.v2 import insights as api_insights
+from backend.src.api.routes.v2 import deps as api_deps
 
 
 class ResearchTests(unittest.TestCase):
@@ -74,6 +75,7 @@ class TwoPhaseInsightTests(unittest.TestCase):
 
         orig = insight_service.AgentLLM
         insight_service.AgentLLM = SlowLLM
+        scope = api_deps.ACCESS_SCOPE.set("all")
         try:
             uid = get_store().profiles.index[0]
             ev = next(e for e in all_events(include_demo=False) if e["factors"])
@@ -89,6 +91,7 @@ class TwoPhaseInsightTests(unittest.TestCase):
             self.assertEqual(load_insight(draft["id"])["status"], "final")
             self.assertEqual(load_insight(draft["id"])["id"], draft["id"])
         finally:
+            api_deps.ACCESS_SCOPE.reset(scope)
             insight_service.AgentLLM = orig
 
 

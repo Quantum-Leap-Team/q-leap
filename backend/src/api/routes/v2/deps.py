@@ -20,7 +20,7 @@ from ....core.users import find_user
 UID_RE = re.compile(r"^U_\d{1,9}$")
 
 # Заголовок X-Qleap-Scope: «mine» — только свои компании, «all» — демо-режим жюри (вся база).
-ACCESS_SCOPE: contextvars.ContextVar[str] = contextvars.ContextVar("qleap_scope", default="all")
+ACCESS_SCOPE: contextvars.ContextVar[str] = contextvars.ContextVar("qleap_scope", default="mine")
 # Логин из токена запроса; ставит middleware в api/main.py.
 CURRENT_USER: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("qleap_user", default=None)
 
