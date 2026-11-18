@@ -150,7 +150,7 @@ async function renderInsight(view, d) {
         <div class="panel">
           <div class="panel__title">Уверенность в выводе</div>
           <div class="conf"><span class="conf__level">${CONF[d.confidence.level]}</span><span class="muted">${Math.round(d.confidence.score * 100)}/100</span></div>
-          <div class="small muted">${d.mode === "llm" ? "Подготовлено AI, проверено критиком" : "Подготовлено аналитиком на правилах"}${d.from_snapshot ? " · сохранённый ответ модели (режим без ключа)" : ""}</div>
+          <div class="small muted">${d.mode === "llm" ? "Подготовлено AI, проверено критиком" : "Подготовлено аналитиком на правилах"}</div>
           <details class="fold"><summary>На чём держится оценка</summary><ul>${d.confidence.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></details>
         </div>
         <div class="panel graph">

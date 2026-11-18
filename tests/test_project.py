@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 class ProjectImportsTests(unittest.TestCase):
     def test_scripts_and_tests_import_existing_names(self):
         broken = []
-        for path in sorted((ROOT / "scripts").glob("*.py")) + sorted((ROOT / "tests").glob("*.py")):
+        for path in [p for d in ("scripts", "tests", "archive/scripts") for p in sorted((ROOT / d).glob("*.py"))]:
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if not (isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("backend")):
                     continue

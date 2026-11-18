@@ -7,12 +7,12 @@ OCR 9 PDF-отчётов ЦМИ (Приложение 2 кейса Альфа-Х
   2. Прогоняет Tesseract (rus+eng) через pytesseract
   3. Сохраняет:
      - data/cmi_text/<stem>.txt        — чистый текст
-     - data/cmi_text/<stem>.json      — метаданные + текст по страницам
+     - archive/data/cmi_ocr/<stem>.json — метаданные + текст по страницам (служебное)
      - data/cmi_text/_index.json      — сводный индекс всех отчётов
 
 Запуск:
-  python scripts/ocr_cmi_reports.py
-  python scripts/ocr_cmi_reports.py --dpi 300 --only Бонд_Бриф
+  python archive/scripts/ocr_cmi_reports.py
+  python archive/scripts/ocr_cmi_reports.py --dpi 300 --only Бонд_Бриф
 """
 
 from __future__ import annotations
@@ -33,9 +33,10 @@ from PIL import Image
 # Конфигурация
 # --------------------------------------------------------------------------- #
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 UPLOAD_DIR = PROJECT_ROOT / "upload"
 OUTPUT_DIR = PROJECT_ROOT / "data" / "cmi_text"
+OCR_META_DIR = PROJECT_ROOT / "archive" / "data" / "cmi_ocr"  # служебные данные OCR по каждому отчёту
 TESSDATA_DIR = PROJECT_ROOT / "tessdata"
 
 # 9 аналитических PDF ЦМИ (Приложение 2).
@@ -178,7 +179,7 @@ def main() -> int:
             continue
 
         out_txt = OUTPUT_DIR / f"{pdf_path.stem}.txt"
-        out_json = OUTPUT_DIR / f"{pdf_path.stem}.json"
+        out_json = OCR_META_DIR / f"{pdf_path.stem}.json"
         if out_txt.exists() and out_json.exists() and not args.rewrite:
             print(f"[SKIP] {name} (уже обработан, используйте --rewrite для перезапуска)")
             # Перечитаем индексную запись из кеша.
