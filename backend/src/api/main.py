@@ -72,6 +72,7 @@ async def access_scope(request, call_next):
 app.include_router(v2.router, prefix="/api/v2", tags=["v2: персональная лента и агент"])
 
 
+
 # --------------------------------------------------------------------------- #
 # Health + статика
 # --------------------------------------------------------------------------- #
@@ -119,18 +120,19 @@ async def health():
 @app.get("/", response_class=HTMLResponse, tags=["frontend"])
 async def index():
     """Главная страница — UI в стилистике Альфа-Бизнеса."""
-    index_path = STATIC_DIR / "index.html"
-    if not index_path.exists():
-        return HTMLResponse(
-            "<h1>Backend OK</h1><p>Static index.html не найден.</p>",
-            status_code=200,
-        )
-    html = index_path.read_text(encoding="utf-8")
+    return _page("index.html")
+
+
+def _page(name: str) -> HTMLResponse:
+    path = STATIC_DIR / name
+    if not path.exists():
+        return HTMLResponse(f"<h1>Backend OK</h1><p>Static {name} не найден.</p>", status_code=200)
+    html = path.read_text(encoding="utf-8")
     # Версия по времени изменения файлов: после обновления кода браузер не использует старые CSS/JS из кеша.
-    for name in ["styles.css", *(f"js/{p.name}" for p in sorted((STATIC_DIR / "js").glob("*.js")))]:
-        f = STATIC_DIR / name
+    for asset in ["styles.css", *(f"js/{p.name}" for p in sorted((STATIC_DIR / "js").glob("*.js")))]:
+        f = STATIC_DIR / asset
         if f.exists():
-            html = html.replace(f"/static/{name}", f"/static/{name}?v={int(f.stat().st_mtime)}")
+            html = html.replace(f"/static/{asset}", f"/static/{asset}?v={int(f.stat().st_mtime)}")
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 

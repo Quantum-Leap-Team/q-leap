@@ -82,6 +82,7 @@ def _feed(url, tag, trust, title=None, category="business", home=None, **kw):
             "home": home, **kw}
 
 
+_GEO_OFF = "закрыт для зарубежных IP; на сервере в РФ — QLEAP_ENABLED_FEEDS"
 _VED = "https://www.vedomosti.ru"
 _KOM = "https://www.kommersant.ru"
 RSS_FEEDS = {
@@ -95,23 +96,22 @@ RSS_FEEDS = {
     "government": _feed("http://government.ru/all/rss/", "Правительство РФ", "official", "Правительство России",
                         "regulator", "http://government.ru", alt=["http://government.ru/news/rss/"]),
     "kremlin": _feed("http://kremlin.ru/events/all/feed", "Президент России", "official", "Президент России — события",
-                     "regulator", "http://kremlin.ru", enabled=False,
-                     off_reason="много протокольных новостей; включается при необходимости"),
-    "regulation": _feed("https://regulation.gov.ru/rss", "Проекты НПА", "official", "Проекты НПА (regulation.gov.ru)",
-                        "regulator", "https://regulation.gov.ru", alt=["https://regulation.gov.ru/projects/rss"],
-                        enabled=False),
+                     "regulator", "http://kremlin.ru", strict=True),
+    "regulation": _feed("https://regulation.gov.ru/api/public/rss", "Проекты НПА", "official",
+                        "Проекты НПА (regulation.gov.ru)", "regulator", "https://regulation.gov.ru", strict=True, npa=True),
     "minfin_news": _feed("https://minfin.gov.ru/common/rss/", "Минфин", "official", category="regulator",
-                         home="https://minfin.gov.ru", alt=["https://minfin.gov.ru/ru/press-center/?rss=Y"], enabled=False),
+                         home="https://minfin.gov.ru", alt=["https://minfin.gov.ru/ru/press-center/?rss=Y"], enabled=False,
+                         off_reason=_GEO_OFF),
     "economy": _feed("https://www.economy.gov.ru/material/news/rss/", "Минэкономразвития", "official",
-                     category="regulator", home="https://www.economy.gov.ru", enabled=False),
+                     category="regulator", home="https://www.economy.gov.ru", enabled=False, off_reason=_GEO_OFF),
     "minpromtorg": _feed("https://minpromtorg.gov.ru/press-centre/news/rss/", "Минпромторг", "official",
-                         category="regulator", home="https://minpromtorg.gov.ru", enabled=False),
+                         category="regulator", home="https://minpromtorg.gov.ru", enabled=False, off_reason=_GEO_OFF),
     "mcx": _feed("https://mcx.gov.ru/press-service/news/rss/", "Минсельхоз", "official", category="regulator",
-                 home="https://mcx.gov.ru", enabled=False),
+                 home="https://mcx.gov.ru", enabled=False, off_reason="адрес RSS не найден (404)"),
     "fas": _feed("https://fas.gov.ru/news.rss", "ФАС", "official", category="regulator", home="https://fas.gov.ru",
-                 enabled=False),
+                 enabled=False, off_reason=_GEO_OFF),
     "rosstat": _feed("https://rosstat.gov.ru/folder/313/rss", "Росстат", "official", category="statistics",
-                     home="https://rosstat.gov.ru", enabled=False),
+                     home="https://rosstat.gov.ru", enabled=False, off_reason=_GEO_OFF),
     # ---- Информагентства ----
     "interfax": _feed("https://www.interfax.ru/rss.asp", "Интерфакс", "agency", home="https://www.interfax.ru"),
     "tass": _feed("https://tass.ru/rss/v2.xml", "ТАСС", "agency", home="https://tass.ru"),
@@ -216,6 +216,20 @@ def _parse_feed(raw: bytes):
     return cut if cut.entries else parsed
 
 
+_MONTHS = {m: i for i, m in enumerate(("january", "february", "march", "april", "may", "june", "july", "august",
+                                       "september", "october", "november", "december"), 1)}
+_NPA_DATE = re.compile(r"Дата создания:\s*(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})")
+_NPA_DROP = re.compile(r"^\s*(?:ID проекта|Разработчик):.*$", re.M)
+
+
+def _npa_entry(title: str, summary: str, published: Optional[str]) -> tuple[str, str, Optional[str]]:
+    m = _NPA_DATE.search(summary)
+    if not published and m and m.group(2).lower() in _MONTHS:
+        published = datetime(int(m.group(3)), _MONTHS[m.group(2).lower()], int(m.group(1))).isoformat()
+    summary = _NPA_DROP.sub("", _NPA_DATE.sub("", summary))
+    return " ".join(title.split()), " ".join(summary.split()), published
+
+
 def parse_one_feed(
     source_id: str, feed_config: dict, timeout: int = 15
 ) -> list[NewsItem]:
@@ -288,6 +302,8 @@ def parse_one_feed(
                 pass
         elif entry.get("published"):
             published = entry["published"]
+        if feed_config.get("npa"):
+            title, summary, published = _npa_entry(title, summary, published)
 
         if not title:
             continue
