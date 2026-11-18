@@ -33,6 +33,43 @@ class EventTests(unittest.TestCase):
         self.assertIn("labor", {f["factor"] for f in classify("Компании увеличили ФОТ на 15%", "")["factors"]})
         self.assertIn("tax_burden", {f["factor"] for f in classify("Ставку НДС повысят до 22%", "")["factors"]})
 
+    def test_common_words_are_not_business_signals(self):
+        # каждое — найденное на реальных новостях ложное срабатывание словаря
+        for text in ("Выручка выросла по сравнению с аналогичным периодом",  # «налог» в «аналог»
+                     "Школы перевели на дистант в связи с угрозой атаки",       # «связи» — не телеком
+                     "Возбуждено уголовное дело",                              # «угол» — не уголь
+                     "МВД предупредило о мошенничестве при оформлении загранпаспортов",  # «порт»
+                     "Чернышенко: спорт — основа международного сотрудничества",
+                     "Главной темой форума стали российско-американские отношения",  # «стали» — глагол
+                     "МВФ может предоставить Украине 35 миллиардов долларов",  # сумма, а не курс
+                     "Сборная России выиграла матч", "Спортсменка взяла золотую медаль",
+                     "Он хотел уехать в отпуск", "Завтра в Москве облачно", "Ситуация складывается непросто",
+                     "Совет директоров компании рекомендовал дивиденды", "Компания выпустила бюджетный смартфон",
+                     "Сахарный диабет: новые методы лечения", "Контейнер для мусора поставили во дворе"):
+            ev = classify(text, "")
+            self.assertEqual((ev["factors"], ev["sectors"], ev["okved_prefixes"]), ([], [], []), text)
+
+    def test_important_terms_are_recognised(self):
+        cases = {"МРОТ проиндексируют на 20%": "labor", "Ставка RUONIA снизилась": "key_rate",
+                 "Банк России по итогам заседания совета директоров сохранил ставку": "key_rate",
+                 "Банк России повысил макропруденциальные надбавки": "fin_regulation",
+                 "Страховые взносы для МСП вырастут": "tax_burden", "Минфин изменил демпфер для нефтяников": "oil_gas",
+                 "ФНБ профинансирует проект": "budget", "SWIFT отключил банк": "sanctions",
+                 "США отозвали генеральную лицензию на сделки": "sanctions", "Засуха уничтожила урожай": "agri",
+                 "Пошлина на стальной прокат": "metals", "Цены на золото обновили рекорд": "gold",
+                 "Рубль ослаб на торгах": "fx_rub", "Хакеры украли данные во время кибератаки": "digital"}
+        for text, factor in cases.items():
+            self.assertIn(factor, {f["factor"] for f in classify(text, "")["factors"]}, text)
+        self.assertNotIn("tariffs", {f["factor"] for f in classify("Тарифы на импорт из Китая", "")["factors"]})
+        self.assertNotIn("import_costs", {f["factor"] for f in classify("Импортозамещение в станкостроении", "")["factors"]})
+        self.assertEqual(classify("Порт Усть-Луга нарастил перевалку", "")["sectors"], ["H"])
+
+    def test_direction_words(self):
+        tax = next(f for f in classify("Утильсбор на грузовики вырастет", "")["factors"] if f["factor"] == "tax_burden")
+        self.assertEqual(tax["direction"], 1.0)
+        infl = next(f for f in classify("Инфляция замедлилась, как минимум, до 6%", "")["factors"] if f["factor"] == "inflation")
+        self.assertEqual(infl["direction"], -1.0)  # «как минимум» — не «минимум»
+
     def test_fx_direction(self):
         ev = classify("Рубль ослаб до 98 за доллар", "")
         f = next(f for f in ev["factors"] if f["factor"] == "fx_rub")
