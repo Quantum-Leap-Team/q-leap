@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 import threading
-import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
@@ -205,14 +204,17 @@ REFRESH_STATUS: dict = {"enabled": False, "interval_min": None, "last_at": None,
                         "last_fetched": None, "last_error": None}
 
 
-def _refresh_loop(interval_min: float) -> None:
-    while True:
+_refresh_worker: dict = {"stop": None, "thread": None}
+
+
+def _refresh_loop(interval_min: float, stop: threading.Event) -> None:
+    while not stop.is_set():
         try:
             refresh_rss()
         except Exception as exc:
             REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"),
                                   last_error=str(exc)[:200])
-        time.sleep(interval_min * 60)
+        stop.wait(interval_min * 60)
 
 
 def start_auto_refresh() -> None:
@@ -221,7 +223,21 @@ def start_auto_refresh() -> None:
     if interval <= 0 or REFRESH_STATUS["enabled"]:
         return
     REFRESH_STATUS.update(enabled=True, interval_min=interval)
-    threading.Thread(target=_refresh_loop, args=(interval,), daemon=True).start()
+    stop = threading.Event()
+    thread = threading.Thread(target=_refresh_loop, args=(interval, stop), daemon=True, name="rss-refresh")
+    _refresh_worker.update(stop=stop, thread=thread)
+    thread.start()
+
+
+def stop_auto_refresh(timeout: float = 5.0) -> bool:
+    stop, thread = _refresh_worker["stop"], _refresh_worker["thread"]
+    _refresh_worker.update(stop=None, thread=None)
+    REFRESH_STATUS.update(enabled=False)
+    if stop is None:
+        return True
+    stop.set()
+    thread.join(timeout)
+    return not thread.is_alive()
 
 
 # ---------------------------------------------------------------------------

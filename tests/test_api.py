@@ -38,7 +38,11 @@ class UserAccessTests(unittest.TestCase):
             self.assertEqual(cm.exception.status_code, 403)
         finally:
             api_deps.ACCESS_SCOPE.reset(token)
-        api_deps.check_company(other)  # демо-режим: вся база
+        token = api_deps.ACCESS_SCOPE.set("all")
+        try:
+            api_deps.check_company(other)  # демо-режим: вся база
+        finally:
+            api_deps.ACCESS_SCOPE.reset(token)
 
     def test_portfolio_groups_event_across_companies(self):
         p = helpers.run(api_companies.portfolio(period="all", demo=True, limit=30))
@@ -62,9 +66,11 @@ class SnapshotAndLoginTests(unittest.TestCase):
             (Path(tmp) / "ins_00000snap1.json").write_text(json.dumps(fake), encoding="utf-8")
             cached = insight_service.find_insight
             insight_service.find_insight = lambda *a, **k: None  # разбор, сохранённый прошлым прогоном, не должен подменить снапшот
+            scope = api_deps.ACCESS_SCOPE.set("all")
             try:
                 res = helpers.run(api_insights.create_insight(api_insights.InsightIn(company_id=uid, event_id=ev["id"], role="cfo")))
             finally:
+                api_deps.ACCESS_SCOPE.reset(scope)
                 insight_agent.SNAPSHOT_DIR = old
                 insight_service.find_insight = cached
         self.assertTrue(res.get("from_snapshot"))
