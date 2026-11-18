@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import re
 import threading
-import time
 from typing import Optional
 
 from ..core import triage_store
@@ -33,6 +32,7 @@ TOPIC_KINDS = ("rss", "user")         # рыночные и демо-событ�
 BATCH = 25                            # новостей за один проход фонового потока
 PASS_PAUSE_SEC = 300
 FEED_TOP = 8                          # важность считаем для верхних событий ленты компании
+_worker: dict = {"stop": None, "thread": None}
 
 TOPICS_SYSTEM = ("Ты аналитик Альфа-Банка. Определи, касается ли новость бизнеса компаний (экономика, рынки, "
                  "регулирование, отрасли) и какие факторы влияния в ней есть. Отвечай только JSON. "
@@ -109,17 +109,30 @@ def triage_pending(events: list[dict], limit: int = BATCH, llm: Optional[AgentLL
 
 def start_background(events_provider) -> None:
     """Фоновый поток: размечает новые новости после каждого сбора RSS (без ключа — не запускается)."""
-    if not AgentLLM().available:
+    if not AgentLLM().available or _worker["thread"] is not None:
         return
+    stop = threading.Event()
 
     def loop():
-        while True:
+        while not stop.is_set():
             try:
                 triage_pending(events_provider())
             except Exception as exc:
                 print(f"[triage] темы новостей: {exc}")
-            time.sleep(PASS_PAUSE_SEC)
-    threading.Thread(target=loop, daemon=True, name="triage").start()
+            stop.wait(PASS_PAUSE_SEC)
+    thread = threading.Thread(target=loop, daemon=True, name="triage")
+    _worker.update(stop=stop, thread=thread)
+    thread.start()
+
+
+def stop_background(timeout: float = 5.0) -> bool:
+    stop, thread = _worker["stop"], _worker["thread"]
+    _worker.update(stop=None, thread=None)
+    if stop is None:
+        return True
+    stop.set()
+    thread.join(timeout)
+    return not thread.is_alive()
 
 
 # ---------------------------------------------------------------- 2. важность для компании
