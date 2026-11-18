@@ -15,13 +15,10 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..db import migrate
-from ..hub import coordinator as hub_coordinator
-from ..hub.agents import HubError
-from .routes import hub as hub_routes
 from .routes import v2
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
@@ -36,9 +33,7 @@ async def lifespan(_app: FastAPI):
     asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=THREAD_POOL, thread_name_prefix="qleap"))
     await migrate.upgrade()
     await asyncio.to_thread(_warmup)
-    hub_loop = asyncio.create_task(hub_coordinator.loop())  # координатор хаба агентов (HUB_COORDINATOR_SEC)
     yield
-    hub_loop.cancel()
 
 
 app = FastAPI(
@@ -75,12 +70,7 @@ async def access_scope(request, call_next):
 
 
 app.include_router(v2.router, prefix="/api/v2", tags=["v2: персональная лента и агент"])
-app.include_router(hub_routes.router, prefix="/api/hub", tags=["hub: агенты команды"])
 
-
-@app.exception_handler(HubError)
-async def hub_error(_request, exc: HubError):
-    return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
 
 # --------------------------------------------------------------------------- #
@@ -131,12 +121,6 @@ async def health():
 async def index():
     """Главная страница — UI в стилистике Альфа-Бизнеса."""
     return _page("index.html")
-
-
-@app.get("/hub", response_class=HTMLResponse, tags=["frontend"])
-async def hub_dashboard():
-    """Dashboard хаба агентов команды: агенты, задачи, сообщения, общая память, прогресс."""
-    return _page("hub.html")
 
 
 def _page(name: str) -> HTMLResponse:

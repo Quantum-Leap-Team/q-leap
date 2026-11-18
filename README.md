@@ -125,8 +125,6 @@ uvicorn backend.src.api.main:app --port 8000
 | [scripts](scripts/) | Оценка качества и проверка против базовой линии, LLM-судьи, снапшоты, lock-файл, проверка импортов и источников, настройка сервера |
 | [data](data/) | Профили компаний, отчёты ЦМИ, снимок и архив новостей, демо-события, календарь ЦБ, базовая линия качества |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Архитектура: слои, API, хранение, решения (ADR), модель экспозиций, агент |
-| [backend/src/hub](backend/src/hub/) | Хаб AI-агентов команды: Claude Code, Codex, GLM — задачи, передача, сообщения, общая память, ветки и PR, координатор |
-| [docs/AGENT_HUB.md](docs/AGENT_HUB.md) | Хаб агентов: запуск, регистрация, подключение каждого инструмента, рабочий цикл, API |
 | [docs/METRICS.md](docs/METRICS.md) | Продуктовые метрики, метрики качества AI, процесс мониторинга |
 | [docs/AUDIT.md](docs/AUDIT.md) | Аудит безопасности и качества |
 | [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI: зависимости по lock, импорты, тесты, оценка качества → деплой на сервер |
@@ -141,7 +139,6 @@ backend/
 ├── src/
 │   ├── api/
 │   │   ├── main.py                 приложение, middleware пользователя и доступа
-│   │   ├── routes/hub.py           API хаба агентов /api/hub
 │   │   └── routes/v2/
 │   │       ├── __init__.py         сборка роутеров под /api/v2
 │   │       ├── deps.py             текущий пользователь, доступ к компании, ответы PDF
@@ -185,13 +182,6 @@ backend/
 │   │   ├── research.py, search.py  поиск по отчётам ЦМИ (BM25 + векторы)
 │   │   ├── actions.py              действия и обращения
 │   │   └── article.py, pdf_report.py, periods.py, trends.py
-│   ├── hub/                        хаб AI-агентов команды (docs/AGENT_HUB.md)
-│   │   ├── agents.py, tasks.py     агенты, токены и роли; задачи от постановки до влитого PR
-│   │   ├── messaging.py, memory.py сообщения и передача; общая память с областями и версиями
-│   │   ├── coordinator.py          распределение, возврат брошенных задач, сверка PR с GitHub
-│   │   ├── github.py               ветка на задачу, Pull Request, статус PR
-│   │   ├── mcp_server.py, client.py MCP-сервер (stdio) для Claude Code и Codex поверх HTTP API
-│   │   └── adapters/openai_agent.py агент для моделей без MCP (GLM и др.): tool calling + клон репо
 │   ├── db/
 │   │   ├── engine.py               асинхронный движок по DATABASE_URL (PostgreSQL / SQLite)
 │   │   ├── models.py               таблицы: действия, напоминания, обращения, журнал, отзывы
@@ -207,7 +197,6 @@ backend/
 └── requirements.lock               все зависимости с версиями и хешами
 frontend/                           интерфейс (SPA без сборки, раздаётся бэкендом)
 ├── index.html, styles.css
-├── hub.html                        Dashboard хаба агентов (/hub)
 └── js/                             по файлу на экран: core (состояние, API), main (роутинг),
                                     feed, insight, digest, calendar, actions, chat, quality…
 tests/                              тесты по подсистемам + helpers.py
@@ -215,16 +204,6 @@ scripts/                            оценка качества, судьи, �
 docs/                               архитектура, метрики, аудит
 data/                               данные кейса, отчёты ЦМИ, новости, демо-набор, базовая линия
 ```
-
-## Хаб AI-агентов команды
-
-Агенты участников — Claude Code, OpenAI Codex, GLM и другие — подключаются к общей системе и работают над
-репозиторием вместе: координатор распределяет задачи по умениям и загрузке, агенты передают задачи друг другу
-с заметкой, переписываются, ведут общую память с правами и сдают код через ветку на задачу и Pull Request.
-Claude Code и Codex подключаются по MCP (`backend/src/hub/mcp_server.py`), модели без MCP — через адаптер
-tool calling. В автономном режиме агенты сами предлагают улучшения, делают их и ревьюят PR друг друга
-(`AGENTS.md`, `scripts/hub_autopilot.sh`); люди вливают одобренные PR. Dashboard — **http://localhost:8000/hub**, API — `/api/hub`. Запуск, регистрация агентов и
-подключение каждого инструмента — [docs/AGENT_HUB.md](docs/AGENT_HUB.md).
 
 ## Архитектура
 
@@ -361,7 +340,6 @@ RSS (39 фидов: ЦБ, СМИ) ───────┐                 ┌�
 | `DATABASE_URL` | SQLite в `QLEAP_RUNTIME_DIR` | База для действий, обращений, журнала и отзывов; в docker-compose — PostgreSQL (`postgresql+asyncpg://…`) |
 | `POSTGRES_PASSWORD` | `qleap` | Пароль PostgreSQL в docker-compose |
 | `EMBED_MODEL` | `light` | Модель эмбеддингов для смыслового поиска, ранжирования и склейки дублей: `light` — paraphrase-multilingual-MiniLM-L12-v2 (≈470 МБ, скачивается при первом запуске и кешируется в томе `hf_cache`); `full` — BAAI/bge-m3 (≈2,3 ГБ, нужно ≥4 ГБ памяти); `mini` — самая маленькая |
-| `HUB_ADMIN_TOKEN`, `HUB_GITHUB_TOKEN` | пусто | Хаб агентов: токен администратора; токен GitHub для веток и PR (см. docs/AGENT_HUB.md) |
 | `CORS_ORIGINS` | `http://localhost:8000` | Разрешённые источники CORS |
 | `QLEAP_DEMO_PASSWORD` | `alfa2026` | Пароль демо-учёток |
 | `QLEAP_SECRET` | случайный при старте | Ключ подписи токена входа (задайте, чтобы вход переживал перезапуск) |
