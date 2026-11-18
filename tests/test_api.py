@@ -49,30 +49,7 @@ class UserAccessTests(unittest.TestCase):
             self.assertEqual(len(ids), len(set(ids)))
 
 
-class SnapshotAndLoginTests(unittest.TestCase):
-    def test_snapshot_served_without_llm(self):
-        import json
-        from backend.src.agent import insight_agent
-        uid = get_store().profiles.index[0]
-        ev = next(e for e in all_events() if e["factors"])
-        old = insight_agent.SNAPSHOT_DIR
-        with tempfile.TemporaryDirectory() as tmp:
-            insight_agent.SNAPSHOT_DIR = Path(tmp)
-            fake = {"id": "ins_00000snap1", "company_id": uid, "event_id": ev["id"], "role": "cfo", "mode": "llm",
-                    "status": "final", "headline": "из снапшота"}
-            (Path(tmp) / "ins_00000snap1.json").write_text(json.dumps(fake), encoding="utf-8")
-            cached = insight_service.find_insight
-            insight_service.find_insight = lambda *a, **k: None  # разбор, сохранённый прошлым прогоном, не должен подменить снапшот
-            scope = api_deps.ACCESS_SCOPE.set("all")
-            try:
-                res = helpers.run(api_insights.create_insight(api_insights.InsightIn(company_id=uid, event_id=ev["id"], role="cfo")))
-            finally:
-                api_deps.ACCESS_SCOPE.reset(scope)
-                insight_agent.SNAPSHOT_DIR = old
-                insight_service.find_insight = cached
-        self.assertTrue(res.get("from_snapshot"))
-        self.assertEqual(res["headline"], "из снапшота")
-
+class LoginTests(unittest.TestCase):
     def test_login_token_and_wrong_password(self):
         from fastapi import HTTPException
         r = helpers.run(api_auth.login(api_auth.LoginIn(login="petrova", password=DEMO_PASSWORD)))

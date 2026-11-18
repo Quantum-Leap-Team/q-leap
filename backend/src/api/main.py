@@ -16,11 +16,12 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from ..db import migrate
+from ..db.engine import engine
 from .routes import v2
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
@@ -38,10 +39,29 @@ logger = logging.getLogger("qleap.api")
 async def lifespan(app: FastAPI):
     """Старт: пул потоков, миграции БД (alembic upgrade head), затем прогрев данных в пуле потоков."""
     app.state.warmed_up = False
-    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=THREAD_POOL, thread_name_prefix="qleap"))
-    await migrate.upgrade()
-    await asyncio.to_thread(_warmup)
-    yield
+    executor = ThreadPoolExecutor(max_workers=THREAD_POOL, thread_name_prefix="qleap")
+    asyncio.get_running_loop().set_default_executor(executor)
+    try:
+        await migrate.upgrade()
+        app.state.warmed_up = await asyncio.to_thread(_warmup)
+        yield
+    finally:
+        app.state.warmed_up = False
+        await _shutdown(executor)
+
+
+async def _shutdown(executor: ThreadPoolExecutor) -> None:
+    """Остановка: фоновые потоки (RSS, разметка тем) — с таймаутом, затем пул потоков."""
+    if not await asyncio.to_thread(_stop_background_threads):
+        logger.warning("фоновые потоки не остановились за %s с", SHUTDOWN_TIMEOUT)
+    executor.shutdown(wait=False, cancel_futures=True)
+
+
+def _stop_background_threads() -> bool:
+    from ..agent import triage
+    from ..core.news_service import stop_auto_refresh
+    rss = stop_auto_refresh(SHUTDOWN_TIMEOUT / 2)
+    return triage.stop_background(SHUTDOWN_TIMEOUT / 2) and rss
 
 
 app = FastAPI(
@@ -99,15 +119,15 @@ def _warmup() -> bool:
         from ..core import semantic
         from ..core.news_service import start_auto_refresh
         semantic.warm_async(lambda: [e for e in all_events() if not e.get("duplicate_of")])
-        start_auto_refresh()  
+        start_auto_refresh()
         from ..agent import triage
-        triage.start_background(lambda: all_events(include_demo=False)) 
+        triage.start_background(lambda: all_events(include_demo=False))
         from ..core import risk
         from ..core.periods import in_window, now_utc
         now = now_utc()
         for per in ("week", "month", "day"):
             risk.distribution(per, in_window(all_events(include_demo=True), per, now), now)
-    except Exception: 
+    except Exception:
         logger.exception("прогрев не завершён")
         return False
     return True

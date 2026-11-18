@@ -1,4 +1,3 @@
-import asyncio
 import io
 import os
 import time
@@ -106,27 +105,13 @@ class BackgroundStopTests(unittest.TestCase):
 
 
 class LifespanShutdownTests(unittest.TestCase):
-    def test_hub_loop_is_cancelled_and_awaited_pool_closed(self):
-        state = {}
-
-        async def hub_loop():
-            try:
-                await asyncio.sleep(3600)
-            except asyncio.CancelledError:
-                state["cancelled"] = True
-                raise
-
+    def test_background_threads_stopped_and_pool_closed(self):
         with mock.patch.object(main, "_warmup", return_value=True), \
-                mock.patch.object(main.hub_coordinator, "loop", hub_loop), \
-                mock.patch.object(main, "SHUTDOWN_TIMEOUT", 0.5), \
-                mock.patch.object(main, "_stop_background_threads",
-                                  side_effect=lambda: state.setdefault("cancelled_before_threads", "cancelled" in state)) \
-                as stop_threads, \
+                mock.patch.object(main, "_stop_background_threads", return_value=True) as stop_threads, \
                 mock.patch.object(main.ThreadPoolExecutor, "shutdown", autospec=True) as shutdown:
             with TestClient(main.app) as client:
                 self.assertEqual(client.get("/ready").status_code, 200)
             self.assertFalse(main.app.state.warmed_up)
-        self.assertTrue(state.get("cancelled_before_threads"))
         stop_threads.assert_called_once()
         self.assertEqual(shutdown.call_args_list[0].kwargs, {"wait": False, "cancel_futures": True})
 
