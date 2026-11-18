@@ -1,9 +1,9 @@
 """
 Подбор порога релевантности: какие события показывать в сводке и ленте.
 
-  python scripts/relevance_eval.py build            # выборка пар «компания, новость» → data/eval/relevance_pairs.csv
-  python scripts/relevance_eval.py judge            # разметка LLM-судьёй (нужен ключ, тратит бюджет)
-  python scripts/relevance_eval.py eval             # таблица порогов, top-N и рекомендация → data/eval/relevance_report.md
+  python archive/scripts/relevance_eval.py build            # выборка пар «компания, новость» → archive/data/relevance/relevance_pairs.csv
+  python archive/scripts/relevance_eval.py judge            # разметка LLM-судьёй (нужен ключ, тратит бюджет)
+  python archive/scripts/relevance_eval.py eval             # таблица порогов, top-N и рекомендация → archive/data/relevance/relevance_report.md
 
 Метка пары (колонка label): 2 — важно для этой компании, 1 — косвенно, 0 — не относится.
 Источники меток (label_source): human > llm > proxy.
@@ -26,11 +26,11 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QLEAP_DENSE", "0")
 
-EVAL_DIR = ROOT / "data" / "eval"
+EVAL_DIR = ROOT / "archive" / "data" / "relevance"
 PAIRS = EVAL_DIR / "relevance_pairs.csv"
 REPORT_MD = EVAL_DIR / "relevance_report.md"
 REPORT_JSON = EVAL_DIR / "relevance_report.json"

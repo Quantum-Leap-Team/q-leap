@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REQUIREMENTS = ROOT / "backend" / "requirements.txt"
-SOURCES = [ROOT / "backend" / "src", ROOT / "scripts", ROOT / "tests"]
+SOURCES = [ROOT / "backend" / "src", ROOT / "scripts", ROOT / "tests", ROOT / "archive" / "scripts"]
 LOCAL = {"backend", "helpers"}
 
 # модуль → пакет на PyPI, когда имена различаются

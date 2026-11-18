@@ -7,8 +7,8 @@
 пример такой фразы. Факторы без опоры на актуальные отчёты помечаются как
 «модель команды».
 
-  python scripts/factor_evidence.py
-Результат: data/model/factor_evidence.json и data/model/factor_evidence.md
+  python archive/scripts/factor_evidence.py
+Результат: data/model/factor_evidence.json и archive/data/factor_evidence.md
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from backend.src.core.research import VIEW_RE, get_research  # noqa: E402
@@ -87,7 +87,7 @@ def main() -> int:
         q = r["example_quotes"][0]["text"][:160] + "…" if r["example_quotes"] else "—"
         md.append(f"| {r['label']} | {basis_ru[r['basis']]} | {len(r['reports'])} | {r['chunks']} | "
                   f"{r['bank_view_chunks']} | {q} |")
-    (OUT / "factor_evidence.md").write_text("\n".join(md), encoding="utf-8")
+    (ROOT / "archive" / "data" / "factor_evidence.md").write_text("\n".join(md), encoding="utf-8")
     print("\n".join(md))
     return 0
 

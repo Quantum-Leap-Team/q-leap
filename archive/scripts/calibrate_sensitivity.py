@@ -2,13 +2,13 @@
 Полуавтоматическая калибровка отраслевых чувствительностей.
 
 Шаг 1 — разметка разрешённой LLM (по умолчанию z-ai/glm-5.3-flash):
-  python scripts/calibrate_sensitivity.py label --runs 3
+  python archive/scripts/calibrate_sensitivity.py label --runs 3
   Для каждого раздела ОКВЭД и уточнённого подраздела модель независимо
   (несколько прогонов) оценивает силу (0…1) и знак влияния всех факторов с
   обоснованием. Считается разброс между прогонами и расхождение с текущей
   экспертной таблицей команды. Результат:
-    data/model/sensitivity_llm.json      — сырые ответы
-    data/model/sensitivity_review.csv    — таблица на ручную проверку
+    archive/data/sensitivity/sensitivity_llm.json      — сырые ответы
+    archive/data/sensitivity/sensitivity_review.csv    — таблица на ручную проверку
   Стоимость: ~40 отраслей × 3 прогона ≈ 120 коротких вызовов, порядка 2–3 ₽.
 
 Шаг 2 — ручная проверка экспертом: в CSV заполнить колонку decision:
@@ -18,11 +18,11 @@
     drop  — убрать фактор для этой отрасли
 
 Шаг 3 — применить решения:
-  python scripts/calibrate_sensitivity.py apply
+  python archive/scripts/calibrate_sensitivity.py apply
   → data/model/sensitivity_approved.json, который taxonomy.py подхватывает при старте.
 
 Шаг 4 — отчёт о согласии модели и команды (для README и жюри):
-  python scripts/calibrate_sensitivity.py report
+  python archive/scripts/calibrate_sensitivity.py report
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from backend.src.core.taxonomy import (  # noqa: E402
@@ -43,8 +43,8 @@ from backend.src.core.taxonomy import (  # noqa: E402
 )
 
 OUT = ROOT / "data" / "model"
-RAW = OUT / "sensitivity_llm.json"
-REVIEW = OUT / "sensitivity_review.csv"
+RAW = ROOT / "archive" / "data" / "sensitivity" / "sensitivity_llm.json"
+REVIEW = ROOT / "archive" / "data" / "sensitivity" / "sensitivity_review.csv"
 APPROVED = OUT / "sensitivity_approved.json"
 
 SYSTEM = ("Ты — отраслевой аналитик корпоративного банка. Оцениваешь, насколько типичная крупная "
@@ -235,7 +235,7 @@ def cmd_report() -> int:
         meta = json.loads(APPROVED.read_text(encoding="utf-8")).get("_meta", {})
         lines.append(f"- Решения эксперта: {meta.get('decisions')}")
     text = "\n".join(x for x in lines if x)
-    (OUT / "sensitivity_report.md").write_text(text, encoding="utf-8")
+    (REVIEW.parent / "sensitivity_report.md").write_text(text, encoding="utf-8")
     print(text)
     return 0
 

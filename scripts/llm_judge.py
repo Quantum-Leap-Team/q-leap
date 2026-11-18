@@ -2,7 +2,7 @@
 Независимые LLM-судьи качества разборов (не участвуют в конвейере).
 
   ALPHA_API_KEY=... python scripts/llm_judge.py                 # 10 последних разборов, судьи GLM и Kimi
-  ALPHA_API_KEY=... python scripts/llm_judge.py --limit 20 --source snapshot
+  ALPHA_API_KEY=... python scripts/llm_judge.py --limit 20
 
 Две разные разрешённые модели оценивают каждый разбор по пяти осям (1–5) и пишут замечания.
 Итог: data/eval/judges.json и data/eval/judges.md; сводка видна на экране «Качество AI».
@@ -49,16 +49,15 @@ def brief(ins: dict) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--limit", type=int, default=10)
-    ap.add_argument("--source", choices=["runtime", "snapshot"], default="runtime")
     args = ap.parse_args()
-    from backend.src.agent.insight_agent import INSIGHTS_DIR, SNAPSHOT_DIR
+    from backend.src.agent.insight_agent import INSIGHTS_DIR
     from backend.src.agent.llm import AgentLLM, sanitize_external
 
     llm = AgentLLM()
     if not llm.available:
         print("Нужен ключ LLM: задайте ALPHA_API_KEY (и уберите QLEAP_OFFLINE).")
         return 1
-    src = SNAPSHOT_DIR if args.source == "snapshot" else INSIGHTS_DIR
+    src = INSIGHTS_DIR
     files = sorted(src.glob("ins_*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
     insights = [json.loads(p.read_text(encoding="utf-8")) for p in files]
     insights = [x for x in insights if x.get("status") != "draft"][: args.limit]

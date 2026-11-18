@@ -8,7 +8,7 @@
 На выходе:
   data/enriched/company_profiles.parquet   — основная таблица профилей (1 строка = SYNTHETIC_U)
   data/enriched/company_profiles.json      — то же, в JSON (для тестов/просмотра)
-  data/enriched/payment_stats.parquet      — агрегаты платежей по каждой компании
+  archive/data/payment_stats.parquet      — агрегаты платежей по каждой компании
   data/enriched/_meta.json                 — метаданные сборки
 
 Enriched-профиль содержит:
@@ -21,7 +21,7 @@ Enriched-профиль содержит:
   - Деривированные рисковые метрики (NEGATIVEMARK, FTS_FLAG, FACTORING)
 
 Запуск:
-  python scripts/build_company_profiles.py
+  python archive/scripts/build_company_profiles.py
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ import pandas as pd
 # Конфигурация
 # --------------------------------------------------------------------------- #
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 UPLOAD_DIR = PROJECT_ROOT / "upload"
 OUT_DIR = PROJECT_ROOT / "data" / "enriched"
 DB_PATH = PROJECT_ROOT / "data" / "alpha_hack.db"
@@ -331,7 +331,7 @@ def main() -> int:
 
     # Сохраняем.
     parquet_path = OUT_DIR / "company_profiles.parquet"
-    payments_parquet_path = OUT_DIR / "payment_stats.parquet"
+    payments_parquet_path = PROJECT_ROOT / "archive" / "data" / "payment_stats.parquet"  # продукт его не читает
     json_path = OUT_DIR / "company_profiles.json"
     meta_path = OUT_DIR / "_meta.json"
 

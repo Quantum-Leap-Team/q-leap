@@ -8,17 +8,14 @@ import helpers
 
 helpers.setup_env()
 
-from backend.src.agent import insight_service
 from backend.src.core import usage
 from backend.src.core.data import get_store
 from backend.src.core.users import DEMO_PASSWORD, demo_users, login_from_token
-from backend.src.core.news_service import all_events
 from backend.src.api.routes.v2 import (
     auth as api_auth,
     bank as api_bank,
     companies as api_companies,
     deps as api_deps,
-    insights as api_insights,
     quality as api_quality,
 )
 
