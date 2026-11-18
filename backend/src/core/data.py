@@ -128,7 +128,7 @@ def _read_profiles() -> tuple[pd.DataFrame, str]:
     if PROFILES_JSON.exists():
         return pd.read_json(PROFILES_JSON), str(PROFILES_JSON)
     raise FileNotFoundError(
-        "Нет профилей компаний. Запустите scripts/build_company_profiles.py"
+        "Нет профилей компаний. Запустите archive/scripts/build_company_profiles.py"
     )
 
 

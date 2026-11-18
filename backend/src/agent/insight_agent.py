@@ -36,7 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Optional
 
-from ..core.data import DATA_DIR, RUNTIME_DIR
+from ..core.data import RUNTIME_DIR
 from ..core.taxonomy import FACTORS, ROLE_LENSES
 from . import grounding
 from .llm import AgentLLM, sanitize_external
@@ -45,9 +45,6 @@ from .playbook import play, scenarios
 from .tools import REGISTRY
 
 INSIGHTS_DIR = RUNTIME_DIR / "insights"
-# Снапшот: разборы, построенные командой на живых моделях (scripts/make_snapshot.py). Без ключа LLM сервис
-# показывает их для тех же компании, события и роли, а для новых запросов честно работает на правилах.
-SNAPSHOT_DIR = DATA_DIR / "snapshot" / "insights"
 _STORE: dict[str, dict] = {}
 
 IMPACT_RU = {"risk": "Риск", "opportunity": "Возможность", "mixed": "Риски и возможности",
@@ -738,28 +735,10 @@ def find_insight(company_id: str, event_id: str, role: str, max_age_h: float = 2
     return None
 
 
-def find_snapshot(company_id: str, event_id: str, role: str) -> Optional[dict]:
-    """Сохранённый ответ модели для той же пары «компания — событие» и роли (режим без ключа)."""
-    if not SNAPSHOT_DIR.exists():
-        return None
-    for p in SNAPSHOT_DIR.glob("ins_*.json"):
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        if d.get("company_id") == company_id and d.get("event_id") == event_id and d.get("role") == role:
-            d["from_snapshot"] = True
-            _STORE[d["id"]] = d
-            return d
-    return None
-
-
 def load_insight(iid: str) -> Optional[dict]:
     if iid in _STORE:
         return _STORE[iid]
     p = INSIGHTS_DIR / f"{iid}.json"
-    if re.fullmatch(r"ins_[0-9a-f]{10}", iid) and not p.exists() and (SNAPSHOT_DIR / f"{iid}.json").exists():
-        p = SNAPSHOT_DIR / f"{iid}.json"
     if re.fullmatch(r"ins_[0-9a-f]{10}", iid) and p.exists():
         _STORE[iid] = json.loads(p.read_text(encoding="utf-8"))
         return _STORE[iid]

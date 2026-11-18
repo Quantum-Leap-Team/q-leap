@@ -76,7 +76,7 @@ BASIS_LABELS = {
 
 
 def load_factor_basis() -> dict[str, str]:
-    """Основание фактора из data/model/factor_evidence.json (scripts/factor_evidence.py)."""
+    """Основание фактора из data/model/factor_evidence.json (archive/scripts/factor_evidence.py)."""
     import json
     from pathlib import Path
     p = Path(__file__).resolve().parents[3] / "data" / "model" / "factor_evidence.json"
@@ -336,7 +336,7 @@ _APPROVED: dict | None = None
 
 
 def _approved() -> dict:
-    """Веса, утверждённые экспертом после LLM-калибровки (scripts/calibrate_sensitivity.py apply)."""
+    """Веса, утверждённые экспертом после LLM-калибровки (archive/scripts/calibrate_sensitivity.py apply)."""
     global _APPROVED
     if _APPROVED is None:
         import json

@@ -83,12 +83,12 @@ tasks:
   ocr:
     desc: OCR 9 PDF ЦМИ (~5 мин на CPU)
     cmds:
-      - "{{.PYTHON}} scripts/ocr_cmi_reports.py"
+      - "{{.PYTHON}} archive/scripts/ocr_cmi_reports.py"
 
   profiles:
     desc: Enriched-профили компаний (~15 сек)
     cmds:
-      - "{{.PYTHON}} scripts/build_company_profiles.py"
+      - "{{.PYTHON}} archive/scripts/build_company_profiles.py"
 
 
   news:
@@ -116,10 +116,10 @@ tasks:
       - "{{.PYTHON}} scripts/eval_quality.py"
 
   relevance-eval:
-    desc: Подбор порога релевантности по размеченным парам → data/eval/relevance_report.md (build → judge → eval)
+    desc: Подбор порога релевантности по размеченным парам → archive/data/relevance/relevance_report.md (build → judge → eval)
     cmds:
-      - "{{.PYTHON}} scripts/relevance_eval.py build"
-      - "{{.PYTHON}} scripts/relevance_eval.py eval"
+      - "{{.PYTHON}} archive/scripts/relevance_eval.py build"
+      - "{{.PYTHON}} archive/scripts/relevance_eval.py eval"
 
   eval-llm:
     desc: Оценка качества с реальным LLM (тратит дневной бюджет)
@@ -127,20 +127,20 @@ tasks:
       - "{{.PYTHON}} scripts/eval_quality.py --llm --companies 4 --events 1"
 
   factors:
-    desc: Сверить факторы с отчётами ЦМИ → data/model/factor_evidence.md
+    desc: Сверить факторы с отчётами ЦМИ → archive/data/factor_evidence.md
     cmds:
-      - "{{.PYTHON}} scripts/factor_evidence.py"
+      - "{{.PYTHON}} archive/scripts/factor_evidence.py"
 
   calibrate:
-    desc: LLM-разметка отраслевых весов (glm, 3 прогона, ~2–3 ₽) → data/model/sensitivity_review.csv
+    desc: LLM-разметка отраслевых весов (glm, 3 прогона, ~2–3 ₽) → archive/data/sensitivity/sensitivity_review.csv
     cmds:
-      - "{{.PYTHON}} scripts/calibrate_sensitivity.py label --runs 3"
+      - "{{.PYTHON}} archive/scripts/calibrate_sensitivity.py label --runs 3"
 
   calibrate-apply:
     desc: Применить решения эксперта из sensitivity_review.csv и показать отчёт о согласии
     cmds:
-      - "{{.PYTHON}} scripts/calibrate_sensitivity.py apply"
-      - "{{.PYTHON}} scripts/calibrate_sensitivity.py report"
+      - "{{.PYTHON}} archive/scripts/calibrate_sensitivity.py apply"
+      - "{{.PYTHON}} archive/scripts/calibrate_sensitivity.py report"
 
   sources:
     desc: Проверить доступность источников новостей, полного текста и API рыночных данных

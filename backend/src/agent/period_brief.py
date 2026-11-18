@@ -31,7 +31,7 @@ from .llm import AgentLLM, sanitize_external
 
 BRIEFS_DIR = RUNTIME_DIR / "briefs"
 # Топ-N лучших событий окна, но не слабее мягкого минимума. Минимум подобран по F0,5 на размеченных парах
-# (scripts/relevance_eval.py → data/eval/relevance_report.md): на плато 25–35 лучше всего баланс точности и полноты.
+# (archive/scripts/relevance_eval.py → archive/data/relevance/relevance_report.md): на плато 25–35 лучше всего баланс точности и полноты.
 TOP_EVENTS = 8
 MIN_RELEVANCE = int(os.environ.get("QLEAP_BRIEF_MIN_REL", "30"))
 OWNERS = {"cfo", "treasurer", "ceo", "accountant", "owner"}

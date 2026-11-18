@@ -1,5 +1,5 @@
 """
-Выдача разборов: кеш, снимок для режима без ключа, двухэтапный разбор и предзагрузка.
+Выдача разборов: кеш, двухэтапный разбор и предзагрузка.
 
 Двухэтапный разбор: сразу отдаётся проверенный правилами черновик (≈1 с), AI доводит его в фоне под тем же id.
 Тот же разбор не запускается дважды (повторный клик, две вкладки), одновременно — не больше трёх уточнений LLM.
@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 import uuid
 
-from .insight_agent import InsightAgent, find_insight, find_snapshot, load_insight, save_insight
+from .insight_agent import InsightAgent, find_insight, load_insight, save_insight
 from .llm import AgentLLM
 
 _INFLIGHT: dict[tuple, str] = {}           # (компания, событие, роль) → id разбора, который уточняется сейчас
@@ -36,7 +36,7 @@ def get_or_create(company_id: str, event_id: str, role: str, offline: bool = Fal
     """Разбор события для компании и роли. offline — без LLM, refresh — пересчитать, sync — дождаться LLM."""
     llm_ok = AgentLLM().available
     if not refresh and not offline:
-        cached = find_insight(company_id, event_id, role) or (None if llm_ok else find_snapshot(company_id, event_id, role))
+        cached = find_insight(company_id, event_id, role)
         if cached:
             return cached
     if offline or sync or not llm_ok:
