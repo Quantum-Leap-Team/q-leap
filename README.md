@@ -112,7 +112,11 @@ uvicorn backend.src.api.main:app --port 8000
 
 | Каталог / файл | Назначение |
 | --- | --- |
-| [backend/src/api/main.py](backend/src/api/main.py) | Приложение FastAPI: middleware пользователя и доступа, статика, `/health` (жив ли процесс), `/ready` (БД и прогрев; 503, пока не готов) |
+| [backend/src/api/main.py](backend/src/api/main.py) | Сборка приложения FastAPI: CORS, middleware, роутеры, статика, `/health` (жив ли процесс), `/ready` (БД и прогрев; 503, пока не готов) |
+| [backend/src/api/config.py](backend/src/api/config.py) | Настройки API из окружения: пул потоков, таймауты остановки и `/ready`, CORS, уровень логов |
+| [backend/src/api/lifespan.py](backend/src/api/lifespan.py) | Старт и остановка: миграции, прогрев, координатор хаба, фоновые потоки, пул |
+| [backend/src/api/context.py](backend/src/api/context.py) | Middleware пользователя и режима доступа (`X-Qleap-Scope`), ContextVar запроса |
+| [backend/src/api/errors.py](backend/src/api/errors.py) | Обработчики исключений приложения |
 | [backend/src/api/routes/v2](backend/src/api/routes/v2/) | HTTP API по областям: вход, компании, лента, разборы, сводки, ассистент, действия, банк, качество |
 | [backend/src/agent](backend/src/agent/) | Агент разбора, критик и проверка источников, сводки, ассистент, инструменты агента, клиент LLM |
 | [backend/src/agent/grounding.py](backend/src/agent/grounding.py) | Проверка привязки утверждений к источникам — кодом, до показа |
@@ -140,7 +144,11 @@ uvicorn backend.src.api.main:app --port 8000
 backend/
 ├── src/
 │   ├── api/
-│   │   ├── main.py                 приложение, middleware пользователя и доступа
+│   │   ├── main.py                 сборка приложения, /health, /ready, статика
+│   │   ├── config.py               настройки API из окружения
+│   │   ├── lifespan.py             старт и остановка, прогрев, фоновые задачи
+│   │   ├── context.py              middleware пользователя и доступа, ContextVar
+│   │   ├── errors.py               обработчики исключений
 │   │   ├── routes/hub.py           API хаба агентов /api/hub
 │   │   └── routes/v2/
 │   │       ├── __init__.py         сборка роутеров под /api/v2

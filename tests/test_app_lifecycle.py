@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 import io
 import os
 import time
@@ -13,7 +14,7 @@ helpers.setup_env()
 from fastapi.testclient import TestClient
 
 from backend.src.agent import triage
-from backend.src.api import main
+from backend.src.api import lifespan, main
 from backend.src.api.routes.v2 import deps
 from backend.src.core import news_service
 from backend.src.core.data import get_store
@@ -51,7 +52,7 @@ class ReadyTests(unittest.TestCase):
     def test_warmup_failure_is_logged_not_printed(self):
         with mock.patch("backend.src.core.data.get_store", side_effect=RuntimeError("нет профилей")), \
                 self.assertLogs("qleap.api", "ERROR") as logs, redirect_stdout(io.StringIO()) as out:
-            self.assertFalse(main._warmup())
+            self.assertFalse(lifespan._warmup())
         self.assertEqual(str(logs.records[0].exc_info[1]), "нет профилей")
         self.assertEqual(out.getvalue(), "")
 
@@ -105,6 +106,19 @@ class BackgroundStopTests(unittest.TestCase):
         self.assertTrue(triage.stop_background())
 
 
+class ConfigTests(unittest.TestCase):
+    def test_settings_from_env(self):
+        from backend.src.api import config
+        env = {"QLEAP_THREAD_POOL": "8", "QLEAP_SHUTDOWN_TIMEOUT_SEC": "2.5", "QLEAP_READY_DB_TIMEOUT_SEC": "1",
+               "CORS_ORIGINS": "http://a.example,,http://b.example", "QLEAP_LOG_LEVEL": "debug"}
+        with mock.patch.dict(os.environ, env):
+            cfg = config.load_settings()
+        self.assertEqual((cfg.thread_pool, cfg.shutdown_timeout, cfg.ready_db_timeout), (8, 2.5, 1.0))
+        self.assertEqual(cfg.cors_origins, ("http://a.example", "http://b.example"))
+        self.assertEqual(cfg.log_level, "DEBUG")
+        self.assertEqual(cfg.static_dir, config.PROJECT_ROOT / "frontend")
+
+
 class LifespanShutdownTests(unittest.TestCase):
     def test_hub_loop_is_cancelled_and_awaited_pool_closed(self):
         state = {}
@@ -116,13 +130,13 @@ class LifespanShutdownTests(unittest.TestCase):
                 state["cancelled"] = True
                 raise
 
-        with mock.patch.object(main, "_warmup", return_value=True), \
-                mock.patch.object(main.hub_coordinator, "loop", hub_loop), \
-                mock.patch.object(main, "SHUTDOWN_TIMEOUT", 0.5), \
-                mock.patch.object(main, "_stop_background_threads",
+        with mock.patch.object(lifespan, "_warmup", return_value=True), \
+                mock.patch.object(lifespan.hub_coordinator, "loop", hub_loop), \
+                mock.patch.object(lifespan, "settings", dataclasses.replace(lifespan.settings, shutdown_timeout=0.5)), \
+                mock.patch.object(lifespan, "_stop_background_threads",
                                   side_effect=lambda: state.setdefault("cancelled_before_threads", "cancelled" in state)) \
                 as stop_threads, \
-                mock.patch.object(main.ThreadPoolExecutor, "shutdown", autospec=True) as shutdown:
+                mock.patch.object(lifespan.ThreadPoolExecutor, "shutdown", autospec=True) as shutdown:
             with TestClient(main.app) as client:
                 self.assertEqual(client.get("/ready").status_code, 200)
             self.assertFalse(main.app.state.warmed_up)

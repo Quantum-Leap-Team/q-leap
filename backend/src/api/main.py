@@ -9,10 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,63 +16,18 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from ..db import migrate
 from ..db.engine import engine
-from ..hub import coordinator as hub_coordinator
-from ..hub.agents import HubError
+from .config import configure_logging, settings
+from .context import access_scope
+from .errors import register_exception_handlers
+from .lifespan import lifespan
 from .routes import hub as hub_routes
 from .routes import v2
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
-STATIC_DIR = PROJECT_ROOT / "frontend"
-THREAD_POOL = int(os.environ.get("QLEAP_THREAD_POOL", "40"))
-SHUTDOWN_TIMEOUT = float(os.environ.get("QLEAP_SHUTDOWN_TIMEOUT_SEC", "10"))
-READY_DB_TIMEOUT = float(os.environ.get("QLEAP_READY_DB_TIMEOUT_SEC", "3"))
+STATIC_DIR = settings.static_dir
 
-logging.basicConfig(level=os.environ.get("QLEAP_LOG_LEVEL", "INFO").upper(),
-                    format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+configure_logging(settings)
 logger = logging.getLogger("qleap.api")
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Старт: пул потоков, миграции БД (alembic upgrade head), затем прогрев данных в пуле потоков."""
-    app.state.warmed_up = False
-    # Пул по умолчанию у asyncio — CPU+4 потоков: на 2-ядерном сервере несколько медленных запросов
-    # (сводная лента, LLM) занимали его целиком и все страницы ждали. 40 — как у синхронных роутов FastAPI.
-    executor = ThreadPoolExecutor(max_workers=THREAD_POOL, thread_name_prefix="qleap")
-    asyncio.get_running_loop().set_default_executor(executor)
-    hub_loop = None
-    try:
-        await migrate.upgrade()
-        app.state.warmed_up = await asyncio.to_thread(_warmup)
-        hub_loop = asyncio.create_task(hub_coordinator.loop(), name="hub-coordinator")  # координатор хаба агентов (HUB_COORDINATOR_SEC)
-        yield
-    finally:
-        app.state.warmed_up = False
-        await _shutdown(hub_loop, executor)
-
-
-async def _shutdown(hub_loop, executor: ThreadPoolExecutor) -> None:
-    if hub_loop is not None:
-        hub_loop.cancel()
-        await asyncio.wait({hub_loop}, timeout=SHUTDOWN_TIMEOUT)
-        if not hub_loop.done():
-            logger.warning("координатор хаба не остановился за %s с", SHUTDOWN_TIMEOUT)
-        elif not hub_loop.cancelled() and hub_loop.exception() is not None:
-            logger.error("координатор хаба завершился с ошибкой", exc_info=hub_loop.exception())
-    stopped = await asyncio.to_thread(_stop_background_threads)
-    if not stopped:
-        logger.warning("фоновые потоки не остановились за отведённое время")
-    executor.shutdown(wait=False, cancel_futures=True)
-
-
-def _stop_background_threads() -> bool:
-    from ..agent import triage
-    from ..core.news_service import stop_auto_refresh
-    rss = stop_auto_refresh(SHUTDOWN_TIMEOUT / 2)
-    return triage.stop_background(SHUTDOWN_TIMEOUT / 2) and rss
-
 
 app = FastAPI(
     lifespan=lifespan,
@@ -92,69 +43,21 @@ app = FastAPI(
 # CORS — фронтенд обслуживается тем же хостом; для dev можно расширить через env.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o for o in os.environ.get("CORS_ORIGINS", "http://localhost:8000").split(",") if o],
+    allow_origins=list(settings.cors_origins),
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-@app.middleware("http")
-async def access_scope(request, call_next):
-    """Пользователь (токен демо-входа) и режим доступа: «mine» — только его компании, «all» — демо-режим (вся база)."""
-    token = v2.ACCESS_SCOPE.set("all" if request.headers.get("x-qleap-scope") == "all" else "mine")
-    auth = request.headers.get("authorization", "")
-    user = v2.CURRENT_USER.set(v2.login_from_token(auth[7:]) if auth.lower().startswith("bearer ") else None)
-    try:
-        return await call_next(request)
-    finally:
-        v2.ACCESS_SCOPE.reset(token)
-        v2.CURRENT_USER.reset(user)
-
+app.middleware("http")(access_scope)
 
 app.include_router(v2.router, prefix="/api/v2", tags=["v2: персональная лента и агент"])
 app.include_router(hub_routes.router, prefix="/api/hub", tags=["hub: агенты команды"])
-
-
-@app.exception_handler(HubError)
-async def hub_error(_request, exc: HubError):
-    return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+register_exception_handlers(app)
 
 
 # --------------------------------------------------------------------------- #
 # Health + статика
 # --------------------------------------------------------------------------- #
-
-def _warmup() -> bool:
-    """Прогрев: профили, граф, индекс аналитики и классификация событий — до первого запроса."""
-    try:
-        from ..core.data import get_store
-        from ..core.news_service import all_events
-        from ..core.research import get_research
-        from ..core.users import demo_users
-        get_store()
-        demo_users()
-        all_events()
-        # Модель эмбеддингов грузится в фоне: сервис сразу отвечает (BM25),
-        # а гибридный поиск включается, как только модель готова.
-        import threading
-        threading.Thread(target=get_research()._ensure_dense, daemon=True).start()
-        from ..core import semantic
-        from ..core.news_service import start_auto_refresh
-        semantic.warm_async(lambda: [e for e in all_events() if not e.get("duplicate_of")])
-        start_auto_refresh()  # первый сбор RSS сразу, затем по расписанию
-        from ..agent import triage
-        triage.start_background(lambda: all_events(include_demo=False))  # темы новостей моделью (если есть ключ)
-        # калибровка шкалы индикатора риска по крупным компаниям (в фоне, по периодам)
-        from ..core import risk
-        from ..core.periods import in_window, now_utc
-        now = now_utc()
-        for per in ("week", "month", "day"):
-            risk.distribution(per, in_window(all_events(include_demo=True), per, now), now)
-    except Exception:  # сервис должен подняться даже при неполных данных
-        logger.exception("прогрев не завершён")
-        return False
-    return True
-
 
 @app.get("/health", tags=["meta"])
 async def health():
@@ -171,7 +74,7 @@ async def _db_ok() -> bool:
         async with engine().connect() as conn:
             await conn.execute(text("SELECT 1"))
     try:
-        await asyncio.wait_for(ping(), READY_DB_TIMEOUT)
+        await asyncio.wait_for(ping(), settings.ready_db_timeout)
         return True
     except Exception:
         logger.warning("проверка готовности: БД недоступна", exc_info=True)
