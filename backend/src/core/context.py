@@ -135,13 +135,34 @@ def build_context(uid: str, role: Optional[str] = None,
     # ------------------------------------------------------------------ #
     # 1. Отрасль
     # ------------------------------------------------------------------ #
+    countries = [c.strip().title() for c in str(r.get("FTS_COUNTRY_NAME") or "").split(",")
+                 if c.strip() and c.strip().lower() not in ("none", "nan")]
+    fts = flag(r.get("FTS_FLAG")) or bool(countries)
+    _VED_FACTORS = {"import_costs", "fx_rub", "fx_cny", "export_access"}
     if code:
         features.append({"key": "okved", "label": "Основной ОКВЭД",
                          "value": f"{code} — {okved_name}", "source": "MAINOKVED_CODE"})
         for factor, (w, p) in sector_sensitivity(code).items():
-            eb.add(factor, w, p, "sector",
-                   f"Отраслевая чувствительность (ОКВЭД {code}, «{_short(okved_name)}»)",
-                   ["MAINOKVED_CODE"])
+            if not fts and factor in _VED_FACTORS:
+                eb.add(
+                    factor,
+                    w,
+                    p,
+                    "sector",
+                    f"Косвенная отраслевая чувствительность (ОКВЭД {code}, «{_short(okved_name)}»); "
+                    f"прямых данных ФТС о ВЭД и импортных закупках компании нет",
+                    ["MAINOKVED_CODE"],
+                    assumption=True,
+                )
+            else:
+                eb.add(
+                    factor,
+                    w,
+                    p,
+                    "sector",
+                    f"Отраслевая чувствительность по виду деятельности (ОКВЭД {code}, «{_short(okved_name)}»)",
+                    ["MAINOKVED_CODE"],
+                )
     else:
         quality.append("Не указан ОКВЭД — отраслевые экспозиции не рассчитаны")
 
@@ -202,35 +223,41 @@ def build_context(uid: str, role: Optional[str] = None,
     # ------------------------------------------------------------------ #
     # 4. ВЭД (база ФТС) и страны
     # ------------------------------------------------------------------ #
-    countries = [c.strip().title() for c in str(r.get("FTS_COUNTRY_NAME") or "").split(",")
-                 if c.strip() and c.strip().lower() not in ("none", "nan")]
-    fts = flag(r.get("FTS_FLAG")) or bool(countries)
+    fts_role_assumed: Optional[str] = None
     if fts:
         division = okved_division(code)
         exporter = section in EXPORT_SECTIONS or division in EXPORT_DIVISIONS
-        role_txt = "экспортёр (по отрасли)" if exporter else "импортёр (по отрасли)"
+        fts_role_assumed = "exporter" if exporter else "importer"
+        role_txt = "экспортёр (оценка по ОКВЭД)" if exporter else "импортёр (оценка по ОКВЭД)"
         ev = ["FTS_FLAG", "FTS_COUNTRY_NAME"]
+        countries_str = ", ".join(countries) if countries else "страны не указаны"
         features.append({"key": "fts", "label": "Внешнеэкономическая деятельность",
-                         "value": f"Есть в базе ФТС; страны: {', '.join(countries) or 'не указаны'}; "
-                                  f"вероятная роль — {role_txt}", "source": "FTS_FLAG"})
+                         "value": f"Подтверждена запись в ФТС ({countries_str}); "
+                                  f"вероятная роль — {role_txt} (доля ВЭД в ФТС не раскрывается)", "source": "FTS_FLAG"})
         if exporter:
-            eb.add("export_access", 0.6, +1, "fts", "Компания ведёт ВЭД; отрасль экспортная", ev, assumption=True)
-            eb.add("fx_rub", 0.5, +1, "fts", "Экспортная выручка в валюте: слабый рубль увеличивает выручку в ₽", ev,
-                   assumption=True)
+            eb.add("export_access", 0.6, +1, "fts",
+                   f"Есть ВЭД по данным ФТС ({countries_str}); по ОКВЭД {code} вероятна экспортная ориентация",
+                   ev, assumption=True)
+            eb.add("fx_rub", 0.5, +1, "fts",
+                   f"ВЭД по данным ФТС ({countries_str}): при наличии экспортной выручки слабый рубль поддерживает рублёвую выручку",
+                   ev, assumption=True)
         else:
-            eb.add("import_costs", 0.6, -1, "fts", "Компания ведёт ВЭД; для отрасли типичен импорт поставок", ev,
-                   assumption=True)
-            eb.add("fx_rub", 0.45, -1, "fts", "Импортные закупки: ослабление рубля удорожает себестоимость", ev,
-                   assumption=True)
+            eb.add("import_costs", 0.6, -1, "fts",
+                   f"Есть ВЭД по данным ФТС ({countries_str}); для ОКВЭД {code} типичен импорт — доля импортных закупок требует уточнения",
+                   ev, assumption=True)
+            eb.add("fx_rub", 0.45, -1, "fts",
+                   f"ВЭД по данным ФТС ({countries_str}): при импортных контрактах ослабление рубля удорожает валютную часть закупок",
+                   ev, assumption=True)
         if any("Китай" in c for c in countries):
             eb.add("fx_cny", 0.7, +1 if exporter else -1, "fts",
-                   "Торговля с Китаем: расчёты в юанях, зависимость от курса CNY и платёжных цепочек", ev)
+                   "Подтверждена торговля с Китаем (ФТС): чувствительность расчётного контура к курсу CNY и срокам платежей", ev)
         risky = [c for c in countries if c not in ("Китай", "Беларусь", "Казахстан")]
         if countries:
             eb.add("sanctions", 0.3 + 0.05 * min(len(risky), 4), -1, "fts",
-                   f"Внешнеторговые операции ({', '.join(countries)}) подвержены рискам вторичных санкций "
+                   f"Внешнеторговые операции (ФТС: {', '.join(countries)}) подвержены рискам вторичных санкций "
                    f"и платёжных ограничений", ev)
-            eb.add("logistics", 0.35, -1, "fts", "Международная логистика: сроки и стоимость доставки", ev)
+            eb.add("logistics", 0.35, -1, "fts",
+                   f"Международная логистика (ФТС: {', '.join(countries)}): сроки и стоимость трансграничной доставки", ev)
 
     # ------------------------------------------------------------------ #
     # 5. Персонал, стадия, возраст
@@ -327,6 +354,21 @@ def build_context(uid: str, role: Optional[str] = None,
             "large_basis": clean(r.get("large_basis")),
             "products": products,
             "fts_countries": countries,
+            "profile_flags": {
+                "has_fts": bool(fts),
+                "has_china_fts": any("Китай" in c for c in countries),
+                "fts_role_assumed": fts_role_assumed,
+                "has_loan": flag(r.get("CL_PRODUCT_LOA_MARK")),
+                "has_leasing": flag(r.get("CL_PRODUCT_LEA_MARK")),
+                "has_credit": flag(r.get("CL_PRODUCT_LOA_MARK")) or flag(r.get("CL_PRODUCT_LEA_MARK")),
+                "has_deposits": flag(r.get("CL_PRODUCT_DEP_MARK")),
+                "has_factoring": flag(r.get("FACTORING_MARK")),
+                "has_guarantees": flag(r.get("CL_PRODUCT_GAR_MARK")),
+                "has_zpp": flag(r.get("CL_PRODUCT_ZPP_MARK")),
+                "has_suppliers": bool(suppliers),
+                "has_customers": bool(customers),
+                "has_group": gsize > 1,
+            },
             "workers": workers,
             "stage": stage,
             "group": {

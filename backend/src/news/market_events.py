@@ -15,11 +15,15 @@
 
 from __future__ import annotations
 
-import json
+import logging
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
+
+from ..repositories.file_store import atomic_write_json
+
+logger = logging.getLogger("qleap.news.market_events")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 OUT = PROJECT_ROOT / "data" / "news_cache" / "market_events.json"
@@ -40,14 +44,27 @@ def _get(url: str, timeout: int = 15):
 
 def cbr_rates(day: date) -> tuple[Optional[date], dict[str, float]]:
     r = _get(f"https://www.cbr.ru/scripts/XML_daily.asp?date_req={day:%d/%m/%Y}")
-    root = ET.fromstring(r.content)
-    actual = datetime.strptime(root.attrib["Date"], "%d.%m.%Y").date() if root.attrib.get("Date") else None
+    try:
+        root = ET.fromstring(r.content)
+    except ET.ParseError as exc:
+        raise ValueError(f"Некорректный XML курсов ЦБ РФ: {exc}") from exc
+    actual = None
+    if root.attrib.get("Date"):
+        try:
+            actual = datetime.strptime(root.attrib["Date"], "%d.%m.%Y").date()
+        except ValueError as exc:
+            logger.warning("Некорректная дата в XML ЦБ РФ (%s): %s", root.attrib.get("Date"), exc)
     out = {}
     for v in root.findall("Valute"):
         code = v.findtext("CharCode")
         if code in CURRENCIES:
-            nominal = float(v.findtext("Nominal").replace(",", "."))
-            out[code] = float(v.findtext("Value").replace(",", ".")) / nominal
+            try:
+                nominal = float((v.findtext("Nominal") or "").replace(",", "."))
+                val = float((v.findtext("Value") or "").replace(",", "."))
+                if nominal > 0:
+                    out[code] = val / nominal
+            except (ValueError, TypeError) as exc:
+                logger.warning("Ошибка разбора курса %s из XML ЦБ РФ: %s", code, exc)
     return actual, out
 
 
@@ -111,7 +128,7 @@ def fetch_market_events() -> list[dict]:
             errors.append(f"{fn.__name__}: {exc}")
             print(f"  [market] {fn.__name__}: {exc}")
     if events or not OUT.exists():
-        OUT.parent.mkdir(parents=True, exist_ok=True)
-        OUT.write_text(json.dumps(events, ensure_ascii=False, indent=2), encoding="utf-8")
+        # Атомарная запись: ошибки диска/прав не подавляются.
+        atomic_write_json(OUT, events, indent=2)
     print(f"  [market] событий из рыночных данных: {len(events)}")
     return events

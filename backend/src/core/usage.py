@@ -8,7 +8,12 @@
 
 from __future__ import annotations
 
+import logging
+import threading
+import time
+from collections import OrderedDict, defaultdict
 from datetime import datetime, timedelta
+from typing import Optional
 
 from sqlalchemy import select
 
@@ -16,7 +21,23 @@ from ..db.engine import session
 from ..db.models import Feedback, UsageEvent
 from . import actions as acts
 
+logger = logging.getLogger("qleap.core.usage")
+
 USAGE_KINDS = {"page", "insight_open", "brief_open", "hide", "pdf", "ask", "notify_on"}
+
+# Ограниченный потокобезопасный LRU-кеш предпочтений компании по обратной связи (max 512 компаний, TTL 60 с).
+_FB_CACHE_MAX = 512
+_FB_CACHE_TTL_SEC = 60.0
+_FB_CACHE: OrderedDict[str, tuple[float, dict]] = OrderedDict()
+_FB_LOCK = threading.Lock()
+
+
+def invalidate_feedback_cache(company_id: Optional[str] = None) -> None:
+    with _FB_LOCK:
+        if company_id is None:
+            _FB_CACHE.clear()
+        else:
+            _FB_CACHE.pop(company_id, None)
 
 
 def _ts(r) -> str:
@@ -28,11 +49,108 @@ async def record_usage(user: str, event: dict) -> None:
         raise ValueError("Неизвестный тип события")
     async with session() as s:
         s.add(UsageEvent(ts=datetime.now().replace(microsecond=0), user=user, **event))
+    if event.get("kind") == "hide":
+        invalidate_feedback_cache(event.get("company_id"))
 
 
 async def record_feedback(feedback: dict) -> None:
     async with session() as s:
         s.add(Feedback(ts=datetime.now().replace(microsecond=0), **feedback))
+    invalidate_feedback_cache(feedback.get("company_id"))
+
+
+async def load_feedback_adjustments(company_id: str, days: int = 90) -> dict:
+    """Агрегирует обратную связь и скрытия компании для учёта в серверном скоринге ленты.
+
+    Возвращает:
+      * `hidden_events`: set[str] — события, помеченные «Не про мой бизнес» (отсекаются на бэкенде);
+      * `event_multipliers`: dict[str, float] — корректировка веса конкретного события (rating +1 / -1);
+      * `factor_multipliers`: dict[str, float] — мягкий сдвиг [0.75..1.15] по факторам из истории оценок;
+      * `samples`: int — сколько сигналов обратной связи учтено.
+    """
+    now_ts = time.time()
+    with _FB_LOCK:
+        hit = _FB_CACHE.get(company_id)
+        if hit and now_ts - hit[0] < _FB_CACHE_TTL_SEC:
+            _FB_CACHE.move_to_end(company_id)
+            return hit[1]
+
+    since_dt = datetime.now() - timedelta(days=days)
+    fb_rows: list[Feedback] = []
+    hide_rows: list[UsageEvent] = []
+    try:
+        async with session() as s:
+            fb_rows = list(
+                (
+                    await s.scalars(
+                        select(Feedback).where(Feedback.company_id == company_id, Feedback.ts >= since_dt)
+                    )
+                ).all()
+            )
+            hide_rows = list(
+                (
+                    await s.scalars(
+                        select(UsageEvent).where(
+                            UsageEvent.company_id == company_id,
+                            UsageEvent.kind == "hide",
+                            UsageEvent.ts >= since_dt,
+                        )
+                    )
+                ).all()
+            )
+    except Exception as exc:
+        logger.warning("Не удалось загрузить обратную связь для скоринга %s: %s", company_id, exc)
+        return {"hidden_events": set(), "event_multipliers": {}, "factor_multipliers": {}, "samples": 0}
+
+    hidden_events = {r.event_id for r in hide_rows if r.event_id}
+    event_scores: dict[str, int] = defaultdict(int)
+    for r in fb_rows:
+        if r.event_id and r.rating:
+            event_scores[r.event_id] += int(r.rating)
+
+    event_multipliers: dict[str, float] = {}
+    for eid, net in event_scores.items():
+        if net > 0:
+            event_multipliers[eid] = 1.12
+        elif net < 0:
+            event_multipliers[eid] = 0.65
+
+    # Проецируем оценки и скрытия на факторы событий, чтобы улучшать ранжирование похожих новостей.
+    factor_signals: dict[str, list[float]] = defaultdict(list)
+    if hidden_events or event_scores:
+        from .news_service import get_event
+
+        for eid in hidden_events:
+            ev = get_event(eid)
+            for f in (ev or {}).get("factors", [])[:2]:
+                factor_signals[f["factor"]].append(-1.0)
+        for eid, net in event_scores.items():
+            ev = get_event(eid)
+            sig = 1.0 if net > 0 else -1.0 if net < 0 else 0.0
+            if sig:
+                for f in (ev or {}).get("factors", [])[:2]:
+                    factor_signals[f["factor"]].append(sig)
+
+    factor_multipliers: dict[str, float] = {}
+    for fcode, sigs in factor_signals.items():
+        # Плавная корректировка: 1 сигнал сдвигает вес умеренно (~8–10%), максимум [-25%, +15%].
+        net = sum(sigs)
+        delta = max(-0.25, min(0.15, net * 0.08))
+        if abs(delta) >= 0.01:
+            factor_multipliers[fcode] = round(1.0 + delta, 3)
+
+    prefs = {
+        "hidden_events": hidden_events,
+        "event_multipliers": event_multipliers,
+        "factor_multipliers": factor_multipliers,
+        "samples": len(fb_rows) + len(hide_rows),
+    }
+    with _FB_LOCK:
+        _FB_CACHE[company_id] = (now_ts, prefs)
+        _FB_CACHE.move_to_end(company_id)
+        while len(_FB_CACHE) > _FB_CACHE_MAX:
+            _FB_CACHE.popitem(last=False)
+    return prefs
 
 
 async def load_feedback(since: datetime = datetime.min) -> list[dict]:

@@ -4,8 +4,9 @@
 
 from __future__ import annotations
 
+import threading
 import time
-from collections import Counter
+from collections import Counter, OrderedDict
 from typing import Optional
 
 from .context import build_context
@@ -24,15 +25,43 @@ FEED_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published"
 PORTFOLIO_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "is_synthetic", "factors")
 
 
-def company_feed(company_id: str, role: str, period: str, limit: int = 20, demo: bool = True) -> dict:
-    """Лента компании за период: события по убыванию значимости, индикатор риска, сводные счётчики."""
+def company_feed(
+    company_id: str,
+    role: str,
+    period: str,
+    limit: int = 20,
+    demo: bool = True,
+    *,
+    include_weak: bool = False,
+    feedback_prefs: Optional[dict] = None,
+) -> dict:
+    """Лента компании за период: серверный финальный отбор (порог WEAK_RELEVANCE, скрытия, обратная связь),
+    события по убыванию значимости, индикатор риска, сводные счётчики."""
     ctx = build_context(company_id, role=role)
     all_ev = all_events(include_demo=demo)
     now = now_utc()
     events = in_window(all_ev, period, now)
-    ranked = rank_events(ctx, events, now=now if period != "all" else None)
-    src = Counter(x["event"].get("source_tag") or "—" for x in ranked if x["relevance"] >= WEAK_RELEVANCE)
-    top = ranked[:limit]
+    ranked_all = rank_events(ctx, events, now=now if period != "all" else None, feedback_prefs=feedback_prefs)
+
+    # Серверный финальный отбор: отсекаем скрытые события и слабый фон (< WEAK_RELEVANCE) на бэкенде,
+    # а не только в браузере, чтобы API, сводки и интерфейс видели единую выборку.
+    hidden_ids = set((feedback_prefs or {}).get("hidden_events") or ())
+    filtered_hidden = 0
+    filtered_weak = 0
+    selected: list[dict] = []
+    for x in ranked_all:
+        if x["event"]["id"] in hidden_ids:
+            filtered_hidden += 1
+            continue
+        if not include_weak and x["relevance"] < WEAK_RELEVANCE:
+            filtered_weak += 1
+            continue
+        selected.append(x)
+    for i, item in enumerate(selected, 1):
+        item["rank"] = i
+
+    src = Counter(x["event"].get("source_tag") or "—" for x in selected)
+    top = selected[:limit]
     impacts = Counter(x["impact"] for x in top[:10] if x["relevance"] >= STRONG_RELEVANCE)
     return {
         "company": ctx["company"],
@@ -42,13 +71,20 @@ def company_feed(company_id: str, role: str, period: str, limit: int = 20, demo:
         "period": period,
         "period_counts": period_counts(all_ev, now),
         "sources": [{"name": k, "count": v} for k, v in src.most_common(12)],
-        "risk": assess_risk(ranked, period, events, now),
+        "risk": assess_risk(ranked_all, period, events, now),
         "refresh": REFRESH_STATUS,
+        "selection": {
+            "server_side": True,
+            "min_relevance": 0 if include_weak else WEAK_RELEVANCE,
+            "filtered_weak": filtered_weak,
+            "filtered_hidden": filtered_hidden,
+            "feedback_samples": int((feedback_prefs or {}).get("samples") or 0),
+        },
         "summary": {
             "total_events": len(events),
-            "weak": sum(1 for x in ranked if x["relevance"] < WEAK_RELEVANCE),
+            "weak": sum(1 for x in ranked_all if x["relevance"] < WEAK_RELEVANCE),
             "merged_duplicates": sum(1 for e in events if e.get("duplicate_of")),
-            "relevant": sum(1 for x in ranked if x["relevance"] >= STRONG_RELEVANCE),
+            "relevant": sum(1 for x in selected if x["relevance"] >= STRONG_RELEVANCE),
             "risks": impacts.get("risk", 0),
             "opportunities": impacts.get("opportunity", 0),
             "mixed": impacts.get("mixed", 0),
@@ -65,7 +101,14 @@ def _model_importance(company_id: str, event_id: str) -> Optional[dict]:
     return r if r and not r.get("rejected") else None
 
 
-_PF_CACHE: dict[tuple, tuple] = {}
+_PF_CACHE_MAX = 16
+_PF_CACHE: OrderedDict[tuple, tuple] = OrderedDict()
+_PF_CACHE_LOCK = threading.Lock()
+
+
+def invalidate_portfolio_cache() -> None:
+    with _PF_CACHE_LOCK:
+        _PF_CACHE.clear()
 
 
 def portfolio_feed(login: str, companies: list[dict], role: str, period: str, demo: bool = True, limit: int = 40) -> dict:
@@ -73,9 +116,11 @@ def portfolio_feed(login: str, companies: list[dict], role: str, period: str, de
     events = in_window(all_events(include_demo=demo), period, now := now_utc())
     # 7 компаний × ранжирование ≈ 1,5 с: результат кешируем до обновления новостей (и не дольше 5 минут)
     ckey = (login, period, demo, limit, len(events), max((e.get("id") or "" for e in events), default=""))
-    hit = _PF_CACHE.get(ckey)
-    if hit and time.time() - hit[0] < 300:
-        return {**hit[1], "cached": True}
+    with _PF_CACHE_LOCK:
+        hit = _PF_CACHE.get(ckey)
+        if hit and time.time() - hit[0] < 300:
+            _PF_CACHE.move_to_end(ckey)
+            return {**hit[1], "cached": True}
     by_event: dict[str, dict] = {}
     summary = []
     for c in companies:
@@ -104,9 +149,11 @@ def portfolio_feed(login: str, companies: list[dict], role: str, period: str, de
     out = {"period": period, "companies": summary, "total": len(items), "risk": worst,
            "multi": sum(1 for z in items if z["strong"] >= 2), "items": items[:limit]}
     if all(c["risk"]["calibrated"] for c in summary):  # пока шкала риска калибруется — не кешируем
-        if len(_PF_CACHE) > 8:
-            _PF_CACHE.clear()
-        _PF_CACHE[ckey] = (time.time(), out)
+        with _PF_CACHE_LOCK:
+            _PF_CACHE[ckey] = (time.time(), out)
+            _PF_CACHE.move_to_end(ckey)
+            while len(_PF_CACHE) > _PF_CACHE_MAX:
+                _PF_CACHE.popitem(last=False)
     return out
 
 

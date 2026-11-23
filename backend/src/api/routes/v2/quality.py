@@ -12,6 +12,7 @@ from ....agent import quality
 from ....agent.llm import AgentLLM
 from ....agent.tools import AUDIT_FILE, REGISTRY
 from ....core import usage
+from ....core.feed import invalidate_portfolio_cache
 from ....core.data import get_store
 from ....core.news_service import REFRESH_STATUS, all_events
 from ....core.periods import news_as_of
@@ -59,6 +60,8 @@ async def track(body: TrackIn):
         await usage.record_usage(current_user()["login"], body.model_dump(exclude_none=True))
     except ValueError as exc:
         raise HTTPException(422, str(exc))
+    if body.kind == "hide":
+        invalidate_portfolio_cache()
     return {"ok": True}
 
 
@@ -75,6 +78,7 @@ class FeedbackIn(BaseModel):
 @router.post("/feedback")
 async def feedback(body: FeedbackIn):
     await usage.record_feedback(body.model_dump())
+    invalidate_portfolio_cache()
     return {"ok": True}
 
 

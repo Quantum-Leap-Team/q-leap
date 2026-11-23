@@ -16,6 +16,7 @@ from ....core.periods import DEFAULT_PERIOD, normalize as norm_period
 from ....core.ranking import score_event
 from ....core.search import search_corpus
 from ....core.trends import factor_trends
+from ....core import usage
 from ....core.users import norm_role
 from .deps import check_company, in_thread
 
@@ -29,12 +30,28 @@ async def news_sources():
 
 
 @router.get("/feed")
-async def feed(tasks: BackgroundTasks, company_id: str, role: Optional[str] = None, limit: int = Query(20, ge=1, le=100),
-               demo: bool = Query(True, description="Включать синтетические демо-события"),
-               period: str = Query(DEFAULT_PERIOD, description="hour | day | week | month | all")):
+async def feed(
+    tasks: BackgroundTasks,
+    company_id: str,
+    role: Optional[str] = None,
+    limit: int = Query(20, ge=1, le=100),
+    demo: bool = Query(True, description="Включать синтетические демо-события"),
+    period: str = Query(DEFAULT_PERIOD, description="hour | day | week | month | all"),
+    include_weak: bool = Query(False, description="Включать события ниже порога WEAK_RELEVANCE"),
+):
     check_company(company_id)
     t0 = time.time()
-    out = await in_thread(company_feed, company_id, norm_role(role), norm_period(period), limit=limit, demo=demo)
+    fb_prefs = await usage.load_feedback_adjustments(company_id)
+    out = await in_thread(
+        company_feed,
+        company_id,
+        norm_role(role),
+        norm_period(period),
+        limit=limit,
+        demo=demo,
+        include_weak=include_weak,
+        feedback_prefs=fb_prefs,
+    )
     # важность от модели для верхних событий — в фоне после ответа; появится при следующей загрузке ленты
     pending = [x["event"] for x in out["items"][:triage.FEED_TOP] if x.get("model_importance") is None]
     if pending:

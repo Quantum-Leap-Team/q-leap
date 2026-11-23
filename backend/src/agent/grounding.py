@@ -90,3 +90,86 @@ def _cite_where_found(claim: dict, missing: list[str], registry: dict[str, dict]
         if not missing:
             break
     return missing
+
+
+_CONDITIONAL_RE = re.compile(
+    r"при наличии|если |косвенн|в фтс не|в базе фтс не|не подтвержден|не зафиксирован|требует уточнения|возможно",
+    re.I,
+)
+_VED_ASSERT_RE = re.compile(
+    r"импортн\w*\s+закупк|экспортн\w*\s+выручк|расч[её]т\w*\s+в\s+юан|китайск\w*\s+поставщик|внешнеторгов\w*\s+операц",
+    re.I,
+)
+_CHINA_ASSERT_RE = re.compile(r"китайск\w*\s+поставщик|платеж\w*\s+в\s+китай|расч[её]т\w*\s+в\s+юан", re.I)
+_DEBT_ASSERT_RE = re.compile(r"ковенант\w*\s+по\s+долг|рефинансирован\w*\s+долг|процентн\w*\s+своп|плавающ\w*\s+ставк", re.I)
+
+
+def check_substantiation_and_applicability(d: dict, ctx: dict) -> list[dict]:
+    """Проверяет обоснованность выводов о ВЭД/закупках и условия применимости рекомендаций.
+
+    Ловит типовые ошибки:
+      * UNSUBSTANTIATED_VED — безусловные утверждения о прямом импорте/экспорте/расчётах в юанях
+        при отсутствии записи в ФТС (или Китая в странах ФТС);
+      * INAPPLICABLE_RECOMMENDATION — рекомендация или продукт банка без выполнения предусловий
+        профиля компании (например, расчёты в юанях без Китая, своп/ковенанты без кредитов).
+    """
+    comp = ctx.get("company") or {}
+    flags = comp.get("profile_flags") or {}
+    has_fts = bool(flags.get("has_fts", bool(comp.get("fts_countries"))))
+    has_china = bool(flags.get("has_china_fts", any("китай" in str(c).lower() for c in (comp.get("fts_countries") or []))))
+    products_str = " ".join(comp.get("products") or []).lower()
+    has_credit = bool(flags.get("has_credit", any(k in products_str for k in ("кредит", "лизинг", "овердрафт"))))
+
+    issues: list[dict] = []
+
+    def add(code: str, sev: str, msg: str, where: str) -> None:
+        issues.append({"code": code, "severity": sev, "message": msg, "where": where})
+
+    for where, items in (
+        ("why_it_matters", d.get("why_it_matters") or []),
+        ("consequences", (d.get("consequences") or {}).get("risks", []) + (d.get("consequences") or {}).get("opportunities", [])),
+    ):
+        for x in items:
+            txt = str(x.get("text") or "")
+            if _CONDITIONAL_RE.search(txt):
+                continue
+            if not has_fts and _VED_ASSERT_RE.search(txt):
+                add(
+                    "UNSUBSTANTIATED_VED",
+                    "high",
+                    f"Вывод о закупках/ВЭД без данных ФТС должен быть квалифицирован как косвенный: «{txt[:80]}»",
+                    where,
+                )
+            elif not has_china and _CHINA_ASSERT_RE.search(txt):
+                add(
+                    "UNSUBSTANTIATED_VED",
+                    "high",
+                    f"Упомянуты расчёты с Китаем/в юанях, хотя Китай не указан в ФТС: «{txt[:80]}»",
+                    where,
+                )
+
+    for act in d.get("actions") or []:
+        txt = f"{act.get('text') or ''} {act.get('product') or ''}"
+        if not has_china and _CHINA_ASSERT_RE.search(txt):
+            add(
+                "INAPPLICABLE_RECOMMENDATION",
+                "high",
+                f"Рекомендация про расчёты с Китаем неприменима без Китая в ФТС: «{txt[:80]}»",
+                "actions",
+            )
+        elif not has_fts and act.get("product") and re.search(r"вэд|валютн\w*\s+форвард|экспортн\w*\s+финансир|аккредитив", str(act.get("product")), re.I):
+            add(
+                "INAPPLICABLE_RECOMMENDATION",
+                "medium",
+                f"Продукт ВЭД/валютного хеджирования предложен без подтверждения ВЭД в ФТС: «{act.get('product')}»",
+                "actions",
+            )
+        elif not has_credit and _DEBT_ASSERT_RE.search(txt) and not _CONDITIONAL_RE.search(txt):
+            add(
+                "INAPPLICABLE_RECOMMENDATION",
+                "medium",
+                f"Долговая рекомендация без подтверждённых кредитов должна содержать условие применимости: «{txt[:80]}»",
+                "actions",
+            )
+
+    return issues
