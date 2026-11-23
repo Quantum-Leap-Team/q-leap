@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { FileText, Play, RefreshCw, Search, Star, X } from "lucide-react";
 import { api, track } from "../api/client";
 import type {
   CompanyContextResponse,
@@ -382,7 +383,8 @@ export const RadarPage: React.FC = () => {
           disabled={briefLoading}
           onClick={() => runBrief(false)}
         >
-          📄 Сводка за {BRIEF_LABEL[period] || BRIEF_LABEL.month}
+          <FileText size={16} aria-hidden="true" /> Сводка за{" "}
+          {BRIEF_LABEL[period] || BRIEF_LABEL.month}
         </button>
 
         <button
@@ -392,7 +394,7 @@ export const RadarPage: React.FC = () => {
           aria-expanded={ownOpen}
           onClick={() => setOwnOpen(!ownOpen)}
         >
-          🔍 Проверить свою новость
+          <Search size={16} aria-hidden="true" /> Проверить свою новость
         </button>
 
         <button
@@ -406,7 +408,7 @@ export const RadarPage: React.FC = () => {
             })
           }
         >
-          ▶ Сценарий для эксперта
+          <Play size={15} aria-hidden="true" /> Сценарий для эксперта
         </button>
 
         <button
@@ -416,7 +418,8 @@ export const RadarPage: React.FC = () => {
           disabled={refreshingNews}
           onClick={handleRefreshNews}
         >
-          ↻ {refreshingNews ? "Обновляю…" : "Обновить новости"}
+          <RefreshCw size={15} aria-hidden="true" />{" "}
+          {refreshingNews ? "Обновляю…" : "Обновить новости"}
           {lastAt && !refreshingNews && (
             <span className="muted small">
               {" "}
@@ -801,7 +804,11 @@ export const RadarPage: React.FC = () => {
                               toggleSaved(x);
                             }}
                           >
-                            {saved ? "★" : "☆"}
+                            <Star
+                              size={16}
+                              fill={saved ? "currentColor" : "none"}
+                              aria-hidden="true"
+                            />
                           </button>
                           <button
                             type="button"
@@ -823,7 +830,7 @@ export const RadarPage: React.FC = () => {
                               );
                             }}
                           >
-                            ×
+                            <X size={16} aria-hidden="true" />
                           </button>
                         </span>
                       </div>

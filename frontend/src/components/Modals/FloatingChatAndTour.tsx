@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { ExternalLink, Maximize2, Minimize2, Trash2, X } from "lucide-react";
 import { api, track } from "../../api/client";
 import type { AssistResponse } from "../../types/api";
 import { isoNow, safeUrl, short, unent } from "../../utils/format";
@@ -216,18 +217,22 @@ export const ChatBox: React.FC<{
             onLogUpdate?.();
           }}
         >
-          🗑
+          <Trash2 size={16} aria-hidden="true" />
         </button>
         {!isPage && (
           <>
             <button
               className="chat__btn"
               type="button"
-              title="Развернуть"
-              aria-label="Развернуть"
+              title={chatWide ? "Свернуть ширину" : "Развернуть"}
+              aria-label={chatWide ? "Свернуть ширину" : "Развернуть"}
               onClick={toggleChatWide}
             >
-              {chatWide ? "↙" : "↗"}
+              {chatWide ? (
+                <Minimize2 size={15} aria-hidden="true" />
+              ) : (
+                <Maximize2 size={15} aria-hidden="true" />
+              )}
             </button>
             <button
               className="chat__btn"
@@ -243,7 +248,7 @@ export const ChatBox: React.FC<{
                 closeChat();
               }}
             >
-              ⧉
+              <ExternalLink size={15} aria-hidden="true" />
             </button>
             <button
               className="chat__btn"
@@ -252,7 +257,7 @@ export const ChatBox: React.FC<{
               aria-label="Свернуть"
               onClick={closeChat}
             >
-              ×
+              <X size={17} aria-hidden="true" />
             </button>
           </>
         )}

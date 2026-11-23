@@ -2,6 +2,7 @@ import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { MetricsResponse } from "../types/api";
+import { plural } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 
 const BASIS_LABELS: Record<string, string> = {
@@ -156,7 +157,12 @@ export const QualityPage: React.FC = () => {
             </span>
             <span>
               {avg
-                ? `хватит ещё на ≈${Math.floor(left / avg)} разборов`
+                ? `хватит ещё на ≈${Math.floor(left / avg)} ${plural(
+                    Math.floor(left / avg),
+                    "разбор",
+                    "разбора",
+                    "разборов"
+                  )}`
                 : "средняя стоимость разбора появится после первых разборов"}
             </span>
           </div>
@@ -173,7 +179,9 @@ export const QualityPage: React.FC = () => {
       {p && (
         <>
           <div className="panel__title">
-            Продуктовые метрики · {p.days} дней · событий в журнале: {p.events}
+            Продуктовые метрики · {p.days}{" "}
+            {plural(p.days, "день", "дня", "дней")} · событий в журнале:{" "}
+            {p.events}
           </div>
           <div className="kpis kpis--product">
             {productRows.map(([l, v, h]) => (
@@ -198,7 +206,13 @@ export const QualityPage: React.FC = () => {
           <div className="kpi__v">{m.insights}</div>
           <div className="kpi__l">Сформировано разборов</div>
           <div className="kpi__h">
-            {m.personalization?.distinct_companies} компаний
+            {m.personalization?.distinct_companies ?? 0}{" "}
+            {plural(
+              m.personalization?.distinct_companies ?? 0,
+              "компания",
+              "компании",
+              "компаний"
+            )}
           </div>
         </div>
         <div className="kpi">
@@ -237,7 +251,10 @@ export const QualityPage: React.FC = () => {
         <div className="kpi">
           <div className="kpi__v">{pct(m.feedback?.positive_share)}</div>
           <div className="kpi__l">Полезных оценок</div>
-          <div className="kpi__h">{m.feedback?.total ?? 0} отзывов</div>
+          <div className="kpi__h">
+            {m.feedback?.total ?? 0}{" "}
+            {plural(m.feedback?.total ?? 0, "отзыв", "отзыва", "отзывов")}
+          </div>
         </div>
         <div className="kpi">
           <div className="kpi__v">{pct(m.ai_components?.llm_share)}</div>
@@ -330,8 +347,9 @@ export const QualityPage: React.FC = () => {
         {m.judges ? (
           <>
             <p className="small muted">
-              {m.judges.insights} разборов · {m.judges.generated_at} ·{" "}
-              {m.judges.cost_rub} ₽. Оценки 1–5.
+              {m.judges.insights}{" "}
+              {plural(m.judges.insights, "разбор", "разбора", "разборов")} ·{" "}
+              {m.judges.generated_at} · {m.judges.cost_rub} ₽. Оценки 1–5.
             </p>
             <table className="t">
               <thead>

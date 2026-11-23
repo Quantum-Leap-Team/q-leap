@@ -1418,8 +1418,10 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                               <sup className={`cite cite--${rInfo.cls}`}>
                                 {citeMap[eid]}
                               </sup>
-                            )}{" "}
-                            {rInfo.label}
+                            )}
+                            <span className="evidence__id-text">
+                              {rInfo.label}
+                            </span>
                           </span>
                           <span>
                             <span className="evidence__title">

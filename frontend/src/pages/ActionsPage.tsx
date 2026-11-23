@@ -583,7 +583,7 @@ export const ActionsPage: React.FC = () => {
           В банке статус «менеджер связался» приходит из CRM; в демо обращение
           сохраняется со статусом «принято».
         </p>
-        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+        <div className="req-row">
           <button
             className="btn btn--ghost btn--small"
             type="button"

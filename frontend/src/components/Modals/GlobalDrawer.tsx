@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { X } from "lucide-react";
 import { api, track } from "../../api/client";
 import type {
   BankRequestRecord,
@@ -726,7 +727,7 @@ export const GlobalDrawer: React.FC = () => {
           {REQ_KIND_LABELS[br.kind] || br.kind}
           {br.product ? `: ${br.product}` : ""}
         </h2>
-        <label className="small muted" htmlFor="reqText">
+        <label className="small muted req-label" htmlFor="reqText">
           Сообщение менеджеру — заполнено по разбору, поправьте как удобно
         </label>
         <textarea
@@ -805,10 +806,11 @@ export const GlobalDrawer: React.FC = () => {
         <button
           className="drawer__close"
           id="drawerClose"
+          type="button"
           aria-label="Закрыть"
           onClick={closeDrawer}
         >
-          ×
+          <X size={18} aria-hidden="true" />
         </button>
         <div id="drawerBody">
           {drawer.kind === "evidence" && renderEvidence()}
