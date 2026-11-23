@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { LayoutGrid } from "lucide-react";
 import { api, track } from "../../api/client";
 import type {
   CompaniesSearchResponse,
@@ -128,7 +129,9 @@ export const CompanyStrip: React.FC<{ activeMode: "company" | "all" }> = ({
                   navigate("/portfolio");
                 }}
               >
-                <span className="cpick__ico">📊</span>
+                <span className="cpick__ico">
+                  <LayoutGrid size={15} aria-hidden="true" />
+                </span>
                 <span>
                   <b>Все мои компании</b>
                   <small>
@@ -720,7 +723,8 @@ export const AppLayout: React.FC = () => {
                         href="#/portfolio"
                         onClick={() => setPickerOpen(false)}
                       >
-                        📊 Все мои компании · {me?.companies?.length || 0}
+                        <LayoutGrid size={15} aria-hidden="true" /> Все мои
+                        компании · {me?.companies?.length || 0}
                       </a>
                       {(me?.companies || []).map((x) => (
                         <div
@@ -803,9 +807,9 @@ export const AppLayout: React.FC = () => {
           </div>
 
           {/* User Pill */}
-          <div
+          <button
+            type="button"
             className="user-pill"
-            style={{ cursor: "pointer" }}
             title={`${me?.user?.name || ""} · ${
               roles[role] || me?.role_label || ""
             }. Нажмите, чтобы сменить пользователя`}
@@ -823,7 +827,7 @@ export const AppLayout: React.FC = () => {
             <span className="user-pill__name" id="userName">
               {me?.user?.short || "Иванов В. П."}
             </span>
-          </div>
+          </button>
         </header>
 
         {(isRadarPage || isPortfolioPage) && (

@@ -1,7 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { AssistResponse, SearchCorpusResponse } from "../types/api";
-import { fmtDateTime, isoNow, safeUrl, short, unent } from "../utils/format";
+import {
+  fmtDateTime,
+  isoNow,
+  plural,
+  safeUrl,
+  short,
+  unent,
+} from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import {
   ChatAnswerBlock,
@@ -280,8 +287,21 @@ export const SearchPage: React.FC = () => {
           ) : (
             <div>
               <div className="small muted" style={{ marginBottom: 8 }}>
-                Найдено: {findResult.news.length} новостей,{" "}
-                {findResult.bank.length} фрагментов аналитики банка
+                Найдено: {findResult.news.length}{" "}
+                {plural(
+                  findResult.news.length,
+                  "новость",
+                  "новости",
+                  "новостей"
+                )}
+                , {findResult.bank.length}{" "}
+                {plural(
+                  findResult.bank.length,
+                  "фрагмент",
+                  "фрагмента",
+                  "фрагментов"
+                )}{" "}
+                аналитики банка
               </div>
               <div className="results">
                 {findResult.news.map((x) => (

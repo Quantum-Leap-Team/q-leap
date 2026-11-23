@@ -1,12 +1,14 @@
 import React, { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { Download, FileText, Radar } from "lucide-react";
 import { api } from "../api/client";
 import type { CompanyContextResponse, FeedResponse } from "../types/api";
 import {
   BRIEF_LABEL,
   fmtDate,
   PERIOD_GEN,
+  plural,
   short,
   unent,
   WEAK_RELEVANCE,
@@ -79,7 +81,7 @@ export const HomePage: React.FC = () => {
     <div>
       <div className="actions">
         <a className="act" href="#/radar">
-          📊 Бизнес-радар
+          <Radar size={16} aria-hidden="true" /> Бизнес-радар
         </a>
         <button
           className="act"
@@ -90,10 +92,11 @@ export const HomePage: React.FC = () => {
             navigate("/radar");
           }}
         >
-          📄 Сводка за {BRIEF_LABEL[period] || BRIEF_LABEL.month}
+          <FileText size={16} aria-hidden="true" /> Сводка за{" "}
+          {BRIEF_LABEL[period] || BRIEF_LABEL.month}
         </button>
         <a className="act" href="#/history">
-          ⬇ Отчёты в PDF
+          <Download size={16} aria-hidden="true" /> Отчёты в PDF
         </a>
       </div>
 
@@ -101,7 +104,14 @@ export const HomePage: React.FC = () => {
         <div className="hero__card">
           <div className="hero__kicker">
             Выручка компании
-            {c.group?.size > 1 ? ` · в группе ${c.group.size} юрлиц` : ""}
+            {c.group?.size > 1
+              ? ` · в группе ${c.group.size} ${plural(
+                  c.group.size,
+                  "юрлицо",
+                  "юрлица",
+                  "юрлиц"
+                )}`
+              : ""}
           </div>
           <div className="hero__big">{c.revenue_fmt}</div>
           {c.group?.size > 1 ? (
@@ -115,13 +125,29 @@ export const HomePage: React.FC = () => {
             <div className="hero__tile">
               <div>
                 <b>{p.incoming_fmt}</b>
-                <small>Поступления · {p.unique_payers} плательщиков</small>
+                <small>
+                  Поступления · {p.unique_payers}{" "}
+                  {plural(
+                    p.unique_payers,
+                    "плательщик",
+                    "плательщика",
+                    "плательщиков"
+                  )}
+                </small>
               </div>
             </div>
             <div className="hero__tile">
               <div>
                 <b>{p.outgoing_fmt}</b>
-                <small>Платежи · {p.unique_beneficiaries} получателей</small>
+                <small>
+                  Платежи · {p.unique_beneficiaries}{" "}
+                  {plural(
+                    p.unique_beneficiaries,
+                    "получатель",
+                    "получателя",
+                    "получателей"
+                  )}
+                </small>
               </div>
             </div>
           </div>

@@ -613,8 +613,21 @@ export const PeriodBriefPanel: React.FC<{
 
         <details className="brief__src">
           <summary>
-            Источники сводки: {Object.keys(brief.events || {}).length} событий,{" "}
-            {Object.keys(brief.bank || {}).length} отчётов банка
+            Источники сводки: {Object.keys(brief.events || {}).length}{" "}
+            {plural(
+              Object.keys(brief.events || {}).length,
+              "событие",
+              "события",
+              "событий"
+            )}
+            , {Object.keys(brief.bank || {}).length}{" "}
+            {plural(
+              Object.keys(brief.bank || {}).length,
+              "отчёт",
+              "отчёта",
+              "отчётов"
+            )}{" "}
+            банка
           </summary>
           <ul>
             {Object.entries(brief.events || {})
@@ -673,7 +686,10 @@ export const PeriodBriefPanel: React.FC<{
               ? `Отброшено утверждений без источника: ${brief.dropped_unsupported}.`
               : ""}
           </span>
-          <span className="no-print" style={{ display: "flex", gap: 8 }}>
+          <span
+            className="no-print"
+            style={{ display: "flex", flexWrap: "wrap", gap: 8 }}
+          >
             {onRadar && (
               <a
                 className="btn btn--ghost btn--small"
@@ -727,7 +743,8 @@ export const SectorBenchmarkWidget: React.FC<{ companyId: string }> = ({
     <div className="panel bm-widget">
       <div className="panel__title">Отраслевой ориентир</div>
       <div className="small muted" style={{ marginBottom: 8 }}>
-        {b.section_name} · {b.peer_count.toLocaleString("ru-RU")} компаний (
+        {b.section_name} · {b.peer_count.toLocaleString("ru-RU")}{" "}
+        {plural(b.peer_count, "компания", "компании", "компаний")} (
         {b.size_band})
       </div>
       <div className="bm-stat">

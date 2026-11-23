@@ -145,7 +145,7 @@ export function getRefInfo(
     };
   if (t === "exposure")
     return {
-      label: short(String(title).replace(/^Экспозиция:\s*/, ""), 26),
+      label: short(String(title).replace(/^Экспозиция:\s*/, ""), 44),
       cls: "data",
       tip: `Фактор влияния на компанию: ${String(title).replace(
         /^Экспозиция:\s*/,
@@ -153,10 +153,10 @@ export function getRefInfo(
       )}`,
     };
   if (t === "counterparty")
-    return { label: short(title, 26), cls: "data", tip: title };
+    return { label: short(title, 44), cls: "data", tip: title };
   if (t === "company")
     return {
-      label: short(title, 26),
+      label: short(title, 44),
       cls: "data",
       tip: `Данные о компании: ${title}`,
     };
