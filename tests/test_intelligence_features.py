@@ -1,0 +1,204 @@
+"""Тесты продуктовых фич Q-Leap: Holding Risk Matrix, Peer Benchmark, Counterparty Drilldown,
+History Search & Filters, Historical Precedents и OpenAPI-категории."""
+
+from datetime import datetime, timedelta, timezone
+import unittest
+from unittest.mock import patch
+
+import helpers
+
+helpers.setup_env()
+
+from backend.src.agent.insight_agent import InsightAgent
+from backend.src.agent.tools import REGISTRY, find_historical_precedents
+from backend.src.api.main import app
+from backend.src.api.routes.v2 import companies as api_companies, reports as api_reports
+from backend.src.core.companies import build_context, counterparty_detail, sector_benchmark
+from backend.src.core.feed import portfolio_matrix
+from backend.src.core.news_service import all_events
+from backend.src.core.users import demo_users
+
+
+class HoldingMatrixTests(unittest.TestCase):
+    def test_portfolio_matrix_structure_and_money_at_risk(self):
+        user = demo_users()[0]
+        comps = user["companies"]
+        res = portfolio_matrix(user["login"], comps, user["role"], period="all", demo=True, max_events=6, max_factors=6)
+        self.assertEqual(len(res["companies"]), len(comps))
+        self.assertGreater(len(res["factors"]), 0)
+        self.assertGreater(len(res["events"]), 0)
+        for c in res["companies"]:
+            self.assertIn(c["id"], res["factor_cells"])
+            self.assertIn(c["id"], res["event_cells"])
+            self.assertGreaterEqual(c["total_at_risk_rub_m"], 0.0)
+        # API route wrapper
+        api_res = helpers.run(api_companies.portfolio_risk_matrix(period="all", demo=True, max_events=6, max_factors=6))
+        self.assertEqual(len(api_res["companies"]), len(comps))
+
+
+class BenchmarkAndCounterpartyTests(unittest.TestCase):
+    def test_sector_benchmark_returns_peers_and_percentile(self):
+        uid = demo_users()[0]["companies"][0]["id"]
+        b = sector_benchmark(uid)
+        self.assertEqual(b["company_id"], uid)
+        self.assertGreater(b["peer_count"], 0)
+        self.assertGreaterEqual(b["revenue_percentile"], 0)
+        self.assertLessEqual(b["revenue_percentile"], 100)
+        self.assertIsInstance(b["product_benchmarks"], list)
+        self.assertGreater(len(b["product_benchmarks"]), 0)
+        # API route
+        api_b = helpers.run(api_companies.company_benchmark(uid))
+        self.assertEqual(api_b["company_id"], uid)
+
+    def test_counterparty_detail_valid_and_missing(self):
+        from fastapi import HTTPException
+
+        uid = demo_users()[0]["companies"][0]["id"]
+        ctx = build_context(uid)
+        candidates = (
+            ctx["counterparties"]["suppliers"]
+            + ctx["counterparties"]["customers"]
+            + ctx["company"]["group"]["members"]
+        )
+        self.assertGreater(len(candidates), 0, "Expected at least one counterparty or group member for demo company")
+        cp_id = candidates[0]["id"]
+
+        detail = counterparty_detail(uid, cp_id, period="all", demo=True)
+        self.assertIsNotNone(detail)
+        self.assertEqual(detail["id"], cp_id)
+        self.assertIn(detail["concentration"], {"high", "medium", "normal"})
+        self.assertIsInstance(detail["exposed_factors"], list)
+        self.assertIsInstance(detail["recent_events"], list)
+
+        # Missing counterparty returns None / 404
+        self.assertIsNone(counterparty_detail(uid, "U_NON_EXISTENT_999999"))
+        with self.assertRaises(HTTPException) as cm:
+            helpers.run(api_companies.company_counterparty_detail(uid, "U_NON_EXISTENT_999999"))
+        self.assertEqual(cm.exception.status_code, 404)
+
+
+class HistorySearchAndFiltersTests(unittest.TestCase):
+    def _sample_data(self):
+        now = datetime.now(timezone.utc)
+        uid = demo_users()[0]["companies"][0]["id"]
+        uid2 = demo_users()[0]["companies"][1]["id"]
+        insights = [
+            {
+                "id": "ins_1",
+                "company_id": uid,
+                "created_at": (now - timedelta(days=1)).isoformat(),
+                "headline": "Повышение ключевой ставки ЦБ увеличит стоимость долга",
+                "impact": "risk",
+                "role_label": "Финансовый директор",
+                "mode": "llm",
+                "event": {"title": "Банк России повысил ключевую ставку до 21%", "source_tag": "ЦБ РФ", "link": ""},
+            },
+            {
+                "id": "ins_2",
+                "company_id": uid,
+                "created_at": (now - timedelta(days=12)).isoformat(),
+                "headline": "Субсидии на модернизацию производства открывают окно возможностей",
+                "impact": "opportunity",
+                "role_label": "Генеральный директор",
+                "mode": "deterministic",
+                "event": {"title": "Минпромторг расширил льготные программы", "source_tag": "Интерфакс", "link": ""},
+            },
+            {
+                "id": "ins_3",
+                "company_id": uid2,
+                "created_at": (now - timedelta(days=45)).isoformat(),
+                "headline": "Смешанный эффект ослабления юаня на импорт",
+                "impact": "mixed",
+                "role_label": "Казначей",
+                "mode": "llm",
+                "event": {"title": "Курс юаня изменился на торгах", "source_tag": "Прайм", "link": ""},
+            },
+        ]
+        briefs = [
+            {
+                "type": "brief",
+                "id": "br_1",
+                "company_id": uid,
+                "created_at": (now - timedelta(days=2)).isoformat(),
+                "title": "Недельная сводка: ключевая ставка и импорт",
+                "period": "week",
+                "period_label": "Неделя",
+                "events": 5,
+                "mode": "llm",
+            },
+        ]
+        return uid, uid2, insights, briefs
+
+    def test_history_search_and_filters(self):
+        uid, uid2, insights, briefs = self._sample_data()
+        with (
+            patch.object(api_reports, "list_insights", return_value=insights),
+            patch.object(api_reports, "list_briefs", return_value=briefs),
+            patch.object(api_reports, "visible_companies", return_value={uid, uid2}),
+        ):
+            all_res = helpers.run(api_reports.history(limit=50))
+            self.assertEqual(all_res["total"], 4)
+            self.assertEqual(all_res["total_all"], 4)
+            self.assertEqual(all_res["counts"], {"all": 4, "insight": 3, "brief": 1})
+
+            # Multi-word search across headline + source
+            q_res = helpers.run(api_reports.history(q="ключевой цб", limit=50))
+            self.assertEqual([x["id"] for x in q_res["items"]], ["ins_1"])
+            self.assertEqual(q_res["total_all"], 4)
+
+            # Kind filter preserves counts across types
+            br_res = helpers.run(api_reports.history(kind="brief", limit=50))
+            self.assertEqual([x["id"] for x in br_res["items"]], ["br_1"])
+            self.assertEqual(br_res["counts"], {"all": 4, "insight": 3, "brief": 1})
+
+            # Impact=risk includes both risk and mixed
+            risk_res = helpers.run(api_reports.history(impact="risk", limit=50))
+            self.assertEqual({x["id"] for x in risk_res["items"]}, {"ins_1", "ins_3"})
+
+            # Mode filter
+            det_res = helpers.run(api_reports.history(mode="deterministic", limit=50))
+            self.assertEqual([x["id"] for x in det_res["items"]], ["ins_2"])
+
+            # Days filter (last 7 days -> ins_1 and br_1)
+            d7_res = helpers.run(api_reports.history(days=7, limit=50))
+            self.assertEqual({x["id"] for x in d7_res["items"]}, {"ins_1", "br_1"})
+
+            # Company filter
+            c2_res = helpers.run(api_reports.history(company_id=uid2, limit=50))
+            self.assertEqual([x["id"] for x in c2_res["items"]], ["ins_3"])
+
+
+class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
+    def test_find_historical_precedents_tool_registered_and_runs(self):
+        self.assertIn("find_historical_precedents", REGISTRY.tools)
+        res = find_historical_precedents(["key_rate", "fx_rub"], k=2)
+        self.assertIsInstance(res, list)
+        self.assertLessEqual(len(res), 2)
+        for item in res:
+            self.assertIn("title", item)
+            self.assertIn("excerpt", item)
+            self.assertGreater(len(item["excerpt"]), 20)
+
+    def test_insight_contains_historical_precedents_field(self):
+        uid = demo_users()[0]["companies"][0]["id"]
+        ev = next(e for e in all_events(include_demo=True) if e.get("factors"))
+        out = InsightAgent().run(uid, ev["id"], role="cfo")
+        self.assertIn("historical_precedents", out)
+        self.assertIsInstance(out["historical_precedents"], list)
+
+    def test_openapi_excludes_alerts_and_exposes_history_filters(self):
+        schema = app.openapi()
+        tags = {t["name"] for t in schema.get("tags", [])}
+        self.assertNotIn("Alerts & Watchlists", tags)
+        self.assertNotIn("/api/v2/alerts/rules", schema["paths"])
+        self.assertNotIn("/api/v2/alerts/evaluate", schema["paths"])
+        self.assertIn("/api/v2/portfolio/matrix", schema["paths"])
+        self.assertIn("/api/v2/companies/{uid}/benchmark", schema["paths"])
+        self.assertIn("/api/v2/companies/{uid}/counterparty/{cp_id}", schema["paths"])
+        hist_params = {p["name"] for p in schema["paths"]["/api/v2/history"]["get"].get("parameters", [])}
+        for param in ("q", "kind", "impact", "mode", "days", "company_id"):
+            self.assertIn(param, hist_params)
+
+
+if __name__ == "__main__":
+    unittest.main()

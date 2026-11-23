@@ -13,41 +13,57 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Optional
 
+from ..repositories.file_store import atomic_write_json
 from .data import RUNTIME_DIR
 from .taxonomy import FACTORS
+
+logger = logging.getLogger("qleap.core.triage_store")
 
 DIR = RUNTIME_DIR / "triage"
 TOPICS_FILE = DIR / "topics.json"
 IMPORTANCE_FILE = DIR / "importance.json"
 NOT_BUSINESS = "not_business"
 LLM_TOPIC_STRENGTH = 0.45  # фактор, который нашла только модель: средняя сила, направление не определено
+MAX_TRIAGE_CACHE = 4000
 
 _lock = threading.Lock()
-_mem: dict[str, Optional[dict]] = {"topics": None, "importance": None}
+_mem: dict[str, Optional[OrderedDict]] = {"topics": None, "importance": None}
 
 
-def _load(name: str, path: Path) -> dict:
+def _load(name: str, path: Path) -> OrderedDict:
     with _lock:
         if _mem[name] is None:
-            try:
-                _mem[name] = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                _mem[name] = {}
-        return _mem[name]
+            raw: dict = {}
+            if path.exists():
+                try:
+                    loaded = json.loads(path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        raw = loaded
+                    else:
+                        logger.warning("Некорректная структура triage-кеша %s (ожидался dict)", path)
+                except (OSError, ValueError) as exc:
+                    logger.warning("Повреждённый triage-кеш %s проигнорирован: %s", path, exc)
+            od = OrderedDict(list(raw.items())[-MAX_TRIAGE_CACHE:])
+            _mem[name] = od
+        return _mem[name]  # type: ignore[return-value]
 
 
 def _save(name: str, path: Path, updates: dict) -> None:
     data = _load(name, path)
     with _lock:
-        data.update(updates)
-        DIR.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
+        for k, v in updates.items():
+            data[k] = v
+            data.move_to_end(k)
+        while len(data) > MAX_TRIAGE_CACHE:
+            data.popitem(last=False)
+        # Атомарная запись: ошибки записи не подавляются.
+        atomic_write_json(path, dict(data), indent=None)
 
 
 # ---------------------------------------------------------------- темы новости

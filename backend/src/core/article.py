@@ -134,7 +134,11 @@ def fetch_article(url: str, timeout: int = 15, max_chars: int = MAX_CHARS) -> di
         raise ValueError(f"Сайт ответил кодом {r.status_code}")
     if "html" not in r.headers.get("content-type", "html"):
         raise ValueError("По ссылке не HTML-страница")
-    soup = BeautifulSoup(r.content[:2_000_000], "html.parser")
+    try:
+        soup = BeautifulSoup(r.content[:2_000_000], "html.parser")
+    except Exception as exc:
+        logger.warning("Ошибка разбора HTML %s: %s", url, exc)
+        raise ValueError(f"Не удалось разобрать HTML-страницу: {exc}") from exc
 
     def meta(*names: str) -> str:
         for n in names:

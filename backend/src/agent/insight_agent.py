@@ -15,8 +15,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 import uuid
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Optional
@@ -51,7 +53,26 @@ _INSIGHT_REPO = AtomicJsonStore(
 _STORE = _INSIGHT_REPO._cache
 
 # Индекс быстрого поиска последнего разбора по (company_id, event_id, role) → (insight_id, timestamp).
-_LOOKUP_INDEX: dict[tuple[str, str, str], tuple[str, float]] = {}
+# Ограничен LRU-кешем (max 1000 записей), чтобы память процесса не росла бесконечно.
+MAX_LOOKUP_INDEX = 1000
+_LOOKUP_INDEX: OrderedDict[tuple[str, str, str], tuple[str, float]] = OrderedDict()
+_LOOKUP_LOCK = threading.Lock()
+
+
+def _lookup_put(key: tuple[str, str, str], val: tuple[str, float]) -> None:
+    with _LOOKUP_LOCK:
+        _LOOKUP_INDEX[key] = val
+        _LOOKUP_INDEX.move_to_end(key)
+        while len(_LOOKUP_INDEX) > MAX_LOOKUP_INDEX:
+            _LOOKUP_INDEX.popitem(last=False)
+
+
+def _lookup_get(key: tuple[str, str, str]) -> Optional[tuple[str, float]]:
+    with _LOOKUP_LOCK:
+        val = _LOOKUP_INDEX.get(key)
+        if val is not None:
+            _LOOKUP_INDEX.move_to_end(key)
+        return val
 
 
 def _now() -> str:
@@ -174,7 +195,9 @@ class InsightAgent:
         bank = self._search_bank(st, plan["queries"], call)
         cp_hits = call("trace_counterparty_impact", context=ctx, event=event)
         related = call("find_related_events", event=event, context=ctx, k=3)
-        st.update(bank=bank, cp_hits=cp_hits, related=related)
+        ev_factors = [f["factor"] for f in event.get("factors", [])]
+        precedents = call("find_historical_precedents", factors=ev_factors, k=2) if ev_factors else []
+        st.update(bank=bank, cp_hits=cp_hits, related=related, precedents=precedents)
         self._register_evidence(st)
         step("evidence", f"Собрано доказательств: {len(st['evidence'])}", counts=self._evidence_counts(st))
 
@@ -389,6 +412,7 @@ class InsightAgent:
 
         found, st["grounding"] = grounding.check_claims(self._claims(d), E, st.get("article_text", ""))
         issues += found
+        issues += grounding.check_substantiation_and_applicability(d, st["ctx"])
 
         has_company_link = any(
             any(e.startswith(("F:", "X:", "C:")) for e in x.get("evidence", []))
@@ -469,6 +493,8 @@ class InsightAgent:
             & {
                 "CONTRADICTION",
                 "UNSUPPORTED_NUMBER",
+                "UNSUBSTANTIATED_VED",
+                "INAPPLICABLE_RECOMMENDATION",
                 "MISSING_SECTION",
                 "NO_COMPANY_LINK",
                 "NO_EVIDENCE",
@@ -619,6 +645,7 @@ class InsightAgent:
                 )
             },
             "counterparty_impact": st.get("cp_hits", []),
+            "historical_precedents": st.get("precedents", []),
             "related_events": [
                 {
                     "id": r["event"]["id"],
@@ -660,14 +687,14 @@ def save_insight(res: dict) -> None:
     _INSIGHT_REPO.save(res["id"], res)
     key = (res.get("company_id", ""), res.get("event_id", ""), res.get("role", ""))
     if all(key):
-        _LOOKUP_INDEX[key] = (res["id"], time.time())
+        _lookup_put(key, (res["id"], time.time()))
 
 
 def find_insight(company_id: str, event_id: str, role: str, max_age_h: float = 24.0) -> Optional[dict]:
     """Тот же разбор (компания + событие + роль) за последние сутки — O(1) из индекса, иначе скан диска."""
     now = time.time()
     key = (company_id, event_id, role)
-    indexed = _LOOKUP_INDEX.get(key)
+    indexed = _lookup_get(key)
     if indexed:
         iid, ts = indexed
         if now - ts <= max_age_h * 3600:
@@ -686,7 +713,7 @@ def find_insight(company_id: str, event_id: str, role: str, max_age_h: float = 2
         if d and d.get("company_id") == company_id and d.get("event_id") == event_id and d.get("role") == role:
             if d.get("status") == "draft" and now - mtime > 300:
                 continue
-            _LOOKUP_INDEX[key] = (d["id"], mtime)
+            _lookup_put(key, (d["id"], mtime))
             return d
     return None
 

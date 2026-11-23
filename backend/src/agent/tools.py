@@ -191,3 +191,42 @@ def lookup_company(company_id: str) -> dict:
 def read_full_article(event: dict, llm=None) -> dict:
     from .article_summary import summarize_event
     return summarize_event(event, llm=llm)
+
+
+@REGISTRY.register("find_historical_precedents",
+                   "Исторические аналоги и прецеденты из архива отчётов ЦМИ Альфа-Банка по факторам события")
+def find_historical_precedents(factors: list[str], k: int = 2) -> list[dict]:
+    from ..core.taxonomy import FACTORS
+    from ..core.text_utils import is_readable_prose, tidy_quote
+
+    if not factors:
+        return []
+    research = get_research()
+    query = " ".join(FACTORS[f]["label"] for f in factors[:2] if f in FACTORS)
+    hits = research.search(query, k=10, factors=factors)
+    seen_titles: set[str] = set()
+    precedents: list[dict] = []
+    # Приоритет более ранним/архивным отчётам ЦМИ как историческому ориентиру (Dataminr Agentic Context)
+    ordered = sorted(hits, key=lambda h: (not bool(h.get("stale")), str(h.get("date") or "")))
+    for h in ordered:
+        title = h.get("title") or ""
+        if title in seen_titles:
+            continue
+        quotes = [tidy_quote(q) for q in (h.get("view_quotes") or []) if is_readable_prose(q)]
+        excerpt = quotes[0] if quotes else tidy_quote((h.get("text") or "")[:320])
+        if not excerpt or len(excerpt) < 35:
+            continue
+        seen_titles.add(title)
+        precedents.append(
+            {
+                "id": h["id"],
+                "title": title,
+                "date": h.get("date"),
+                "stale": bool(h.get("stale")),
+                "excerpt": excerpt[:320],
+                "factors": [FACTORS[f]["short"] for f in (h.get("factors") or []) if f in FACTORS][:3],
+            }
+        )
+        if len(precedents) >= k:
+            break
+    return precedents
