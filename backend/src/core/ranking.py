@@ -42,7 +42,13 @@ def _impact(polarity: int, direction: float, mixed: bool) -> str:
     return "opportunity" if polarity * direction > 0 else "risk"
 
 
-def score_event(ctx: dict, event: dict, now: Optional[datetime] = None, semantic: Optional[dict] = None) -> dict:
+def score_event(
+    ctx: dict,
+    event: dict,
+    now: Optional[datetime] = None,
+    semantic: Optional[dict] = None,
+    feedback_prefs: Optional[dict] = None,
+) -> dict:
     comp = ctx["company"]
     exposures = {e["factor"]: e for e in ctx["exposures"]}
     contribs: list[dict] = []
@@ -139,11 +145,42 @@ def score_event(ctx: dict, event: dict, now: Optional[datetime] = None, semantic
         days = max(0.0, (now - published).total_seconds() / 86400)
         recency = max(0.35, 0.5 ** (days / HALF_LIFE_DAYS))
     importance = event.get("importance", 0.5)
+    importance_factor = 0.5 + 0.5 * importance
     # Специфичность: событие про вашу отрасль/контрагентов важнее общего макрофона,
     # который одинаково касается всех — так лента у разных компаний действительно разная.
     specific = any(c["type"] in ("subsector", "sector", "counterparty", "group", "region") for c in contribs)
     specificity = 1.2 if specific else 0.8
-    score = raw * (0.5 + 0.5 * importance) * recency * specificity
+
+    # Учёт обратной связи компании (лайки/дизлайки разборов и скрытия «не про мой бизнес»)
+    feedback_factor = 1.0
+    if feedback_prefs:
+        eid = event.get("id")
+        if eid in (feedback_prefs.get("hidden_events") or set()):
+            feedback_factor *= 0.35
+        ev_mult = (feedback_prefs.get("event_multipliers") or {}).get(eid)
+        if ev_mult is not None:
+            feedback_factor *= float(ev_mult)
+        fmults = feedback_prefs.get("factor_multipliers") or {}
+        matched_fmults = [
+            float(fmults[c["factor"]])
+            for c in contribs
+            if c.get("type") == "factor" and c.get("factor") in fmults
+        ]
+        if matched_fmults:
+            feedback_factor *= sum(matched_fmults) / len(matched_fmults)
+        feedback_factor = round(max(0.35, min(1.20, feedback_factor)), 3)
+        if abs(feedback_factor - 1.0) >= 0.02:
+            direction_note = "повышен" if feedback_factor > 1.0 else "снижен"
+            contribs.append({
+                "type": "feedback",
+                "label": "Обратная связь",
+                "value": round(abs(feedback_factor - 1.0) * 0.2, 3),
+                "impact": "uncertain",
+                "text": f"Приоритет {direction_note} с учётом прошлых оценок компании (×{feedback_factor:.2f})",
+                "evidence": ["FEEDBACK"],
+            })
+
+    score = raw * importance_factor * recency * specificity * feedback_factor
     relevance = round(100 * (1 - math.exp(-1.15 * score)))
 
     risk = sum(c["value"] for c in contribs if c["impact"] == "risk")
@@ -157,10 +194,31 @@ def score_event(ctx: dict, event: dict, now: Optional[datetime] = None, semantic
     else:
         overall = "watch"
 
+    priority_level = "high" if relevance >= 60 else "medium" if relevance >= 40 else "low"
+    prio_ru = {"high": "Высокий приоритет", "medium": "Средний приоритет", "low": "Низкий приоритет"}[priority_level]
+    top_chan = contribs[0]["label"] if contribs else "слабый фон"
+    just_parts = [f"{prio_ru} ({relevance}/100): ведущий канал — {top_chan}"]
+    if specific:
+        just_parts.append("прямая привязка к отрасли/контрагентам (×1.2)")
+    if days is not None:
+        just_parts.append(f"свежесть ×{recency:.2f}")
+    if abs(feedback_factor - 1.0) >= 0.02:
+        just_parts.append(f"обратная связь ×{feedback_factor:.2f}")
+
     return {
         "event_id": event["id"],
         "relevance": relevance,
         "score": round(score, 4),
+        "priority_level": priority_level,
+        "priority_justification": " · ".join(just_parts),
+        "score_breakdown": {
+            "channel_raw": round(raw, 4),
+            "importance_factor": round(importance_factor, 3),
+            "recency_factor": round(recency, 3),
+            "specificity_factor": specificity,
+            "feedback_factor": feedback_factor,
+            "final_score": round(score, 4),
+        },
         "impact": overall,
         "recency_days": round(days, 1) if days is not None else None,
         "specific": specific,
@@ -193,9 +251,16 @@ def diversify(items: list[dict], lam: float = DIVERSITY_LAMBDA, pool: int = DIVE
     return chosen + tail
 
 
-def rank_events(ctx: dict, events: list[dict], *,
-                min_relevance: int = 0, now: Optional[datetime] = None,
-                use_semantic: bool = True, diverse: bool = True) -> list[dict]:
+def rank_events(
+    ctx: dict,
+    events: list[dict],
+    *,
+    min_relevance: int = 0,
+    now: Optional[datetime] = None,
+    use_semantic: bool = True,
+    diverse: bool = True,
+    feedback_prefs: Optional[dict] = None,
+) -> list[dict]:
     if now is None:
         dates = [parse_date(e.get("published")) for e in events]
         dates = [d for d in dates if d]
@@ -210,7 +275,7 @@ def rank_events(ctx: dict, events: list[dict], *,
     for ev in events:
         if ev.get("duplicate_of"):  # тот же сюжет из другого источника — уже в карточке-«голове»
             continue
-        s = score_event(ctx, ev, now=now, semantic=sem.get(ev["id"]))
+        s = score_event(ctx, ev, now=now, semantic=sem.get(ev["id"]), feedback_prefs=feedback_prefs)
         if s["relevance"] < min_relevance:
             continue
         out.append({**s, "event": ev})

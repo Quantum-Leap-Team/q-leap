@@ -76,6 +76,21 @@ tasks:
     cmds:
       - uvicorn backend.src.api.main:app --reload --port {{.PORT}}
 
+  frontend-install:
+    desc: Установить npm-зависимости фронтенда (React + TypeScript + Vite)
+    cmds:
+      - npm --prefix frontend install --ignore-scripts
+
+  frontend-dev:
+    desc: Запустить Vite dev-сервер фронтенда с прокси на backend
+    cmds:
+      - npm --prefix frontend run dev
+
+  frontend-build:
+    desc: Собрать production-бандл фронтенда в frontend/dist
+    cmds:
+      - npm --prefix frontend run build
+
   # ============================================================
   # Preprocessing (пересборка данных с нуля)
   # ============================================================

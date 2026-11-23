@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -31,6 +32,10 @@ from pathlib import Path
 from typing import Optional
 
 import feedparser
+
+from ..repositories.file_store import atomic_write_json
+
+logger = logging.getLogger("qleap.news.rss_parser")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 NEWS_CACHE_DIR = PROJECT_ROOT / "data" / "news_cache"
@@ -43,32 +48,58 @@ FEED_HEALTH: dict[str, dict] = {}
 
 def load_feed_health() -> dict[str, dict]:
     try:
-        return json.loads(FEED_HEALTH_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = json.loads(FEED_HEALTH_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        logger.warning("Повреждён файл статуса фидов %s: %s", FEED_HEALTH_FILE, exc)
         return {}
 
 
 def append_to_archive(items: list) -> int:
-    """Дописывает новые новости в архив без дублей (по ссылке или заголовку)."""
+    """Дописывает новые новости в архив без дублей (по ссылке или заголовку).
+
+    Ошибки записи (OSError) НЕ подавляются, чтобы сбой диска/прав был явно виден вызывающей стороне.
+    """
     NEWS_ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
-    seen = set()
+    seen: set[str] = set()
+    corrupt_lines = 0
     if NEWS_ARCHIVE.exists():
         for line in NEWS_ARCHIVE.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
             try:
                 x = json.loads(line)
-                seen.add(x.get("link") or x.get("title"))
+                if isinstance(x, dict):
+                    key = x.get("link") or x.get("title")
+                    if key:
+                        seen.add(key)
+                else:
+                    corrupt_lines += 1
             except json.JSONDecodeError:
+                corrupt_lines += 1
                 continue
+    if corrupt_lines:
+        logger.warning("Пропущено повреждённых строк при чтении %s: %d", NEWS_ARCHIVE, corrupt_lines)
+
     added = 0
-    with NEWS_ARCHIVE.open("a", encoding="utf-8") as f:
-        for it in items:
-            d = it.to_dict() if hasattr(it, "to_dict") else dict(it)
-            key = d.get("link") or d.get("title")
-            if key in seen:
-                continue
-            seen.add(key)
-            f.write(json.dumps(d, ensure_ascii=False) + "\n")
-            added += 1
+    try:
+        with NEWS_ARCHIVE.open("a", encoding="utf-8") as f:
+            for it in items:
+                d = it.to_dict() if hasattr(it, "to_dict") else dict(it)
+                key = d.get("link") or d.get("title")
+                if key in seen:
+                    continue
+                if key:
+                    seen.add(key)
+                f.write(json.dumps(d, ensure_ascii=False) + "\n")
+                added += 1
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError:
+        logger.exception("Ошибка записи архива новостей %s", NEWS_ARCHIVE)
+        raise
     return added
 
 # Источники RSS: только публичные фиды. Если фид не ответит, парсер пропустит его и продолжит.
@@ -271,64 +302,69 @@ def parse_one_feed(
         return items
 
     if parsed.bozo and not parsed.entries:
-        print(f"  [{source_id}] Bozo: {parsed.bozo_exception}")
+        health["error"] = f"ошибка XML: {parsed.bozo_exception}"
+        logger.warning("[%s] Bozo XML error: %s", source_id, parsed.bozo_exception)
         return items
 
     offtopic = 0
+    parse_errors = 0
     for entry in parsed.entries[:30]:  # берём до 30 последних
-        title = (entry.get("title") or "").strip()
-        link = (entry.get("link") or "").strip()
-        summary = (entry.get("summary") or entry.get("description") or "").strip()
-        # лид пустой или короче полного текста из ленты (content:encoded, полный текст РБК) — берём начало полного текста
-        full = next((c.get("value") for c in entry.get("content") or [] if c.get("value")), "") or entry.get("rbc_news_full-text", "")
-        if full and len(summary) < 80:
-            summary = full.strip()
-        # Убираем HTML из summary (feedparser не всегда это делает).
-        if summary and "<" in summary:
-            from bs4 import BeautifulSoup
+        try:
+            title = str(entry.get("title") or "").strip()
+            link = str(entry.get("link") or "").strip()
+            summary = str(entry.get("summary") or entry.get("description") or "").strip()
+            # лид пустой или короче полного текста из ленты (content:encoded, полный текст РБК) — берём начало полного текста
+            full = next((c.get("value") for c in entry.get("content") or [] if isinstance(c, dict) and c.get("value")), "") or str(entry.get("rbc_news_full-text") or "")
+            if full and len(summary) < 80:
+                summary = str(full).strip()
+            # Убираем HTML из summary (feedparser не всегда это делает).
+            if summary and "<" in summary:
+                from bs4 import BeautifulSoup
 
-            summary = (
-                BeautifulSoup(summary, "html.parser").get_text(separator=" ").strip()
+                summary = BeautifulSoup(summary, "html.parser").get_text(separator=" ").strip()
+            # Ограничиваем длину summary — для RAG-поиска длинные не нужны.
+            if len(summary) > 400:
+                summary = summary[:400] + "..."
+
+            published = None
+            if entry.get("published_parsed"):
+                try:
+                    published = datetime(*entry.published_parsed[:6]).isoformat()
+                except (TypeError, ValueError) as exc:
+                    logger.debug("[%s] Некорректная дата published_parsed: %s", source_id, exc)
+            elif entry.get("published"):
+                published = str(entry["published"])
+            if feed_config.get("npa"):
+                title, summary, published = _npa_entry(title, summary, published)
+
+            if not title:
+                continue
+            if link and NON_BUSINESS_URL.search(link):
+                offtopic += 1
+                continue
+            items.append(
+                NewsItem(
+                    source_id=source_id,
+                    source_tag=tag,
+                    category=category,
+                    title=title,
+                    link=link,
+                    summary=summary,
+                    published=published,
+                )
             )
-        # Ограничиваем длину summary — для RAG-поиска длинные не нужны.
-        if len(summary) > 400:
-            summary = summary[:400] + "..."
-
-        published = None
-        if entry.get("published_parsed"):
-            try:
-                published = datetime(*entry.published_parsed[:6]).isoformat()
-            except Exception:
-                pass
-        elif entry.get("published"):
-            published = entry["published"]
-        if feed_config.get("npa"):
-            title, summary, published = _npa_entry(title, summary, published)
-
-        if not title:
+        except Exception as exc:
+            parse_errors += 1
+            logger.warning("[%s] Ошибка разбора записи RSS: %s", source_id, exc)
             continue
-        if link and NON_BUSINESS_URL.search(link):
-            offtopic += 1
-            continue
-        items.append(
-            NewsItem(
-                source_id=source_id,
-                source_tag=tag,
-                category=category,
-                title=title,
-                link=link,
-                summary=summary,
-                published=published,
-            )
-        )
 
-    health.update(ok=True, received=len(items) + offtopic, offtopic=offtopic)
-    print(f"  [{source_id}] OK: {len(items)} новостей")
+    health.update(ok=True, received=len(items) + offtopic, offtopic=offtopic, parse_errors=parse_errors)
+    print(f"  [{source_id}] OK: {len(items)} новостей" + (f" (ошибок разбора: {parse_errors})" if parse_errors else ""))
     return items
 
 
 def fetch_all_feeds(sources: Optional[list[str]] = None) -> list[NewsItem]:
-    """Скачивает все фиды (или подмножество). Возвращает объединённый список."""
+    """Скачивает все фиды (или подмножество). Ошибки записи на диск не подавляются."""
     NEWS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     targets = sources or [k for k in RSS_FEEDS if feed_enabled(k)]
 
@@ -341,34 +377,34 @@ def fetch_all_feeds(sources: Optional[list[str]] = None) -> list[NewsItem]:
         results = list(pool.map(lambda sid: (sid, parse_one_feed(sid, RSS_FEEDS[sid])), known))
     for sid, items in results:
         all_items.extend(items)
-        # Кеш отдельно по каждому источнику.
+        # Атомарный кеш отдельно по каждому источнику (ошибки записи не подавляются).
         if items:
             cache_path = NEWS_CACHE_DIR / f"feed_{sid}.json"
-            cache_path.write_text(
-                json.dumps(
-                    [it.to_dict() for it in items], ensure_ascii=False, indent=2
-                ),
-                encoding="utf-8",
-            )
+            atomic_write_json(cache_path, [it.to_dict() for it in items], indent=2)
 
-    FEED_HEALTH_FILE.write_text(json.dumps(FEED_HEALTH, ensure_ascii=False, indent=1), encoding="utf-8")
+    atomic_write_json(FEED_HEALTH_FILE, FEED_HEALTH, indent=1)
     # Общий файл со всеми новостями. Если сеть недоступна — старый кеш не затираем.
     all_path = NEWS_CACHE_DIR / "all_news.json"
     if not all_items:
         print("\n[WARN] Ни один источник не ответил — оставляю прежний кеш")
         return all_items
-    all_path.write_text(
-        json.dumps([it.to_dict() for it in all_items], ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    atomic_write_json(all_path, [it.to_dict() for it in all_items], indent=2)
     added = append_to_archive(all_items)
     print(f"\n[OK] Всего {len(all_items)} новостей. Сохранено: {all_path}; новых в архиве: {added}")
     return all_items
 
 
 def load_cached_news() -> list[dict]:
-    """Загружает все новости из кеша (без обращения к сети)."""
+    """Загружает все новости из кеша с обработкой ошибок разбора JSON."""
     p = NEWS_CACHE_DIR / "all_news.json"
     if not p.exists():
         return []
-    return json.loads(p.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            logger.error("Некорректная структура кеша новостей %s (ожидался list)", p)
+            return []
+        return [x for x in data if isinstance(x, dict)]
+    except (OSError, ValueError) as exc:
+        logger.error("Не удалось прочитать кеш новостей %s: %s", p, exc)
+        return []

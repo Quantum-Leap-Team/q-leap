@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import threading
+from collections import OrderedDict
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
@@ -39,23 +40,55 @@ def _rss_path() -> Path:
 
 
 def _read_rss(path: Path) -> list[dict]:
+    rows: list[dict] = []
     if path.suffix == ".jsonl":
-        rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+        bad = 0
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError as exc:
+            logger.error("Не удалось прочитать архив новостей %s: %s", path, exc)
+            return []
+        for idx, line in enumerate(lines, 1):
+            if not line.strip():
+                continue
+            try:
+                obj = json.loads(line)
+                if isinstance(obj, dict):
+                    rows.append(obj)
+                else:
+                    bad += 1
+            except json.JSONDecodeError:
+                bad += 1
+        if bad:
+            logger.warning("Пропущено повреждённых записей в %s: %d", path, bad)
     else:
-        rows = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                rows = [x for x in raw if isinstance(x, dict)]
+            else:
+                logger.error("Некорректный формат файла новостей %s (ожидался list)", path)
+        except (OSError, ValueError) as exc:
+            logger.error("Ошибка разбора файла новостей %s: %s", path, exc)
+            return []
     dated = sorted(rows, key=lambda x: x.get("published") or "", reverse=True)
     if dated and dated[0].get("published"):
-        newest = dated[0]["published"][:10]
+        newest = str(dated[0]["published"])[:10]
         try:
             cutoff = (datetime.fromisoformat(newest) - timedelta(days=FEED_DAYS)).date().isoformat()
-            dated = [x for x in dated if (x.get("published") or newest)[:10] >= cutoff]
+            dated = [x for x in dated if str(x.get("published") or newest)[:10] >= cutoff]
         except ValueError:
             pass
     return dated[:FEED_MAX]
 
+
+MAX_CACHE_EVENTS = max(FEED_MAX + 200, 1000)
+MAX_USER_EVENTS = 500
+MAX_LIVE_EVENTS = 500
+
 _lock = threading.Lock()
-_cache: dict[str, dict] = {}
-_user_events: dict[str, dict] = {}
+_cache: OrderedDict[str, dict] = OrderedDict()
+_user_events: OrderedDict[str, dict] = OrderedDict()
 _mtimes: dict[str, float] = {}
 
 
@@ -76,15 +109,28 @@ def _load_raw() -> list[dict]:
                           "source": x.get("source_id", ""), "source_tag": x.get("source_tag", ""),
                           "link": x.get("link", ""), "published": x.get("published"), "kind": "rss"})
     if MARKET_EVENTS.exists():
-        for x in json.loads(MARKET_EVENTS.read_text(encoding="utf-8")):
-            items.append({"title": x["title"], "summary": x.get("summary", ""), "source": x.get("source_id", ""),
-                          "source_tag": x.get("source_tag", ""), "link": x.get("link", ""),
-                          "published": x.get("published"), "kind": "market"})
+        try:
+            raw_m = json.loads(MARKET_EVENTS.read_text(encoding="utf-8"))
+            if isinstance(raw_m, list):
+                for x in raw_m:
+                    if not isinstance(x, dict) or not x.get("title"):
+                        continue
+                    items.append({"title": x["title"], "summary": x.get("summary", ""), "source": x.get("source_id", ""),
+                                  "source_tag": x.get("source_tag", ""), "link": x.get("link", ""),
+                                  "published": x.get("published"), "kind": "market"})
+        except (OSError, ValueError) as exc:
+            logger.error("Ошибка разбора %s: %s", MARKET_EVENTS, exc)
     if DEMO_EVENTS.exists():
-        for x in json.loads(DEMO_EVENTS.read_text(encoding="utf-8")).get("items", []):
-            items.append({"title": x["title"], "summary": x.get("summary", ""), "source": "demo",
-                          "source_tag": "Демо-событие", "link": "", "published": x.get("published"),
-                          "kind": "demo"})
+        try:
+            raw_d = json.loads(DEMO_EVENTS.read_text(encoding="utf-8"))
+            for x in (raw_d.get("items", []) if isinstance(raw_d, dict) else []):
+                if not isinstance(x, dict) or not x.get("title"):
+                    continue
+                items.append({"title": x["title"], "summary": x.get("summary", ""), "source": "demo",
+                              "source_tag": "Демо-событие", "link": "", "published": x.get("published"),
+                              "kind": "demo"})
+        except (OSError, ValueError) as exc:
+            logger.error("Ошибка разбора %s: %s", DEMO_EVENTS, exc)
     return items
 
 
@@ -136,6 +182,9 @@ def _all_events() -> list[dict]:
                 if card["trust"] == "official" and not _strict(raw["source"]):  # регулятор не уходит в шум, даже если правила не нашли фактор
                     card["importance"] = max(card["importance"], 0.35)
                 _cache[card["id"]] = apply_topics(card)
+                _cache.move_to_end(card["id"])
+                while len(_cache) > MAX_CACHE_EVENTS:
+                    _cache.popitem(last=False)
             for p in (_rss_path(), DEMO_EVENTS, MARKET_EVENTS):
                 _mtimes[str(p)] = p.stat().st_mtime if p.exists() else 0.0
             from .dedup import cluster
@@ -178,8 +227,9 @@ def add_user_event(text: str, title: Optional[str] = None) -> dict:
     card["trust"] = "user"
     with _lock:
         _user_events[card["id"]] = card
-        while len(_user_events) > 500:  # память процесса не растёт бесконечно
-            _user_events.pop(next(iter(_user_events)))
+        _user_events.move_to_end(card["id"])
+        while len(_user_events) > MAX_USER_EVENTS:  # память процесса не растёт бесконечно
+            _user_events.popitem(last=False)
     return card
 
 
@@ -215,6 +265,7 @@ def _refresh_loop(interval_min: float, stop: threading.Event) -> None:
         try:
             refresh_rss()
         except Exception as exc:
+            logger.exception("Ошибка фонового обновления RSS")
             REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"),
                                   last_error=str(exc)[:200])
         stop.wait(interval_min * 60)
@@ -246,7 +297,7 @@ def stop_auto_refresh(timeout: float = 5.0) -> bool:
 # ---------------------------------------------------------------------------
 # Живой поток сценария эксперта: тестовые новости проходят тот же путь, что RSS
 # ---------------------------------------------------------------------------
-_live_events: dict[str, dict] = {}
+_live_events: OrderedDict[str, dict] = OrderedDict()
 
 
 def add_live_event(title: str, summary: str, source_tag: str, published: str, session: str) -> dict:
@@ -263,6 +314,9 @@ def add_live_event(title: str, summary: str, source_tag: str, published: str, se
             card["duplicate_of"] = head["id"]
             head["also_reported_by"].append({"id": card["id"], "source_tag": source_tag, "title": title, "link": ""})
         _live_events[card["id"]] = card
+        _live_events.move_to_end(card["id"])
+        while len(_live_events) > MAX_LIVE_EVENTS:
+            _live_events.popitem(last=False)
     return card
 
 

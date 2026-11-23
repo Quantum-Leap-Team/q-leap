@@ -52,7 +52,7 @@ def _extractive(title: str, text: str) -> dict:
             "numbers": sorted(_nums(" ".join(picked)))[:10], "actors": [], "dates": [], "method": "extractive"}
 
 
-def summarize_event(event: dict, llm=None, use_cache: bool = True) -> dict:
+def summarize_event(event: dict, llm=None, use_cache: bool = True, strict_cache: bool = False) -> dict:
     """Возвращает выжимку статьи события; поле article_text — полный текст (не сохраняется)."""
     from ..core.article import fetch_full_text
     link = event.get("link") or ""
@@ -119,7 +119,10 @@ def summarize_event(event: dict, llm=None, use_cache: bool = True) -> dict:
     if text:  # кешируем только выжимку по реально загруженной статье
         try:
             atomic_write_json(cache_path, result)
-        except Exception:
-            logger.warning("Не удалось сохранить кеш выжимки %s", cache_path, exc_info=True)
+        except OSError as exc:
+            logger.error("Ошибка записи кеша выжимки %s: %s", cache_path, exc, exc_info=True)
+            result["cache_write_error"] = str(exc)[:200]
+            if strict_cache:
+                raise
     result["article_text"] = base_text
     return result

@@ -1,0 +1,238 @@
+import React, { useState } from "react";
+import { Status } from "@alfalab/core-components/status";
+import type {
+  EvidenceRecord,
+  EventCard,
+  ModelImportance,
+} from "../../types/api";
+import {
+  bestSentence,
+  fmtDay,
+  getTrustLevel,
+  getUpcomingEffectiveDate,
+  IMPACT,
+  monthYear,
+  ORIGIN,
+  plural,
+  short,
+  unent,
+} from "../../utils/format";
+import { useAppStore } from "../../store/useAppStore";
+import styles from "./Badges.module.css";
+
+const IMPACT_STATUS_COLOR: Record<
+  string,
+  "red" | "green" | "orange" | "grey" | "blue"
+> = {
+  risk: "red",
+  opportunity: "green",
+  mixed: "orange",
+  watch: "grey",
+  uncertain: "grey",
+};
+
+export const ImpactTag: React.FC<{ impact?: string }> = ({
+  impact = "watch",
+}) => {
+  const label = IMPACT[impact] || "Под наблюдением";
+  const color = IMPACT_STATUS_COLOR[impact] || "grey";
+  return (
+    <Status
+      view="muted-alt"
+      color={color}
+      size={20}
+      shape="rounded"
+      uppercase={false}
+      className={`impact impact--${impact} ${styles.statusBadge}`}
+    >
+      {label}
+    </Status>
+  );
+};
+
+export const ScoreBadge: React.FC<{ score: number }> = ({ score }) => {
+  const cls = score >= 70 ? "high" : score >= 45 ? "mid" : "low";
+  return (
+    <span
+      className={`score score--${cls} ${styles.scorePill}`}
+      title={`Значимость для вашей компании: ${score} из 100`}
+    >
+      {score}
+      <small>/100</small>
+    </span>
+  );
+};
+
+export const OriginTag: React.FC<{ origin?: string }> = ({ origin = "ai" }) => {
+  return (
+    <span className={`origin origin--${origin}`}>
+      {ORIGIN[origin] || origin}
+    </span>
+  );
+};
+
+export const TrustTag: React.FC<{ event: Partial<EventCard> }> = ({ event }) => {
+  const info = getTrustLevel(event);
+  if (!info) return null;
+  return (
+    <span className={`trust trust--${info.cls}`} title="Тип источника">
+      {info.label}
+    </span>
+  );
+};
+
+export const EffectiveDateTag: React.FC<{ event: Partial<EventCard> }> = ({
+  event,
+}) => {
+  const eff = getUpcomingEffectiveDate(event);
+  if (!eff) return null;
+  const { date, days } = eff;
+  return (
+    <a
+      className={`eff-tag${days <= 30 ? " eff-tag--soon" : ""}`}
+      href="#/calendar"
+      title={`Дата вступления в силу: ${fmtDay(date)}`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      ⏱ в силу{" "}
+      {days === 0
+        ? "сегодня"
+        : `через ${days} ${plural(days, "день", "дня", "дней")}`}
+    </a>
+  );
+};
+
+const MODEL_LEVEL: Record<string, string> = {
+  high: "высокая",
+  medium: "средняя",
+  low: "низкая",
+};
+
+export const ModelImportanceChip: React.FC<{
+  modelImportance?: ModelImportance | null;
+}> = ({ modelImportance }) => {
+  if (!modelImportance) return null;
+  const q0 = modelImportance.evidence?.[0]?.quote || "";
+  const q1 = modelImportance.evidence?.[1]?.quote || "";
+  const why = `${modelImportance.reason}\n\nНовость: «${q0}»\nКомпания: «${q1}»`;
+  return (
+    <span
+      className={`chip chip--model chip--${modelImportance.level}`}
+      title={why}
+    >
+      Модель: важность {MODEL_LEVEL[modelImportance.level] || modelImportance.level}
+    </span>
+  );
+};
+
+export function getRefInfo(
+  id: string,
+  evidenceMap?: Record<string, EvidenceRecord>
+): { label: string; cls: "news" | "bank" | "data"; tip: string } {
+  const v = evidenceMap?.[id];
+  const t = v?.type;
+  const title = v ? unent(v.title) : id;
+  if (t === "news") return { label: "Новость", cls: "news", tip: title };
+  if (t === "related_news")
+    return { label: "Связанная новость", cls: "news", tip: title };
+  if (t === "bank_research")
+    return {
+      label: monthYear(v?.date)
+        ? `Отчёт банка · ${monthYear(v?.date)}`
+        : "Отчёт банка",
+      cls: "bank",
+      tip: title,
+    };
+  if (t === "exposure")
+    return {
+      label: short(String(title).replace(/^Экспозиция:\s*/, ""), 26),
+      cls: "data",
+      tip: `Фактор влияния на компанию: ${String(title).replace(
+        /^Экспозиция:\s*/,
+        ""
+      )}`,
+    };
+  if (t === "counterparty")
+    return { label: short(title, 26), cls: "data", tip: title };
+  if (t === "company")
+    return {
+      label: short(title, 26),
+      cls: "data",
+      tip: `Данные о компании: ${title}`,
+    };
+  return { label: id, cls: "data", tip: title };
+}
+
+export const InlineCitations: React.FC<{
+  ids?: string[];
+  claimText?: string;
+  evidenceMap?: Record<string, EvidenceRecord>;
+  citeNumberMap: Record<string, number>;
+}> = ({ ids, claimText = "", evidenceMap, citeNumberMap }) => {
+  const openDrawer = useAppStore((s) => s.openDrawer);
+  const [hoverId, setHoverId] = useState<string | null>(null);
+
+  if (!ids || !ids.length) return null;
+  const uniq = Array.from(new Set(ids)).slice(0, 4);
+
+  return (
+    <span className="cites">
+      {uniq.map((id) => {
+        const num = citeNumberMap[id] || "?";
+        const r = getRefInfo(id, evidenceMap);
+        const v = evidenceMap?.[id];
+        const quote = v ? short(bestSentence(v.text, claimText), 240) : "";
+        const tt = r.cls === "news" ? short(r.tip, 90) : r.label;
+
+        return (
+          <sup
+            key={id}
+            className={`cite cite--${r.cls}`}
+            style={{ position: "relative" }}
+            tabIndex={0}
+            role="button"
+            onMouseEnter={() => setHoverId(id)}
+            onMouseLeave={() => setHoverId(null)}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (v) {
+                openDrawer({
+                  kind: "evidence",
+                  title: unent(v.title),
+                  evidenceId: id,
+                  evidence: v,
+                  claimText,
+                });
+              }
+            }}
+            onKeyDown={(e) => {
+              if ((e.key === "Enter" || e.key === " ") && v) {
+                e.preventDefault();
+                openDrawer({
+                  kind: "evidence",
+                  title: unent(v.title),
+                  evidenceId: id,
+                  evidence: v,
+                  claimText,
+                });
+              }
+            }}
+          >
+            {num}
+            {hoverId === id && (tt || quote) && (
+              <span className={styles.tooltipBox} role="tooltip">
+                <span className={styles.tooltipTitle}>{tt}</span>
+                {quote && (
+                  <span className={styles.tooltipQuote}>«{quote}»</span>
+                )}
+                <span className={styles.tooltipHint}>
+                  Нажмите, чтобы открыть первоисточник
+                </span>
+              </span>
+            )}
+          </sup>
+        );
+      })}
+    </span>
+  );
+};

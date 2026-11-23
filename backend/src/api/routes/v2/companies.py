@@ -1,15 +1,15 @@
-"""Компании: каталог, демо-набор, контекст компании, сводная лента по всем компаниям пользователя, факторы."""
+"""Компании: каталог, демо-набор, контекст, отраслевой бенчмарк, уязвимость контрагентов, сводная лента и матрица холдинга."""
 
 from __future__ import annotations
 
 import time
 from typing import Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
-from ....core.companies import search_companies
+from ....core.companies import counterparty_detail, search_companies, sector_benchmark
 from ....core.context import build_context
-from ....core.feed import portfolio_feed
+from ....core.feed import portfolio_feed, portfolio_matrix
 from ....core.periods import DEFAULT_PERIOD, normalize as norm_period
 from ....core.taxonomy import FACTORS
 from ....core.users import DEMO_ROLE, norm_role
@@ -19,9 +19,13 @@ router = APIRouter()
 
 
 @router.get("/companies")
-async def companies(segment: str = Query("large", description="large | all"),
-                    q: Optional[str] = None, size_band: Optional[str] = Query(None, description="large | medium | small"),
-                    limit: int = Query(40, ge=1, le=200), offset: int = Query(0, ge=0)):
+async def companies(
+    segment: str = Query("large", description="large | all"),
+    q: Optional[str] = None,
+    size_band: Optional[str] = Query(None, description="large | medium | small"),
+    limit: int = Query(40, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
     return await in_thread(search_companies, segment, q=q, size_band=size_band, limit=limit, offset=offset)
 
 
@@ -32,11 +36,44 @@ async def demo_companies():
 
 
 @router.get("/portfolio")
-async def portfolio(period: str = Query(DEFAULT_PERIOD), demo: bool = True, limit: int = Query(40, ge=1, le=100)):
+async def portfolio(
+    period: str = Query(DEFAULT_PERIOD),
+    demo: bool = True,
+    limit: int = Query(40, ge=1, le=100),
+):
     """Сводная лента по всем компаниям пользователя: одно событие — один раз, с перечнем затронутых компаний."""
     t0 = time.time()
-    out = await in_thread(portfolio_feed, current_user()["login"], user_companies(), DEMO_ROLE, norm_period(period),
-                          demo=demo, limit=limit)
+    out = await in_thread(
+        portfolio_feed,
+        current_user()["login"],
+        user_companies(),
+        DEMO_ROLE,
+        norm_period(period),
+        demo=demo,
+        limit=limit,
+    )
+    return {**out, "elapsed_ms": int((time.time() - t0) * 1000)}
+
+
+@router.get("/portfolio/matrix")
+async def portfolio_risk_matrix(
+    period: str = Query("week"),
+    demo: bool = True,
+    max_events: int = Query(8, ge=3, le=15),
+    max_factors: int = Query(7, ge=3, le=12),
+):
+    """Матрица рисков холдинга (Companies × Events и Companies × Macro Factors с оценкой ₽ под риском)."""
+    t0 = time.time()
+    out = await in_thread(
+        portfolio_matrix,
+        current_user()["login"],
+        user_companies(),
+        DEMO_ROLE,
+        norm_period(period),
+        demo=demo,
+        max_events=max_events,
+        max_factors=max_factors,
+    )
     return {**out, "elapsed_ms": int((time.time() - t0) * 1000)}
 
 
@@ -44,6 +81,28 @@ async def portfolio(period: str = Query(DEFAULT_PERIOD), demo: bool = True, limi
 async def company_context(uid: str, role: Optional[str] = None):
     check_company(uid)
     return await in_thread(build_context, uid, role=norm_role(role))
+
+
+@router.get("/companies/{uid}/benchmark")
+async def company_benchmark(uid: str):
+    """Отраслевой бенчмарк компании по базе 85k профилей: перцентиль выручки и проникновение продуктов банка."""
+    check_company(uid)
+    return await in_thread(sector_benchmark, uid)
+
+
+@router.get("/companies/{uid}/counterparty/{cp_id}")
+async def company_counterparty_detail(
+    uid: str,
+    cp_id: str,
+    period: str = Query("month"),
+    demo: bool = True,
+):
+    """Детальный профиль уязвимости контрагента / компании группы: доля потока, концентрация, факторы и события."""
+    check_company(uid)
+    res = await in_thread(counterparty_detail, uid, cp_id, period=norm_period(period), demo=demo)
+    if res is None:
+        raise HTTPException(404, f"Контрагент {cp_id} не найден среди связей компании {uid}")
+    return res
 
 
 @router.get("/factors")
