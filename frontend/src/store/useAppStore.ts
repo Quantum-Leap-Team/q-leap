@@ -29,7 +29,12 @@ export interface HiddenStoreData {
 export interface DrawerState {
   title: string;
   eyebrow?: string;
-  kind: "evidence" | "story" | "user" | "company_info" | "notifications" | "bank_request" | "scenario";
+  kind: "evidence" | "story" | "user" | "company_info" | "notifications" | "bank_request" | "scenario" | "counterparty";
+  counterparty?: {
+    companyId: string;
+    cpId: string;
+    label?: string;
+  };
   evidenceId?: string;
   evidence?: EvidenceRecord;
   claimText?: string;
@@ -105,6 +110,11 @@ interface AppState {
   requests: BankRequestRecord[];
   actCompany: string;
   histCompany: string;
+  histQ: string;
+  histKind: "all" | "insight" | "brief";
+  histImpact: "all" | "risk" | "opportunity" | "watch";
+  histMode: "all" | "llm" | "deterministic";
+  histDays: "" | "7" | "30";
   digestPeriod: "day" | "week";
   pfFilter: "all" | "multi" | "risk";
 
@@ -162,6 +172,12 @@ interface AppState {
   setTasksAndRequests: (tasks: TaskRecord[], requests: BankRequestRecord[]) => void;
   setActCompany: (cid: string) => void;
   setHistCompany: (cid: string) => void;
+  setHistQ: (q: string) => void;
+  setHistKind: (k: "all" | "insight" | "brief") => void;
+  setHistImpact: (i: "all" | "risk" | "opportunity" | "watch") => void;
+  setHistMode: (m: "all" | "llm" | "deterministic") => void;
+  setHistDays: (d: "" | "7" | "30") => void;
+  resetHistFilters: () => void;
   setDigestPeriod: (p: "day" | "week") => void;
   setPfFilter: (f: "all" | "multi" | "risk") => void;
 
@@ -294,6 +310,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   requests: [],
   actCompany: "",
   histCompany: "",
+  histQ: "",
+  histKind: "all",
+  histImpact: "all",
+  histMode: "all",
+  histDays: "",
   digestPeriod: "week",
   pfFilter: "all",
 
@@ -531,6 +552,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   setTasksAndRequests: (tasks, requests) => set({ tasks, requests }),
   setActCompany: (actCompany) => set({ actCompany }),
   setHistCompany: (histCompany) => set({ histCompany }),
+  setHistQ: (histQ) => set({ histQ }),
+  setHistKind: (histKind) => set({ histKind }),
+  setHistImpact: (histImpact) => set({ histImpact }),
+  setHistMode: (histMode) => set({ histMode }),
+  setHistDays: (histDays) => set({ histDays }),
+  resetHistFilters: () =>
+    set({
+      histCompany: "",
+      histQ: "",
+      histKind: "all",
+      histImpact: "all",
+      histMode: "all",
+      histDays: "",
+    }),
   setDigestPeriod: (digestPeriod) => set({ digestPeriod }),
   setPfFilter: (pfFilter) => set({ pfFilter }),
 

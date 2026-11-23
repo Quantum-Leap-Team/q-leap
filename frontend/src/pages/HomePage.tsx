@@ -18,6 +18,7 @@ import { SignalGlobeWidget } from "../components/Widgets/SignalGlobe";
 import {
   BankStoriesWidget,
   MoneyAtStakeWidget,
+  SectorBenchmarkWidget,
   TodoAttentionCard,
   UpcomingDatesWidget,
 } from "../components/Widgets/DashboardWidgets";
@@ -209,6 +210,7 @@ export const HomePage: React.FC = () => {
         <aside className="widgets">
           <RiskGauge risk={feed.risk} />
           <MoneyAtStakeWidget items={items} ctx={ctx} />
+          <SectorBenchmarkWidget companyId={companyId} />
           <SignalGlobeWidget items={items} ctx={ctx} />
           <UpcomingDatesWidget />
           <BankStoriesWidget ctx={ctx} />
