@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import threading
 from typing import Optional
@@ -26,6 +27,8 @@ from ..core import triage_store
 from ..core.context import build_context
 from ..core.taxonomy import FACTORS
 from .llm import AgentLLM, sanitize_external
+
+logger = logging.getLogger("qleap.agent.triage")
 
 LEVELS = ("high", "medium", "low")
 TOPIC_KINDS = ("rss", "user")         # рыночные и демо-события размечены заранее
@@ -118,7 +121,7 @@ def start_background(events_provider) -> None:
             try:
                 triage_pending(events_provider())
             except Exception as exc:
-                print(f"[triage] темы новостей: {exc}")
+                logger.warning("Ошибка фоновой разметки тем новостей: %s", exc)
             stop.wait(PASS_PAUSE_SEC)
     thread = threading.Thread(target=loop, daemon=True, name="triage")
     _worker.update(stop=stop, thread=thread)

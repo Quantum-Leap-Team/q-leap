@@ -7,11 +7,14 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import uuid
 
 from .insight_agent import InsightAgent, find_insight, load_insight, save_insight
 from .llm import AgentLLM
+
+logger = logging.getLogger("qleap.agent.insight_service")
 
 _INFLIGHT: dict[tuple, str] = {}           # (компания, событие, роль) → id разбора, который уточняется сейчас
 _INFLIGHT_LOCK = threading.Lock()
@@ -24,15 +27,21 @@ def _finish(company_id: str, event_id: str, role: str, iid: str, draft: dict) ->
         with _LLM_SLOTS:
             InsightAgent(llm=AgentLLM()).run(company_id, event_id, role=role, session=iid, status="final")
     except Exception as exc:
-        print(f"[insight] уточнение LLM не удалось: {exc}")
+        logger.warning("Уточнение LLM для %s (%s/%s) не удалось: %s", iid, company_id, event_id, exc)
         save_insight({**draft, "status": "final", "ai_error": str(exc)[:200]})
     finally:
         with _INFLIGHT_LOCK:
             _INFLIGHT.pop((company_id, event_id, role), None)
 
 
-def get_or_create(company_id: str, event_id: str, role: str, offline: bool = False, refresh: bool = False,
-                  sync: bool = False) -> dict:
+def get_or_create(
+    company_id: str,
+    event_id: str,
+    role: str,
+    offline: bool = False,
+    refresh: bool = False,
+    sync: bool = False,
+) -> dict:
     """Разбор события для компании и роли. offline — без LLM, refresh — пересчитать, sync — дождаться LLM."""
     llm_ok = AgentLLM().available
     if not refresh and not offline:
@@ -40,18 +49,25 @@ def get_or_create(company_id: str, event_id: str, role: str, offline: bool = Fal
         if cached:
             return cached
     if offline or sync or not llm_ok:
-        return InsightAgent(llm=AgentLLM(force_offline=offline)).run(company_id, event_id, role=role, status="final")
+        return InsightAgent(llm=AgentLLM(force_offline=offline)).run(
+            company_id, event_id, role=role, status="final"
+        )
     key = (company_id, event_id, role)
     with _INFLIGHT_LOCK:
         busy = _INFLIGHT.get(key)
-    if busy and not refresh and load_insight(busy):
-        return load_insight(busy)
+    if busy and not refresh:
+        existing = load_insight(busy)
+        if existing:
+            return existing
     iid = "ins_" + uuid.uuid4().hex[:10]
     with _INFLIGHT_LOCK:
         _INFLIGHT[key] = iid
     draft = InsightAgent(llm=AgentLLM(force_offline=True)).run(
-        company_id, event_id, role=role, session=iid, fetch_article=False, status="draft")
-    threading.Thread(target=_finish, args=(company_id, event_id, role, iid, draft), daemon=True).start()
+        company_id, event_id, role=role, session=iid, fetch_article=False, status="draft"
+    )
+    threading.Thread(
+        target=_finish, args=(company_id, event_id, role, iid, draft), daemon=True, name=f"insight-{iid}"
+    ).start()
     return draft
 
 
@@ -73,7 +89,8 @@ def prefetch(company_id: str, event_ids: list[str], role: str) -> int:
             try:
                 get_or_create(company_id, eid, role)
             except Exception as exc:
-                print(f"[prefetch] {eid}: {exc}")
+                logger.warning("Предзагрузка разбора %s для %s не удалась: %s", eid, company_id, exc)
+
     if todo:
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=work, daemon=True, name=f"prefetch-{company_id}").start()
     return len(todo)

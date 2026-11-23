@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from datetime import datetime, timedelta
@@ -17,6 +18,8 @@ from .data import DATA_DIR, get_store
 from .events import classify, event_id, parse_date
 from .periods import set_latest_news
 from .triage_store import apply_topics
+
+logger = logging.getLogger("qleap.core.news_service")
 
 RSS_CACHE = DATA_DIR / "news_cache" / "all_news.json"
 DEMO_EVENTS = DATA_DIR / "demo_news" / "events_demo.json"
@@ -188,7 +191,7 @@ def refresh_rss() -> dict:
     try:
         market = fetch_market_events()
     except Exception as exc:
-        print(f"[news] рыночные события недоступны: {exc}")
+        logger.warning("Рыночные события недоступны: %s", exc)
         market = []
     with _lock:
         _cache.clear()
