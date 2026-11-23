@@ -97,6 +97,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   const [wiRate, setWiRate] = useState<number>(1);
   const [wiImp, setWiImp] = useState<number>(0);
   const [wiFx, setWiFx] = useState<number>(10);
+  const [wiCov, setWiCov] = useState<number>(60);
 
   // Follow-up Q&A state
   const [askInput, setAskInput] = useState("");
@@ -593,9 +594,32 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           {ctx.company.id}
         </text>
         {nodes.map((n, i) => (
-          <g key={`n-${i}`}>
+          <g
+            key={`n-${i}`}
+            style={{ cursor: "pointer" }}
+            role="button"
+            tabIndex={0}
+            aria-label={`${n.rel} ${n.id}: открыть карточку уязвимости`}
+            onClick={() =>
+              openDrawer({
+                kind: "counterparty",
+                title: `${n.rel} ${n.id}`,
+                counterparty: { companyId: ctx.company.id, cpId: n.id, label: n.rel },
+              })
+            }
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                openDrawer({
+                  kind: "counterparty",
+                  title: `${n.rel} ${n.id}`,
+                  counterparty: { companyId: ctx.company.id, cpId: n.id, label: n.rel },
+                });
+              }
+            }}
+          >
             <title>
-              {n.rel} {n.id}: {n.okved || "нет данных"}
+              {n.rel} {n.id}: {n.okved || "нет данных"} (нажмите для деталей)
             </title>
             <circle
               cx={n.x}
@@ -949,6 +973,17 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                     </label>
                   </>
                 )}
+                <label className="wi-cov">
+                  Доля хеджирования (Альфа-Банк), % <b>{wiCov}%</b>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={10}
+                    value={wiCov}
+                    onChange={(e) => setWiCov(parseFloat(e.target.value) || 0)}
+                  />
+                </label>
               </div>
               <div className="whatif__out">
                 {showRate && (
@@ -964,17 +999,129 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                   </div>
                 )}
                 <div className="whatif__total">
-                  <span>Итого для прибыли</span>
+                  <span>Без защиты (итого для прибыли)</span>
                   <b>
                     {fmtWiRub(totalWiCost)}
                     {wiShare}
                   </b>
                 </div>
               </div>
+              {(() => {
+                const cov = wiCov / 100;
+                const prod =
+                  showRate && showFx
+                    ? "Комплексное хеджирование ставки (IRS) и курса (форвард)"
+                    : showRate
+                    ? "Процентный своп (IRS) / кэп по ставке"
+                    : "Валютный форвард / опцион Альфа-Банка";
+                const fmtAbs = (m: number) =>
+                  `${Math.abs(m).toLocaleString("ru-RU", {
+                    maximumFractionDigits: 1,
+                  })} млн ₽`;
+                if (totalWiCost > 0.05 && cov > 0) {
+                  const grossProtected = totalWiCost * cov;
+                  const hedgeFee = Math.round(grossProtected * 0.12 * 10) / 10;
+                  const netSaved = Math.max(0, grossProtected - hedgeFee);
+                  const residual = Math.max(0, totalWiCost - netSaved);
+                  const resPct = Math.max(
+                    6,
+                    Math.round((residual / totalWiCost) * 100)
+                  );
+                  const parts: string[] = [];
+                  if (showRate && wiDebt > 0)
+                    parts.push(
+                      `долг ${wiDebt} млн ₽ при сдвиге ставки ${
+                        wiRate > 0 ? "+" : ""
+                      }${wiRate} п.п.`
+                    );
+                  if (showFx && wiImp > 0)
+                    parts.push(
+                      `импорт ${wiImp} млн ₽ при сдвиге курса ${
+                        wiFx > 0 ? "+" : ""
+                      }${wiFx}%`
+                    );
+                  const summary = `По расчёту симулятора (${parts.join(
+                    ", "
+                  )}): открытый риск без действий ≈ ${fmtAbs(
+                    totalWiCost
+                  )}/год. При хеджировании ${wiCov}% через «${prod}» защищённый денежный поток ≈ ${fmtAbs(
+                    netSaved
+                  )}/год. Просим подготовить индикативные условия.`;
+                  return (
+                    <div className="wi-compare">
+                      <div className="wi-bars">
+                        <div className="wi-bar">
+                          <div className="wi-bar__head">
+                            <span>Бездействовать (открытый риск)</span>
+                            <b className="wi-bar__bad">−{fmtAbs(totalWiCost)}</b>
+                          </div>
+                          <div className="wi-bar__track">
+                            <span
+                              className="wi-bar__fill wi-bar__fill--bad"
+                              style={{ width: "100%" }}
+                            />
+                          </div>
+                        </div>
+                        <div className="wi-bar">
+                          <div className="wi-bar__head">
+                            <span>
+                              С защитой «{prod}» ({wiCov}%)
+                            </span>
+                            <b className="wi-bar__ok">−{fmtAbs(residual)}</b>
+                          </div>
+                          <div className="wi-bar__track">
+                            <span
+                              className="wi-bar__fill wi-bar__fill--ok"
+                              style={{ width: `${resPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="wi-cta">
+                        <div className="wi-save">
+                          <span>Защищённый денежный поток</span>
+                          <b>+{fmtAbs(netSaved)} / год</b>
+                          <small>
+                            с учётом индикативной стоимости защиты ≈{" "}
+                            {fmtAbs(hedgeFee)}
+                          </small>
+                        </div>
+                        <button
+                          className="btn btn--small"
+                          type="button"
+                          onClick={() =>
+                            openDrawer({
+                              kind: "bank_request",
+                              title: `Оставить заявку: ${prod}`,
+                              bankRequest: {
+                                kind: "application",
+                                product: prod,
+                                companyId: d.company.id,
+                                eventId: d.event_id,
+                                headline: d.headline,
+                                defaultMessage: summary,
+                              },
+                            })
+                          }
+                        >
+                          Зафиксировать условия
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="small muted wi-neutral">
+                    {totalWiCost <= 0
+                      ? "При благоприятном или нулевом сдвиге защитный инструмент не требуется."
+                      : "Увеличьте долю хеджирования выше 0%, чтобы сравнить открытый риск с защитой Альфа-Банка."}
+                  </div>
+                );
+              })()}
               <p className="small muted">
                 Начальные значения — грубая оценка от выручки компании
                 {hasCredit ? " (есть кредитные продукты)" : ""}; подставьте свои
-                цифры. Эффект за 12 месяцев до налогов.
+                цифры. Эффект за 12 месяцев до налогов, не является офертой.
               </p>
             </section>
           )}
@@ -1011,6 +1158,11 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                         evidenceMap={d.evidence}
                         citeNumberMap={citeMap}
                       />
+                      {a.applicability_note && (
+                        <div className="small muted" style={{ marginTop: 4 }}>
+                          {unent(a.applicability_note)}
+                        </div>
+                      )}
                       <div className="action__btns">
                         <button
                           className="btn btn--text small"
@@ -1200,6 +1352,36 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
             })}
             {d.bank_view?.note && (
               <div className="note note--warn">{unent(d.bank_view.note)}</div>
+            )}
+            {(d.historical_precedents || []).length > 0 && (
+              <div className="hist-prec">
+                <div className="panel__title">
+                  Исторические прецеденты (архив ЦМИ)
+                </div>
+                <div className="hist-prec__list">
+                  {(d.historical_precedents || []).map((hp) => (
+                    <div key={hp.id} className="hist-prec__item">
+                      <div className="hist-prec__top">
+                        <b>{unent(hp.title)}</b>
+                        <span className="small muted">
+                          {hp.date || ""}
+                          {hp.stale ? " · архив" : ""}
+                        </span>
+                      </div>
+                      <p>{unent(hp.excerpt)}</p>
+                      {(hp.factors || []).length > 0 && (
+                        <div className="hist-prec__tags">
+                          {hp.factors.map((f) => (
+                            <span key={f} className="chip">
+                              {f}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </section>
 

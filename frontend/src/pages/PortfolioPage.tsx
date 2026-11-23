@@ -1,8 +1,8 @@
-import React from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { PortfolioResponse } from "../types/api";
+import type { PortfolioMatrixResponse, PortfolioResponse } from "../types/api";
 import {
   fmtDate,
   IMPACT,
@@ -28,12 +28,21 @@ export const PortfolioPage: React.FC = () => {
   const setCompanyId = useAppStore((s) => s.setCompanyId);
 
   const effectivePeriod = period === "hour" ? "day" : period;
+  const [matrixMode, setMatrixMode] = useState<"factors" | "events">("factors");
 
   const { data: d, isLoading } = useQuery({
     queryKey: ["portfolio", effectivePeriod, demo],
     queryFn: () =>
       api<PortfolioResponse>(
         `/api/v2/portfolio?period=${effectivePeriod}&demo=${demo}&limit=60`
+      ),
+  });
+
+  const { data: matrix } = useQuery({
+    queryKey: ["portfolio-matrix", effectivePeriod, demo],
+    queryFn: () =>
+      api<PortfolioMatrixResponse>(
+        `/api/v2/portfolio/matrix?period=${effectivePeriod}&demo=${demo}&max_events=6&max_factors=6`
       ),
   });
 
@@ -137,6 +146,179 @@ export const PortfolioPage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {matrix && matrix.companies.length > 0 && (
+        <section className="panel hx-card">
+          <div className="hx-card__head">
+            <div>
+              <h2>Матрица рисков холдинга</h2>
+              <p className="small muted">
+                Пересечение компаний группы с ключевыми макрофакторами и
+                событиями периода; нажмите на ячейку для перехода к разбору.
+              </p>
+            </div>
+            <div className="seg" role="tablist" aria-label="Срез матрицы">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={matrixMode === "factors"}
+                className={`seg__btn ${matrixMode === "factors" ? "is-on" : ""}`}
+                onClick={() => setMatrixMode("factors")}
+              >
+                По факторам
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={matrixMode === "events"}
+                className={`seg__btn ${matrixMode === "events" ? "is-on" : ""}`}
+                onClick={() => setMatrixMode("events")}
+              >
+                По событиям
+              </button>
+            </div>
+          </div>
+
+          <div className="hx-scroll">
+            {matrixMode === "factors" ? (
+              <table className="hx-matrix">
+                <thead>
+                  <tr>
+                    <th>Компания</th>
+                    <th>Под риском</th>
+                    {matrix.factors.map((f) => (
+                      <th key={f.factor} title={f.label}>
+                        <div>{f.short}</div>
+                        <small className="muted">
+                          {f.total_at_risk_rub_m > 0
+                            ? `≈ ${f.total_at_risk_rub_m} млн ₽`
+                            : `${f.events_count} комп.`}
+                        </small>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {matrix.companies.map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        <button
+                          type="button"
+                          className="hx-comp"
+                          onClick={() => goCompany(c.id)}
+                        >
+                          <b>{c.label}</b>
+                          <small className="muted">
+                            {c.id} · {c.revenue_fmt}
+                          </small>
+                        </button>
+                      </td>
+                      <td className="hx-rub">
+                        {c.total_at_risk_rub_m > 0 ? (
+                          <b>{c.total_at_risk_rub_m} млн ₽</b>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                      {matrix.factors.map((f) => {
+                        const cell = matrix.factor_cells[c.id]?.[f.factor];
+                        const imp = cell?.impact || "none";
+                        return (
+                          <td key={f.factor}>
+                            {cell && cell.total_events > 0 ? (
+                              <button
+                                type="button"
+                                className={`hx-cell hx-cell--${imp}`}
+                                title={`${c.label} × ${f.label}: событий ${cell.total_events}, макс. значимость ${cell.max_relevance}/100`}
+                                onClick={() =>
+                                  goCompany(
+                                    c.id,
+                                    cell.top_event_id || undefined
+                                  )
+                                }
+                              >
+                                <b>{cell.max_relevance}</b>
+                                <small>
+                                  {cell.est_rub_m > 0
+                                    ? `${cell.est_rub_m} млн`
+                                    : `${cell.total_events} соб.`}
+                                </small>
+                              </button>
+                            ) : (
+                              <span className="hx-cell hx-cell--none">—</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <table className="hx-matrix">
+                <thead>
+                  <tr>
+                    <th>Компания</th>
+                    <th>Индекс</th>
+                    {matrix.events.map((ev) => (
+                      <th key={ev.id} title={unent(ev.title)}>
+                        <div>{short(unent(ev.title), 36)}</div>
+                        <small className="muted">
+                          {ev.source_tag || "Новость"}
+                        </small>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {matrix.companies.map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        <button
+                          type="button"
+                          className="hx-comp"
+                          onClick={() => goCompany(c.id)}
+                        >
+                          <b>{c.label}</b>
+                          <small className="muted">{c.id}</small>
+                        </button>
+                      </td>
+                      <td>
+                        <span className={`dot dot--${c.risk_level}`} />{" "}
+                        <b>{c.risk_index}</b>
+                      </td>
+                      {matrix.events.map((ev) => {
+                        const cell = matrix.event_cells[c.id]?.[ev.id];
+                        return (
+                          <td key={ev.id}>
+                            {cell ? (
+                              <button
+                                type="button"
+                                className={`hx-cell hx-cell--${cell.impact}`}
+                                title={cell.why || `${cell.relevance}/100`}
+                                onClick={() => goCompany(c.id, ev.id)}
+                              >
+                                <b>{cell.relevance}</b>
+                                <small>
+                                  {cell.est_rub_m > 0
+                                    ? `${cell.est_rub_m} млн`
+                                    : IMPACT[cell.impact] || ""}
+                                </small>
+                              </button>
+                            ) : (
+                              <span className="hx-cell hx-cell--none">—</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </section>
+      )}
 
       <div className="tabs">
         <div className="tabs__list">
