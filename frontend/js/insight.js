@@ -130,6 +130,13 @@ async function renderInsight(view, d) {
             return `<div class="bank-quote">${esc(b.text)}${refs(b.evidence, b.text)}<div class="bank-quote__src">${src ? `${esc(src.title)}, ${esc(src.date)}${src.stale ? " — отчёт устарел" : ""}` : "Центр макроэкономического анализа"}</div></div>`;
           }).join("") : ""}
           ${d.bank_view.note ? `<div class="note note--warn">${esc(d.bank_view.note)}</div>` : ""}
+          ${(d.historical_precedents || []).length ? `<details class="fold hist-prec"><summary>Исторический ориентир из архива ЦМИ (${d.historical_precedents.length})</summary>
+            <div class="hist-prec__list">${d.historical_precedents.map((hp) => `<div class="hist-prec__item">
+              <div class="hist-prec__top"><b>${esc(hp.title)}</b><span class="small muted">${esc(hp.date || "")}${hp.stale ? " · архив" : ""}</span></div>
+              <p>${esc(hp.excerpt)}</p>
+              ${(hp.factors || []).length ? `<div class="hist-prec__tags">${hp.factors.map((f) => `<span class="chip">${esc(f)}</span>`).join("")}</div>` : ""}
+            </div>`).join("")}</div>
+          </details>` : ""}
         </section>
         <section class="q"><details class="fold fold--plain"><summary><b>Источники и доказательства</b> (${evList.length})</summary>
           <ul class="evidence">${evList.slice().sort((a, b) => (CITE.map[a[0]] || 999) - (CITE.map[b[0]] || 999)).map(([id, v]) => `<li><button data-ev="${esc(id)}"><span class="evidence__id">${CITE.map[id] ? `<sup class="cite cite--${refInfo(id).cls}">${CITE.map[id]}</sup> ` : ""}${esc(refInfo(id).label)}</span><span><span class="evidence__title">${esc(v.title)}</span><br><span class="evidence__meta">${v.cross_source ? `Тот же сюжет: ${esc(v.source || "")}` : evType(v)}${v.date ? `, ${esc(v.date)}` : ""}${v.stale ? ", устарел" : ""}${v.synthetic ? ", демо" : ""}</span></span></button></li>`).join("")}</ul>
@@ -156,7 +163,7 @@ async function renderInsight(view, d) {
         <div class="panel graph">
           <div class="panel__title">Цепочка контрагентов</div>
           ${ctx ? graphSvg(ctx, d) : `<p class="muted small">Нет данных о связях.</p>`}
-          <div class="small muted">Красным выделены контрагенты и компании группы, чья отрасль затронута этим событием. ${ctx ? `Источник связей: ${ctx.counterparties.graph_source === "top3" ? "топ-контрагенты из профиля" : "платёжные данные"}.` : ""}</div>
+          <div class="small muted">Красным выделены контрагенты и компании группы, чья отрасль затронута этим событием. Нажмите на узел, чтобы открыть карточку уязвимости. ${ctx ? `Источник связей: ${ctx.counterparties.graph_source === "top3" ? "топ-контрагенты из профиля" : "платёжные данные"}.` : ""}</div>
         </div>
         <div class="panel">
           <details class="fold fold--plain"><summary><b>Как агент пришёл к выводу</b></summary>
@@ -208,7 +215,12 @@ async function renderInsight(view, d) {
     } catch (e) { b.disabled = false; toast(`Не удалось добавить: ${e.message}`, true); }
   }));
   ACTIONS.ensure().then(() => paintEventDone(d));
-  bindWhatIf(ctx);
+  bindWhatIf(ctx, d);
+  view.querySelectorAll(".cp-node[data-cp]").forEach((el) => {
+    const open = () => openCounterparty(d.company.id, el.dataset.cp, d);
+    el.onclick = open;
+    el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
+  });
   if (d.status === "draft") pollInsight(view, d.id, Date.now());
 }
 
@@ -269,7 +281,7 @@ function graphSvg(ctx, d) {
   place(cus, W - 46, "Покупатель");
   grp.forEach((n, i) => nodes.push({ ...n, x: cx - 70 + i * 70, y: 215, rel: "Группа" }));
   const line = (n) => `<line x1="${cx}" y1="${cy}" x2="${n.x}" y2="${n.y}" stroke="${hits.has(n.id) ? "var(--risk)" : "var(--line)"}" stroke-width="${hits.has(n.id) ? 2.5 : 1.5}" />`;
-  const node = (n) => `<g><title>${esc(n.rel)} ${esc(n.id)}: ${esc(n.okved || "нет данных")}</title>
+  const node = (n) => `<g class="cp-node" data-cp="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(n.rel)} ${esc(n.id)}"><title>${esc(n.rel)} ${esc(n.id)}: ${esc(n.okved || "нет данных")} — нажмите для карточки уязвимости</title>
     <circle cx="${n.x}" cy="${n.y}" r="17" fill="${hits.has(n.id) ? "var(--risk-wash)" : "var(--bg)"}" stroke="${hits.has(n.id) ? "var(--risk)" : "var(--line)"}" stroke-width="1.5"/>
     <text x="${n.x}" y="${n.y + 4}" text-anchor="middle" font-size="9.5" fill="var(--ink-2)">${esc(n.id.replace("U_", ""))}</text>
     <text x="${n.x}" y="${n.y + 30}" text-anchor="middle" font-size="9" fill="var(--ink-3)">${esc(short(n.section_name || "нет данных", 14))}</text></g>`;
@@ -282,6 +294,55 @@ function graphSvg(ctx, d) {
     ${nodes.map(node).join("")}
     ${grp.length ? `<text x="${cx}" y="262" text-anchor="middle" font-size="9" fill="var(--ink-3)">компании вашей группы</text>` : ""}
   </svg>`;
+}
+
+// Карточка уязвимости контрагента (Prewave / Resilinc / СПАРК style)
+async function openCounterparty(companyId, cpId, insight) {
+  openDrawer(`<div class="small muted">Карточка контрагента</div><h2 id="drawerTitle">${esc(cpId)}</h2>${skeleton(3)}`);
+  let cp;
+  try {
+    cp = await api(`/api/v2/companies/${encodeURIComponent(companyId)}/counterparty/${encodeURIComponent(cpId)}?period=${S.period}&demo=${S.demo}`);
+  } catch (e) {
+    $("#drawerBody").innerHTML = errorState(`Не удалось загрузить данные контрагента: ${e.message}`);
+    return;
+  }
+  const concMap = { high: ["Высокая концентрация", "risk"], medium: ["Заметная доля", "mixed"], normal: ["Диверсифицировано", "opportunity"] };
+  const [concLabel, concCls] = concMap[cp.concentration] || concMap.normal;
+  const taskText = `Проверить устойчивость контрагента ${cp.id} (${cp.relation}, ${short(cp.section_name, 40)}) и согласовать резервные условия расчётов`;
+  openDrawer(`
+    <div class="small muted">Цепочка контрагентов · ${esc(cp.relation)}</div>
+    <h2 id="drawerTitle">${esc(cp.id)}</h2>
+    <div class="cp-badges">
+      <span class="tag tag--${concCls}">${esc(concLabel)}${cp.share_pct != null ? ` · ${cp.share_pct}% платежей` : ""}</span>
+      <span class="chip">${esc(cp.section_name)}</span>
+    </div>
+    <ul class="facts-list facts-list--one" style="margin:12px 0">
+      <li><span class="k">Отрасль (ОКВЭД)</span><span>${esc(cp.okved_code ? `${cp.okved_code} ` : "")}${esc(cp.okved)}</span></li>
+      <li><span class="k">Роль в цепочке</span><span>${esc(cp.relation)}</span></li>
+      ${cp.share_pct != null ? `<li><span class="k">Доля в обороте</span><span>${cp.share_pct}% расчётов</span></li>` : ""}
+    </ul>
+    ${(cp.exposed_factors || []).length ? `<div class="panel__title">Ключевые факторы уязвимости</div>
+      <div class="cp-factors">${cp.exposed_factors.map((f) => `<span class="chip" title="${esc(f.label)}">${esc(f.short)}</span>`).join("")}</div>` : ""}
+    <div class="panel__title" style="margin-top:14px">Актуальные события по отрасли (${(cp.recent_events || []).length})</div>
+    ${(cp.recent_events || []).length ? `<ul class="cp-events">${cp.recent_events.map((e) => `<li>
+      <a href="#/event/${esc(e.id)}" data-cp-close>${esc(short(e.title, 110))}</a>
+      <div class="small muted">${esc(e.source_tag || "")} · ${fmtDate(e.published)}${(e.common_factors || []).length ? ` · ${e.common_factors.map(esc).join(", ")}` : ""}</div>
+    </li>`).join("")}</ul>` : `<p class="small muted">Значимых событий по отрасли контрагента за период не найдено.</p>`}
+    <div class="req-btns" style="margin-top:16px">
+      <button class="btn btn--small" id="cpAddTask" type="button">＋ В мои действия</button>
+      <button class="btn btn--ghost btn--small" id="cpAskBank" type="button">Обсудить факторинг / гарантию</button>
+    </div>`);
+  $("#drawerBody").querySelectorAll("[data-cp-close]").forEach((a) => (a.onclick = () => closeDrawer()));
+  $("#cpAddTask").onclick = async () => {
+    const b = $("#cpAddTask"); b.disabled = true;
+    try {
+      const r = await ACTIONS.add({ company_id: companyId, text: taskText, owner: "Казначейство", priority: cp.concentration === "high" ? "high" : "medium", event_id: insight ? insight.event_id : null, insight_id: insight ? insight.id : null });
+      b.textContent = "✓ В моих действиях";
+      toast(r.duplicate ? "Задача уже в «Моих действиях»" : "Задача по контрагенту добавлена", false, { href: "#/actions", label: "Открыть" });
+      if (insight) paintEventDone(insight);
+    } catch (e) { b.disabled = false; toast(e.message, true); }
+  };
+  $("#cpAskBank").onclick = () => openRequest("application", { product: cp.relation === "покупатель" ? "Факторинг / страхование дебиторки" : "Банковская гарантия / аккредитив", insight: insight || null });
 }
 
 // ---------------------------------------------------------------- evidence drawer

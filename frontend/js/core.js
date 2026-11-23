@@ -17,6 +17,11 @@ const S = {
   period: store_get("qleap.period") || "week",
   brief: null,
   histCompany: "",  // "" — все компании пользователя
+  histQ: "",
+  histKind: "all",
+  histImpact: "all",
+  histMode: "all",
+  histDays: "",
   quick: {},
   search: "",
   shown: 20,

@@ -5,7 +5,7 @@ API v2 — всё, с чем работает интерфейс Бизнес-р
 
 from fastapi import APIRouter
 
-from . import actions, alerts, assistant, auth, bank, companies, feed, insights, quality, reports, scenario
+from . import actions, assistant, auth, bank, companies, feed, insights, quality, reports, scenario
 from ....core.users import login_from_token
 from .deps import ACCESS_SCOPE, CURRENT_USER
 
@@ -43,10 +43,6 @@ OPENAPI_TAGS = [
         "description": "Задачи «Мои действия», напоминания в календарь и обращения к менеджеру / заявки на продукты банка.",
     },
     {
-        "name": "Alerts & Watchlists",
-        "description": "Проактивные пороговые правила мониторинга, шаблоны триггеров и оценка сработавших алертов.",
-    },
-    {
         "name": "Expert Demo Scenario",
         "description": "Живой поток тестовых новостей через полный конвейер классификации, дедупликации и разбора.",
     },
@@ -69,7 +65,6 @@ _TAGGED_ROUTERS = (
     (assistant, "AI Assistant"),
     (bank, "Bank Analytics & Calendar"),
     (actions, "Actions & Bank Requests"),
-    (alerts, "Alerts & Watchlists"),
     (scenario, "Expert Demo Scenario"),
     (quality, "Quality, Metrics & Audit"),
 )

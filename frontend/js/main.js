@@ -44,9 +44,10 @@ async function init() {
   window.addEventListener("hashchange", route);
   $("#bellBtn").onclick = openNotes;
   $("#themeBtn").onclick = () => THEME.next();
-  $("#tourBtn").onclick = () => TOUR.start();
+  $("#tourBtn").onclick = () => { setMobileNav(false); TOUR.start(); };
+  initMobileNav();
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") TOUR.stop();
+    if (e.key === "Escape") { TOUR.stop(); setMobileNav(false); }
   });
   ACTIONS.load();
   THEME.apply(THEME.get());
@@ -57,6 +58,22 @@ async function init() {
 }
 
 let companyUi = null;
+
+function setMobileNav(open) {
+  const bd = $("#navBackdrop"), btn = $("#navToggle");
+  document.body.classList.toggle("nav-open", !!open);
+  if (bd) bd.hidden = !open;
+  if (btn) btn.setAttribute("aria-expanded", String(!!open));
+}
+
+function initMobileNav() {
+  const toggle = $("#navToggle"), close = $("#navClose"), bd = $("#navBackdrop"), nav = $("#sideNav");
+  if (toggle) toggle.onclick = () => setMobileNav(!document.body.classList.contains("nav-open"));
+  if (close) close.onclick = () => setMobileNav(false);
+  if (bd) bd.onclick = () => setMobileNav(false);
+  if (nav) nav.querySelectorAll(".side-nav__item, .alfa-logo").forEach((a) => a.addEventListener("click", () => setMobileNav(false)));
+  window.addEventListener("resize", () => { if (window.innerWidth > 768) setMobileNav(false); });
+}
 
 // ---------------------------------------------------------------- пользователь, компании, роли
 // Пользователь — физлицо (мок интернет-банка) с доступом к нескольким компаниям; роль задаётся для каждой компании.

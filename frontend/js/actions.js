@@ -16,40 +16,90 @@ function impactMap(d) {
     </div>`).join("")}</div></div></section>`;
 }
 
-// «Что если»: прозрачный калькулятор допущений по ставке и курсу (не прогноз по событию)
+// «Что если» + «Цена бездействия vs продукт Альфа-Банка» (Kyriba TAI / S&P ChatIQ style)
 function whatIfHtml(d, ctx) {
   const fs = new Set((d.relevance.reasons || []).filter((r) => r.type === "factor").map((r) => r.factor));
   const rate = fs.has("key_rate") || fs.has("bond_market"), fx = fs.has("fx_rub") || fs.has("fx_cny") || fs.has("import_costs");
   if (!rate && !fx) return "";
   const rev = (ctx && ctx.company.revenue) || 0, mln = (v) => Math.round(v / 1e6);
   const hasCredit = ctx && (ctx.company.products || []).some((p) => /кредит|лизинг|овердрафт/i.test(p));
-  const debt0 = hasCredit ? mln(rev * 0.15) : 0, imp0 = ctx && (ctx.company.fts_countries || []).length ? mln(rev * 0.2) : 0;
-  return `<section class="q whatif"><div class="q__head"><h2>Что если</h2><span class="q__src">калькулятор ваших допущений, не прогноз</span></div>
+  const debt0 = hasCredit ? mln(rev * 0.15) : (rate ? Math.max(50, mln(rev * 0.1)) : 0);
+  const imp0 = ctx && (ctx.company.fts_countries || []).length ? mln(rev * 0.2) : (fx ? Math.max(40, mln(rev * 0.12)) : 0);
+  const prod = rate && fx ? "Комплексное хеджирование ставки (IRS) и курса (форвард)"
+    : rate ? "Процентный своп (IRS) / кэп по ставке"
+    : "Валютный форвард / опцион Альфа-Банка";
+  return `<section class="q whatif" data-wi-product="${esc(prod)}"><div class="q__head"><h2>Что если · цена бездействия</h2><span class="q__src">стресс-симулятор с защитой Альфа-Банка</span></div>
     <div class="whatif__grid">
       ${rate ? `<label>Долг с плавающей ставкой, млн ₽<input class="alfa-input" type="number" min="0" step="10" id="wiDebt" value="${debt0}"></label>
       <label>Изменение ставки, п.п. <b id="wiRateV">+1</b><input type="range" min="-3" max="3" step="0.25" value="1" id="wiRate"></label>` : ""}
       ${fx ? `<label>Импортные закупки в год, млн ₽<input class="alfa-input" type="number" min="0" step="10" id="wiImp" value="${imp0}"></label>
       <label>Изменение курса, % <b id="wiFxV">+10%</b><input type="range" min="-20" max="20" step="1" value="10" id="wiFx"></label>` : ""}
+      <label class="wi-cov">Доля хеджирования (Альфа-Банк), % <b id="wiCovV">60%</b><input type="range" min="0" max="100" step="10" value="60" id="wiCov"></label>
     </div>
     <div class="whatif__out" id="wiOut"></div>
-    <p class="small muted">Начальные значения — грубая оценка от выручки компании${hasCredit ? " (есть кредитные продукты)" : ""}; подставьте свои цифры. Эффект за 12 месяцев до налогов.</p></section>`;
+    <div class="wi-compare" id="wiCompare"></div>
+    <p class="small muted">Начальные значения — ориентир от выручки компании${hasCredit ? " (есть кредитные продукты)" : ""}; подставьте свои цифры. Расчёт за 12 месяцев до налогов, не является офертой.</p></section>`;
 }
-function bindWhatIf(ctx) {
-  const out = $("#wiOut");
+function bindWhatIf(ctx, d) {
+  const out = $("#wiOut"), cmp = $("#wiCompare");
   if (!out) return;
+  const sec = out.closest(".whatif");
+  const product = (sec && sec.dataset.wiProduct) || "Хеджирование рисков Альфа-Банка";
   const rev = (ctx && ctx.company.revenue) || 0;
   const v = (id) => { const el = $(id); return el ? parseFloat(el.value) || 0 : 0; };
   const fmt = (m) => `${m >= 0 ? "−" : "+"}${Math.abs(m).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} млн ₽`;
+  const fmtAbs = (m) => `${Math.abs(m).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} млн ₽`;
+  let lastSummary = "";
   const calc = () => {
-    const dr = v("#wiRate"), fxp = v("#wiFx");
+    const dr = v("#wiRate"), fxp = v("#wiFx"), cov = v("#wiCov") / 100;
+    const debt = v("#wiDebt"), imp = v("#wiImp");
     if ($("#wiRateV")) $("#wiRateV").textContent = `${dr > 0 ? "+" : ""}${dr}`;
     if ($("#wiFxV")) $("#wiFxV").textContent = `${fxp > 0 ? "+" : ""}${fxp}%`;
-    const rateCost = v("#wiDebt") * dr / 100, fxCost = v("#wiImp") * fxp / 100, total = rateCost + fxCost;
+    if ($("#wiCovV")) $("#wiCovV").textContent = `${Math.round(cov * 100)}%`;
+    const rateCost = debt * dr / 100, fxCost = imp * fxp / 100, total = rateCost + fxCost;
     const share = rev ? ` · ${(total * 1e6 / rev * 100).toLocaleString("ru-RU", { maximumFractionDigits: 2 })}% выручки` : "";
     out.innerHTML = `${$("#wiDebt") ? `<div><span>Проценты по долгу</span><b>${fmt(rateCost)}</b></div>` : ""}${$("#wiImp") ? `<div><span>Себестоимость импорта</span><b>${fmt(fxCost)}</b></div>` : ""}
-      <div class="whatif__total"><span>Итого для прибыли</span><b>${fmt(total)}${share}</b></div>`;
+      <div class="whatif__total"><span>Без защиты (итого для прибыли)</span><b>${fmt(total)}${share}</b></div>`;
+    if (!cmp) return;
+    if (total > 0.05 && cov > 0) {
+      // Индикативная стоимость инструмента: ~12% от защищаемого эффекта (ориентир спреда/премии)
+      const grossProtected = total * cov;
+      const hedgeFee = Math.round(grossProtected * 0.12 * 10) / 10;
+      const netSaved = Math.max(0, grossProtected - hedgeFee);
+      const residual = Math.max(0, total - netSaved);
+      const resPct = Math.max(6, Math.round((residual / total) * 100));
+      const parts = [];
+      if ($("#wiDebt") && debt > 0) parts.push(`долг ${debt} млн ₽ при сдвиге ставки ${dr > 0 ? "+" : ""}${dr} п.п.`);
+      if ($("#wiImp") && imp > 0) parts.push(`импорт ${imp} млн ₽ при сдвиге курса ${fxp > 0 ? "+" : ""}${fxp}%`);
+      lastSummary = `По расчёту симулятора (${parts.join(", ")}): открытый риск без действий ≈ ${fmtAbs(total)}/год. При хеджировании ${Math.round(cov * 100)}% через «${product}» защищённый денежный поток ≈ ${fmtAbs(netSaved)}/год. Просим подготовить индикативные условия.`;
+      cmp.innerHTML = `
+        <div class="wi-bars">
+          <div class="wi-bar">
+            <div class="wi-bar__head"><span>Бездействовать (открытый риск)</span><b class="wi-bar__bad">−${fmtAbs(total)}</b></div>
+            <div class="wi-bar__track"><span class="wi-bar__fill wi-bar__fill--bad" style="width:100%"></span></div>
+          </div>
+          <div class="wi-bar">
+            <div class="wi-bar__head"><span>С защитой «${esc(product)}» (${Math.round(cov * 100)}%)</span><b class="wi-bar__ok">−${fmtAbs(residual)}</b></div>
+            <div class="wi-bar__track"><span class="wi-bar__fill wi-bar__fill--ok" style="width:${resPct}%"></span></div>
+          </div>
+        </div>
+        <div class="wi-cta">
+          <div class="wi-save"><span>Защищённый денежный поток</span><b>+${fmtAbs(netSaved)} / год</b><small>с учётом индикативной стоимости защиты ≈ ${fmtAbs(hedgeFee)}</small></div>
+          <button class="btn btn--small" id="wiApplyBtn" type="button">Зафиксировать условия</button>
+        </div>`;
+      const btn = $("#wiApplyBtn");
+      if (btn) btn.onclick = () => {
+        openRequest("application", { product, insight: d || null });
+        const ta = $("#reqText");
+        if (ta && lastSummary) { ta.value = lastSummary; ta.dispatchEvent(new Event("input")); }
+      };
+    } else if (total <= 0) {
+      cmp.innerHTML = `<div class="small muted wi-neutral">При благоприятном или нулевом сдвиге защитный инструмент не требуется — зафиксировать риск стоит при росте ставки или ослаблении рубля.</div>`;
+    } else {
+      cmp.innerHTML = `<div class="small muted wi-neutral">Увеличьте долю хеджирования выше 0%, чтобы сравнить открытый риск с защитой Альфа-Банка.</div>`;
+    }
   };
-  ["#wiDebt", "#wiRate", "#wiImp", "#wiFx"].forEach((id) => { const el = $(id); if (el) el.oninput = calc; });
+  ["#wiDebt", "#wiRate", "#wiImp", "#wiFx", "#wiCov"].forEach((id) => { const el = $(id); if (el) el.oninput = calc; });
   calc();
 }
 

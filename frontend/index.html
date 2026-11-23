@@ -10,31 +10,37 @@
 </head>
 <body>
   <div class="layout">
+    <div class="nav-backdrop" id="navBackdrop" hidden></div>
     <!-- Левое меню в стилистике Альфа-Бизнеса: точка входа «Бизнес-радар» — пункт меню интернет-банка -->
-    <aside class="side" aria-label="Меню">
-      <a class="alfa-logo" href="#/home" aria-label="Альфа-Бизнес, главная">
-        <span class="alfa-logo__mark" aria-hidden="true">A</span>
-        <span class="alfa-logo__text">Альфа-Бизнес</span>
-      </a>
+    <aside class="side" id="sideNav" aria-label="Меню">
+      <div class="side__head">
+        <a class="alfa-logo" href="#/home" aria-label="Альфа-Бизнес, главная">
+          <span class="alfa-logo__mark" aria-hidden="true">A</span>
+          <span class="alfa-logo__text">Альфа-Бизнес</span>
+        </a>
+        <button class="icon-btn side__close" id="navClose" type="button" aria-label="Закрыть меню">×</button>
+      </div>
       <nav class="side-nav" aria-label="Разделы">
-        <a class="side-nav__item" href="#/home" data-route="home"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Главная</span></a>
+        <a class="side-nav__item" href="#/home" data-route="home" title="Главная"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Главная</span></a>
         <div class="side-nav__sep"></div>
-        <a class="side-nav__item" href="#/radar" data-route="radar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Zm0-5a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm0-4 6-6"/></svg><span>Бизнес-радар</span><span class="badge-new">Новое</span><span id="radarCount" class="side-nav__count"></span></a>
-        <a class="side-nav__item" href="#/digest" data-route="digest"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 7l8 6 8-6"/></svg><span>Дайджест</span></a>
-        <a class="side-nav__item" href="#/forecasts" data-route="forecasts"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 16l4-4 3 2 6-7M15 7h3v3"/></svg><span>Прогнозы банка</span></a>
-        <a class="side-nav__item" href="#/actions" data-route="actions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h3l2 2 4-4M4 12h16M4 18h16"/></svg><span>Мои действия</span><span id="actCount" class="side-nav__count side-nav__count--grey"></span></a>
-        <a class="side-nav__item" href="#/calendar" data-route="calendar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg><span>Календарь</span></a>
-        <a class="side-nav__item" href="#/chat" data-route="chat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Чаты</span></a>
-        <a class="side-nav__item" href="#/history" data-route="history"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Z"/></svg><span>История отчётов</span><span id="bgPill" class="side-nav__bg" hidden></span></a>
+        <a class="side-nav__item" href="#/radar" data-route="radar" title="Бизнес-радар"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Zm0-5a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm0-4 6-6"/></svg><span>Бизнес-радар</span><span class="badge-new">Новое</span><span id="radarCount" class="side-nav__count"></span></a>
+        <a class="side-nav__item" href="#/digest" data-route="digest" title="Дайджест"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 7l8 6 8-6"/></svg><span>Дайджест</span></a>
+        <a class="side-nav__item" href="#/forecasts" data-route="forecasts" title="Прогнозы банка"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 16l4-4 3 2 6-7M15 7h3v3"/></svg><span>Прогнозы банка</span></a>
+        <a class="side-nav__item" href="#/actions" data-route="actions" title="Мои действия"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h3l2 2 4-4M4 12h16M4 18h16"/></svg><span>Мои действия</span><span id="actCount" class="side-nav__count side-nav__count--grey"></span></a>
+        <a class="side-nav__item" href="#/calendar" data-route="calendar" title="Календарь"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg><span>Календарь</span></a>
+        <a class="side-nav__item" href="#/chat" data-route="chat" title="Чаты"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Чаты</span></a>
+        <a class="side-nav__item" href="#/history" data-route="history" title="История отчётов"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Z"/></svg><span>История отчётов</span><span id="bgPill" class="side-nav__bg" hidden></span></a>
         <div class="side-nav__group">Для команды банка</div>
-        <a class="side-nav__item side-nav__item--muted" href="#/sources" data-route="sources"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a14 14 0 0 0-1-14M9 17a9 9 0 0 0-1-9M13 15a4 4 0 0 0 0-5"/></svg><span>Источники новостей</span></a>
-        <a class="side-nav__item side-nav__item--muted" href="#/quality" data-route="quality"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5 9 17 20 6"/></svg><span>Качество и бюджет</span></a>
+        <a class="side-nav__item side-nav__item--muted" href="#/sources" data-route="sources" title="Источники новостей"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a14 14 0 0 0-1-14M9 17a9 9 0 0 0-1-9M13 15a4 4 0 0 0 0-5"/></svg><span>Источники новостей</span></a>
+        <a class="side-nav__item side-nav__item--muted" href="#/quality" data-route="quality" title="Качество и бюджет"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5 9 17 20 6"/></svg><span>Качество и бюджет</span></a>
       </nav>
       <button class="tour-btn" id="tourBtn" type="button">▶ Тур по сервису</button>
     </aside>
 
     <div class="main">
       <header class="topbar">
+        <button class="icon-btn nav-toggle" id="navToggle" type="button" aria-label="Открыть меню" aria-expanded="false" aria-controls="sideNav"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+        <a class="alfa-logo topbar__brand" href="#/home" aria-label="Альфа-Бизнес, главная"><span class="alfa-logo__mark" aria-hidden="true">A</span></a>
         <div class="topbar__sp"></div>
         <button class="icon-btn" id="themeBtn" type="button" aria-label="Тема оформления" title="Тема: системная"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
         <button class="icon-btn" id="bellBtn" type="button" aria-label="Уведомления"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zm4 4h4"/></svg><span id="bellCount" class="icon-btn__count" hidden></span></button>
@@ -60,7 +66,7 @@
             <label class="company__demo"><input type="checkbox" id="scopeAll" /> Демо-режим: все компании базы</label>
           </div>
         </div>
-        <div class="user-pill"><span class="user-pill__ava" id="userAva" aria-hidden="true">ИВ</span><span class="user-pill__name" id="userName">Иванов В. П.</span></div>
+        <button class="user-pill" type="button"><span class="user-pill__ava" id="userAva" aria-hidden="true">ИВ</span><span class="user-pill__name" id="userName">Иванов В. П.</span></button>
       </header>
       <div id="strip" class="strip" hidden></div>
       <main id="view" class="app" tabindex="-1"></main>

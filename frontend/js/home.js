@@ -41,7 +41,7 @@ async function renderHome(view) {
           <div class="w__meta"><span>${esc(x.event.is_synthetic ? "Демо" : x.event.source_tag || "")} · ${esc(fmtDate(x.event.published))}</span><span>${impactTag(x.impact)}</span></div></li>`).join("")}</ul>`
           : emptyState(`За ${PERIOD_GEN[S.period]} значимых событий нет`, "Расширьте период, чтобы увидеть более ранние события.", `<button class="btn" data-setperiod="month">Показать за месяц</button>`)}
       </section>
-      <aside class="widgets">${gaugeHtml(feed.risk)}${moneyWidget(items, ctx)}${globeWidget(items, ctx)}<div id="calBox"></div><div id="storiesBox">${storiesHtml(null)}</div></aside>
+      <aside class="widgets">${gaugeHtml(feed.risk)}${moneyWidget(items, ctx)}<div id="benchBox"></div>${globeWidget(items, ctx)}<div id="calBox"></div><div id="storiesBox">${storiesHtml(null)}</div></aside>
     </div>`;
   bindGoCat(view);
   $("#homeBrief").onclick = () => { S.autoBrief = true; location.hash = "#/radar"; };
@@ -51,6 +51,12 @@ async function renderHome(view) {
   fillStories(ctx);
   drawGlobe($("#globeCanvas"), GEO.fromItems(items, ctx));
   calendarWidget().then((h) => { const b = $("#calBox"); if (b) b.innerHTML = h; });
+  benchmarkWidget().then((h) => {
+    const b = $("#benchBox");
+    if (!b) return;
+    b.innerHTML = h;
+    b.querySelectorAll("[data-bench-prod]").forEach((btn) => (btn.onclick = () => openRequest("application", { product: btn.dataset.benchProd })));
+  });
 }
 
 // ---------------------------------------------------------------- period brief

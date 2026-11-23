@@ -162,24 +162,79 @@ function paintStrip(active) {
 }
 
 // ---------------------------------------------------------------- все мои компании
-// Сводная лента холдинга: событие показывается один раз со списком затронутых компаний пользователя.
+// Сводная лента и Матрица рисков холдинга (AlphaSense Generative Grid / Hebbia Matrix style).
+async function loadPfMatrix() {
+  const key = `${S.period}:${S.demo}`;
+  if (S.pfMatrix && S.pfMatrix.key === key) return S.pfMatrix.data;
+  const data = await api(`/api/v2/portfolio/matrix?period=${S.period}&demo=${S.demo}`);
+  S.pfMatrix = { key, data };
+  return data;
+}
+
+function renderMatrixHtml(m, mode) {
+  const comps = m.companies || [];
+  if (!comps.length) return emptyState("Нет компаний в портфеле", "Добавьте компании или переключите период.");
+  const fmtRub = (v) => (v && v > 0 ? `−${Number(v).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} млн ₽` : "");
+  if (mode === "factors") {
+    const facs = m.factors || [];
+    if (!facs.length) return emptyState("Нет активных факторов за период", "Выберите более широкий период.");
+    return `<div class="hx-wrap"><table class="hx-matrix">
+      <thead><tr><th class="hx-sticky">Компания</th>${facs.map((f) => `<th title="${esc(f.label)}">${esc(f.short)}${f.total_at_risk_rub_m ? `<small>до ${fmtRub(f.total_at_risk_rub_m)}</small>` : ""}</th>`).join("")}<th>Под риском</th></tr></thead>
+      <tbody>${comps.map((c) => {
+        const row = (m.factor_cells || {})[c.id] || {};
+        return `<tr>
+          <td class="hx-sticky"><button class="hx-co" type="button" data-go="${esc(c.id)}"><span class="dot dot--${esc(c.risk_level)}"></span><span><b>${esc(short(c.label, 28))}</b><small>${esc(c.id)} · ${esc(c.revenue_fmt)}</small></span></button></td>
+          ${facs.map((f) => {
+            const cell = row[f.factor] || { impact: "none", total_events: 0 };
+            const active = cell.total_events > 0;
+            const cls = active ? `hx-cell--${cell.impact}` : "hx-cell--none";
+            return `<td><button class="hx-cell ${cls}" type="button" data-go="${esc(c.id)}" ${cell.top_event_id ? `data-ev="${esc(cell.top_event_id)}"` : ""} title="${esc(c.label)} × ${esc(f.label)}: событий ${cell.total_events}, риск ${cell.risk_events || 0}${cell.est_rub_m ? `, оценка до ${fmtRub(cell.est_rub_m)}` : ""}">
+              ${active ? `<b>${cell.max_relevance}</b><small>${cell.est_rub_m ? fmtRub(cell.est_rub_m) : `${cell.total_events} соб.`}</small>` : `<span class="muted">—</span>`}
+            </button></td>`;
+          }).join("")}
+          <td class="hx-total">${c.total_at_risk_rub_m ? `<b>${fmtRub(c.total_at_risk_rub_m)}</b>` : `<span class="muted">0 ₽</span>`}</td>
+        </tr>`;
+      }).join("")}</tbody></table></div>
+      <div class="hx-foot small muted">Оценка «под риском» — годовой стресс-эффект по чувствительности факторов к выручке и продуктам компании; нажмите на любую ячейку для перехода к разбору.</div>`;
+  }
+  const evs = m.events || [];
+  if (!evs.length) return emptyState("Нет событий для матрицы", "Выберите более широкий период.");
+  return `<div class="hx-wrap"><table class="hx-matrix hx-matrix--events">
+    <thead><tr><th class="hx-sticky">Компания</th>${evs.map((e) => `<th title="${esc(e.title)}">${esc(short(e.title, 34))}<small>${esc(e.source_tag || "")} · ${e.strong} комп.</small></th>`).join("")}</tr></thead>
+    <tbody>${comps.map((c) => {
+      const row = (m.event_cells || {})[c.id] || {};
+      return `<tr>
+        <td class="hx-sticky"><button class="hx-co" type="button" data-go="${esc(c.id)}"><span class="dot dot--${esc(c.risk_level)}"></span><span><b>${esc(short(c.label, 28))}</b><small>${esc(c.id)}</small></span></button></td>
+        ${evs.map((e) => {
+          const cell = row[e.id];
+          if (!cell) return `<td><span class="hx-cell hx-cell--none muted">—</span></td>`;
+          return `<td><button class="hx-cell hx-cell--${esc(cell.impact)}" type="button" data-go="${esc(c.id)}" data-ev="${esc(e.id)}" title="${esc(cell.why || e.title)}">
+            <b>${cell.relevance}</b><small>${cell.est_rub_m ? fmtRub(cell.est_rub_m) : esc(IMPACT[cell.impact] || "")}</small>
+          </button></td>`;
+        }).join("")}
+      </tr>`;
+    }).join("")}</tbody></table></div>
+    <div class="hx-foot small muted">Нажмите на ячейку, чтобы открыть AI-разбор этого события для выбранной компании холдинга.</div>`;
+}
+
 async function renderPortfolio(view) {
   if (S.period === "all") S.period = "week";
   paintStrip("all");
   view.innerHTML = skeleton(1, "skeleton-row--l") + skeleton(4);
-  const key = S.period + S.demo;
-  const d = await loadPf();
+  const pfMode = S.pfView || "factors";
+  const [d, matrix] = await Promise.all([loadPf(), loadPfMatrix().catch(() => null)]);
   const filt = S.pfFilter || "all";
   const items = d.items.filter((x) => filt === "all" || (filt === "multi" ? x.strong >= 2 : isRisk(x)));
   const lead = d.items.find((x) => x.strong >= 2) || d.items[0];
   const totalRisks = d.items.filter(isRisk).length;
+  const totalAtRisk = matrix ? (matrix.companies || []).reduce((acc, c) => acc + (c.total_at_risk_rub_m || 0), 0) : 0;
   const goCompany = (id, ev) => { companyUi.set(id); location.hash = ev ? `#/event/${ev}` : "#/radar"; };
   view.innerHTML = `
     <section class="hero">
       <div class="hero__card">
         <div class="hero__kicker">Все мои компании · ${esc(S.me.user.short)} · за ${esc(PERIOD_GEN[S.period])}</div>
         <div class="hero__big">${d.total} ${plural(d.total, "событие", "события", "событий")}</div>
-        <div class="hero__sub">по ${d.companies.length} компаниям · ${d.multi} ${plural(d.multi, "затрагивает", "затрагивают", "затрагивают")} сразу несколько</div>
+        <div class="hero__sub">по ${d.companies.length} компаниям · ${d.multi} ${plural(d.multi, "затрагивает", "затрагивают", "затрагивают")} сразу несколько${totalAtRisk > 0 ? ` · под риском до ${totalAtRisk.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} млн ₽/год` : ""}</div>
         ${lead ? `<div class="hero__top"><div class="hero__row">${impactTag(lead.impact)}<span>Затрагивает ${lead.strong || 1} из ${d.companies.length} компаний</span></div>
           <a class="hero__top-title" href="#/event/${esc(lead.event.id)}" data-go="${esc(lead.companies[0].id)}">${esc(short(lead.event.title, 140))}</a></div>` : ""}
       </div>
@@ -188,35 +243,46 @@ async function renderPortfolio(view) {
           <span class="pf-idx" title="Индикатор риска">${RISK_LVL[c.risk.level][0].replace(" риск", "").toLowerCase()}</span><span class="todo__n${c.risks ? "" : " todo__n--grey"}">${c.risks}</span></button>`).join("")}
       </div>
       <div class="hero__card promo">
-        <div><h3>Портфель под контролем</h3>
-        <p>Риски по всем вашим компаниям на одном экране. Чтобы перейти к одной компании, выберите её в строке компаний над этим блоком.</p></div>
+        <span class="badge-new promo__tag">Матрица</span>
+        <div><h3>Матрица рисков холдинга</h3>
+        <p>Тепловая карта «Компании × Макрофакторы» и «Компании × События» с денежной оценкой уязвимости в млн ₽.</p></div>
+        <button class="btn btn--small" type="button" data-pfview="${pfMode === "feed" ? "factors" : "feed"}">${pfMode === "feed" ? "Открыть матрицу" : "Перейти к ленте"}</button>
       </div>
     </section>
     <div class="tabs">
-      <div class="tabs__list">${[["all", "Все", d.items.length], ["multi", "Несколько компаний", d.items.filter((x) => x.strong >= 2).length], ["risk", "Риски", totalRisks]]
-        .map(([k, v, n]) => `<button class="tab ${filt === k ? "is-on" : ""}" type="button" data-pf="${k}">${v}<sup>${n}</sup></button>`).join("")}</div>
-      <div class="tabs__tools"><div class="seg" role="group" aria-label="Период">${["day", "week", "month"].map((k) =>
-        `<button class="seg__btn ${S.period === k ? "is-on" : ""}" data-period="${k}">${PERIOD_LABEL[k]}</button>`).join("")}</div></div>
+      <div class="tabs__list">
+        <button class="tab ${pfMode === "factors" ? "is-on" : ""}" type="button" data-pfview="factors">Матрица факторов</button>
+        <button class="tab ${pfMode === "events" ? "is-on" : ""}" type="button" data-pfview="events">Матрица событий</button>
+        <button class="tab ${pfMode === "feed" ? "is-on" : ""}" type="button" data-pfview="feed">Лента<sup>${d.items.length}</sup></button>
+      </div>
+      <div class="tabs__tools">
+        ${pfMode === "feed" ? `<div class="seg" role="group" aria-label="Фильтр">${[["all", "Все"], ["multi", "Группа"], ["risk", `Риски (${totalRisks})`]]
+          .map(([k, v]) => `<button class="seg__btn ${filt === k ? "is-on" : ""}" type="button" data-pf="${k}">${v}</button>`).join("")}</div>` : ""}
+        <div class="seg" role="group" aria-label="Период">${["day", "week", "month"].map((k) =>
+          `<button class="seg__btn ${S.period === k ? "is-on" : ""}" data-period="${k}">${PERIOD_LABEL[k]}</button>`).join("")}</div>
+      </div>
     </div>
-    <div class="board">
-      <div class="feed">${items.length ? items.slice(0, 40).map((x) => {
-        const ev = x.event, cls = ["risk", "opportunity", "mixed"].includes(x.impact) ? x.impact : "watch";
-        return `<article class="item item--${cls}">
-          <div class="item__top">${impactTag(x.impact)}${x.strong >= 2 ? `<span class="multi">${x.strong} ${plural(x.strong, "компания", "компании", "компаний")}</span>` : ""}<span>${esc(ev.is_synthetic ? "Демо" : ev.source_tag || "")}</span><span>${fmtDate(ev.published)}</span><span class="item__right">${scoreBadge(x.relevance)}</span></div>
-          <a class="item__title" href="#/event/${esc(ev.id)}" data-go="${esc(x.companies[0].id)}">${esc(ev.title)}</a>
-          <div class="hits">${x.companies.slice(0, 7).map((c) => `<a class="hit" href="#/event/${esc(ev.id)}" data-go="${esc(c.id)}" title="Значимость ${c.relevance}/100, ${esc(IMPACT[c.impact] || "")}"><span class="dot dot--${esc(c.impact)}"></span>${esc(c.label)} <b>${c.relevance}</b></a>`).join("")}</div>
-        </article>`;
-      }).join("") : emptyState("Событий нет", "Выберите другой период или вкладку.")}</div>
-      <aside class="widgets">${gaugeHtml(d.risk)}
-      </aside>
-    </div>`;
+    ${pfMode !== "feed" && matrix
+      ? `<section class="panel hx-panel">${renderMatrixHtml(matrix, pfMode)}</section>`
+      : `<div class="board">
+          <div class="feed">${items.length ? items.slice(0, 40).map((x) => {
+            const ev = x.event, cls = ["risk", "opportunity", "mixed"].includes(x.impact) ? x.impact : "watch";
+            return `<article class="item item--${cls}">
+              <div class="item__top">${impactTag(x.impact)}${x.strong >= 2 ? `<span class="multi">${x.strong} ${plural(x.strong, "компания", "компании", "компаний")}</span>` : ""}<span>${esc(ev.is_synthetic ? "Демо" : ev.source_tag || "")}</span><span>${fmtDate(ev.published)}</span><span class="item__right">${scoreBadge(x.relevance)}</span></div>
+              <a class="item__title" href="#/event/${esc(ev.id)}" data-go="${esc(x.companies[0].id)}">${esc(ev.title)}</a>
+              <div class="hits">${x.companies.slice(0, 7).map((c) => `<a class="hit" href="#/event/${esc(ev.id)}" data-go="${esc(c.id)}" title="Значимость ${c.relevance}/100, ${esc(IMPACT[c.impact] || "")}"><span class="dot dot--${esc(c.impact)}"></span>${esc(c.label)} <b>${c.relevance}</b></a>`).join("")}</div>
+            </article>`;
+          }).join("") : emptyState("Событий нет", "Выберите другой период или вкладку.")}</div>
+          <aside class="widgets">${gaugeHtml(d.risk)}</aside>
+        </div>`}`;
   view.querySelectorAll("[data-go]").forEach((a) => (a.onclick = (e) => {
     e.preventDefault();
     const evm = a.getAttribute("href") && a.getAttribute("href").match(/#\/event\/(.+)$/);
-    goCompany(a.dataset.go, evm ? evm[1] : null);
+    goCompany(a.dataset.go, a.dataset.ev || (evm ? evm[1] : null));
   }));
+  view.querySelectorAll("[data-pfview]").forEach((b) => (b.onclick = () => { S.pfView = b.dataset.pfview; renderPortfolio(view); }));
   view.querySelectorAll("[data-pf]").forEach((b) => (b.onclick = () => { S.pfFilter = b.dataset.pf; renderPortfolio(view); }));
-  view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => { S.period = b.dataset.period; store.set("qleap.period", S.period); S.feed = null; renderPortfolio(view); }));
-  view.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); S.pfFilter = "risk"; renderPortfolio(view); }));
+  view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => { S.period = b.dataset.period; store.set("qleap.period", S.period); S.feed = null; S.pfMatrix = null; renderPortfolio(view); }));
+  view.querySelectorAll("[data-gocat]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); S.pfView = "feed"; S.pfFilter = "risk"; renderPortfolio(view); }));
 }
 

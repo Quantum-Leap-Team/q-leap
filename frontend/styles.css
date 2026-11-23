@@ -419,7 +419,16 @@ ol.timeline__det { padding-left: var(--sp-4); list-style: decimal; }
 .working li.is-on::after { content: ""; display: inline-block; width: 12px; height: 12px; margin-left: var(--sp-2); border: 2px solid rgba(239, 49, 36, 0.25); border-top-color: var(--red); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px; }
 
 /* ============================== 10. ИСТОРИЯ И КАЧЕСТВО ============================== */
-.hist-filters { margin: var(--sp-2) 0 var(--sp-5); gap: 8px; }
+.hist-filters { margin: var(--sp-2) 0 var(--sp-3); gap: 8px; }
+.hist-bar { display: grid; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); }
+.hist-bar__top { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.hist-search { flex: 1 1 280px; min-width: 0; }
+.hist-search .alfa-input { width: 100%; }
+.hist-tabs { flex-shrink: 0; }
+.hist-cnt { opacity: 0.7; font-weight: 500; margin-left: 2px; }
+.hist-bar__filters { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.hist-select { flex: 0 1 185px; min-width: 150px; min-height: var(--ctl-sm, 34px); height: var(--ctl-sm, 34px); padding: 0 var(--sp-3); font-size: 13px; }
+.hist-meta { margin: 0 0 var(--sp-2); min-height: 18px; }
 .hist { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
 .hist__item { display: block; min-width: 0; overflow-wrap: anywhere; padding: var(--sp-4) var(--sp-5); text-decoration: none; color: inherit; }
 .hist__item:hover { border-color: var(--ink); }
@@ -427,6 +436,8 @@ ol.timeline__det { padding-left: var(--sp-4); list-style: decimal; }
 .hist__title { font-weight: 600; margin-bottom: 2px; line-height: 1.4; }
 .hist__type { white-space: nowrap; display: inline-flex; align-items: center; height: 22px; padding: 0 var(--sp-2); border-radius: 6px; font-size: 12px; background: var(--fill); color: var(--ink-2); }
 .hist__type--brief { background: var(--violet-tint); color: var(--violet); }
+.hist__mode { white-space: nowrap; display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 6px; font-size: 11.5px; font-weight: 600; background: var(--fill); color: var(--ink-3); }
+.hist__mode--ai { background: var(--blue-tint, rgba(43, 108, 176, 0.1)); color: var(--blue, #1e5aa8); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--sp-3); margin-bottom: var(--sp-4); }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-4); }
 .kpi__v { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
@@ -1000,3 +1011,281 @@ h3.col-title { display: flex; align-items: center; gap: 8px; font-size: 14px; fo
 .ins-hero__actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
 .ins-hero__actions .btn { display: inline-flex; align-items: center; gap: 6px; }
 .ins-hero__actions .ico { width: 16px; height: 16px; }
+
+/* ============================== 23. EXECUTIVE INTELLIGENCE (MATRIX, SIMULATOR, BENCHMARK, CP, ALERTS, PRECEDENTS) ============================== */
+/* Матрица рисков холдинга */
+.hx-panel { padding: var(--sp-4); overflow: hidden; }
+.hx-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.hx-matrix { width: 100%; border-collapse: separate; border-spacing: 6px; min-width: 680px; }
+.hx-matrix th { font-size: 12px; font-weight: 600; color: var(--ink-2); text-align: center; padding: 8px 6px; vertical-align: bottom; line-height: 1.25; }
+.hx-matrix th small { display: block; font-weight: 500; font-size: 11px; color: var(--ink-3); margin-top: 2px; }
+.hx-matrix th.hx-sticky { text-align: left; min-width: 210px; }
+.hx-sticky { position: sticky; left: 0; background: var(--surface); z-index: 2; }
+.hx-co { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.hx-co:hover { border-color: var(--line-strong); background: var(--fill); }
+.hx-co span:last-child { display: grid; gap: 1px; min-width: 0; }
+.hx-co b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hx-co small { font-size: 11px; color: var(--ink-3); }
+.hx-cell { width: 100%; min-width: 96px; min-height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid transparent; background: var(--fill); color: var(--ink); cursor: pointer; transition: transform .12s ease, border-color .12s ease; }
+.hx-cell:hover { transform: translateY(-1px); border-color: var(--line-strong); }
+.hx-cell b { font-size: 14px; line-height: 1.1; }
+.hx-cell small { font-size: 10.5px; color: var(--ink-2); white-space: nowrap; }
+.hx-cell--risk { background: var(--red-tint); border-color: color-mix(in srgb, var(--red) 30%, transparent); }
+.hx-cell--risk b { color: var(--red); }
+.hx-cell--mixed { background: var(--amber-tint); border-color: color-mix(in srgb, var(--amber) 32%, transparent); }
+.hx-cell--mixed b { color: var(--amber); }
+.hx-cell--opportunity { background: var(--green-tint); border-color: color-mix(in srgb, var(--green) 30%, transparent); }
+.hx-cell--opportunity b { color: var(--green); }
+.hx-cell--watch { background: var(--fill); }
+.hx-cell--none { background: transparent; border: 1px dashed var(--line); cursor: default; }
+.hx-cell--none:hover { transform: none; border-color: var(--line); }
+.hx-total { text-align: right; white-space: nowrap; padding: 0 8px; font-size: 13px; color: var(--red); }
+.hx-foot { margin-top: var(--sp-3); }
+
+/* Симулятор «Цена бездействия vs Альфа-Банк» */
+.wi-cov { grid-column: 1 / -1; }
+.wi-compare { margin-top: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-sm); background: var(--bg); border: 1px solid var(--line); display: grid; gap: var(--sp-3); }
+.wi-bars { display: grid; gap: 10px; }
+.wi-bar__head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 4px; }
+.wi-bar__bad { color: var(--red); }
+.wi-bar__ok { color: var(--green); }
+.wi-bar__track { height: 8px; border-radius: 999px; background: var(--fill); overflow: hidden; }
+.wi-bar__fill { display: block; height: 100%; border-radius: 999px; transition: width .2s ease; }
+.wi-bar__fill--bad { background: var(--red); }
+.wi-bar__fill--ok { background: var(--green); }
+.wi-cta { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; padding-top: var(--sp-2); border-top: 1px solid var(--line); }
+.wi-save { display: grid; gap: 2px; }
+.wi-save span { font-size: 12px; color: var(--ink-3); }
+.wi-save b { font-size: 18px; color: var(--green); }
+.wi-save small { font-size: 11px; color: var(--ink-3); }
+.wi-neutral { padding: 2px 0; }
+
+/* Пульс отрасли (Peer & Sector Benchmark) */
+.bench__sub { margin: -6px 0 var(--sp-3); }
+.bench__rev { margin-bottom: var(--sp-3); }
+.bench__row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; margin-bottom: 6px; }
+.bench__track { height: 8px; border-radius: 999px; background: var(--fill); overflow: hidden; }
+.bench__track--sm { height: 5px; }
+.bench__fill { display: block; height: 100%; border-radius: 999px; background: var(--inv); }
+.bench__fill--ok { background: var(--green); }
+.bench__prods { display: grid; gap: 8px; padding-top: var(--sp-2); border-top: 1px solid var(--line); }
+.bench__prod-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; margin-bottom: 4px; }
+.bench__prod-r { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.bench__has { color: var(--green); font-weight: 700; }
+.bench__ask { border: none; background: var(--red-tint); color: var(--red); border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.bench__ask:hover { background: var(--red); color: #fff; }
+
+/* Кликабельные узлы графа контрагентов + карточка */
+.cp-node { cursor: pointer; outline: none; }
+.cp-node circle { transition: stroke-width .15s ease, filter .15s ease; }
+.cp-node:hover circle, .cp-node:focus-visible circle { stroke-width: 2.8; stroke: var(--red); filter: drop-shadow(0 2px 6px rgba(239, 49, 36, 0.28)); }
+.cp-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cp-factors { display: flex; flex-wrap: wrap; gap: 6px; }
+.cp-events { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 8px; }
+.cp-events li { padding: 8px 10px; border-radius: var(--r-sm); background: var(--fill); }
+.cp-events a { color: var(--ink); font-weight: 600; font-size: 13px; text-decoration: none; }
+.cp-events a:hover { text-decoration: underline; }
+
+/* Исторический ориентир из архива ЦМИ */
+.hist-prec { margin-top: var(--sp-3); }
+.hist-prec__list { display: grid; gap: 10px; margin-top: 8px; }
+.hist-prec__item { padding: 10px 12px; border-radius: var(--r-sm); background: var(--fill); border-left: 3px solid var(--line-strong); }
+.hist-prec__top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; font-size: 13px; }
+.hist-prec__item p { margin: 0 0 6px; font-size: 13px; color: var(--ink-2); line-height: 1.45; }
+.hist-prec__tags { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ============================== 24. RESPONSIVE AUDIT & CONSISTENCY POLISH ============================== */
+/* 24.1 Предотвращение горизонтального переполнения и обрезки контента */
+html, body { overflow-x: clip; }
+img, svg, canvas { max-width: 100%; }
+.main, .app, .board > *, .ins-grid > *, .dg > *, .hero > *, .item, .panel, .q, .w { min-width: 0; }
+.item__title, .hero__top-title, .w__title, .preview__title, .hist__title, .kcard__t { overflow-wrap: anywhere; }
+
+/* 24.2 Единая шкала размеров, высот и отступов кнопок и контролов */
+:root { --ctl-md: 40px; --ctl-sm: 34px; }
+.btn { min-height: var(--ctl-md); height: var(--ctl-md); padding: 0 var(--sp-4); border-radius: var(--r-sm); }
+.btn--small { min-height: var(--ctl-sm); height: var(--ctl-sm); padding: 0 var(--sp-3); font-size: 13px; }
+.btn--text { min-height: 28px; height: auto; padding: 2px 0; }
+.act { min-height: var(--ctl-md); height: var(--ctl-md); padding: 0 var(--sp-4); gap: 8px; border-radius: var(--r-sm); font-size: 13.5px; }
+.act--more { padding: 0 var(--sp-4); }
+.origin-link { min-height: var(--ctl-md); height: var(--ctl-md); padding: 0 var(--sp-4); font-size: 13.5px; }
+.seg { align-items: center; }
+.seg__btn { min-height: var(--ctl-sm); height: var(--ctl-sm); padding: 0 var(--sp-3); }
+.filter { display: inline-flex; align-items: center; justify-content: center; min-height: var(--ctl-sm); height: var(--ctl-sm); padding: 0 var(--sp-3); }
+.ask__sugg button, .fb button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--ctl-sm); height: auto; padding: 6px var(--sp-3); line-height: 1.2; }
+.bench__ask { display: inline-flex; align-items: center; justify-content: center; min-height: 28px; padding: 0 10px; font-size: 12px; }
+.user-pill { border: 0; cursor: pointer; flex: none; }
+.user-pill:hover { background: var(--inv-hover); }
+
+/* Touch-friendly цели нажатия без визуального утяжеления */
+.star, .hide-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 34px; border-radius: 8px; padding: 0; }
+.star:hover, .hide-btn:hover { background: var(--fill); }
+.drawer__close, .preview__close { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 10px; }
+.drawer__close:hover, .preview__close:hover { background: var(--fill); }
+.info-btn { width: 28px; height: 28px; }
+
+/* 24.3 Верхняя панель и мобильный drawer навигации */
+.side__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); width: 100%; }
+.side__close, .nav-toggle, .topbar__brand { display: none; }
+.nav-backdrop { position: fixed; inset: 0; background: rgba(11, 31, 53, 0.48); z-index: 190; backdrop-filter: blur(2px); }
+.nav-backdrop[hidden] { display: none !important; }
+body.nav-open { overflow: hidden; }
+
+/* 24.4 Устойчивость таблиц, графиков, карточек и выпадающих меню на всех ширинах */
+.cpick { max-width: 100%; }
+.cpick__wrap { max-width: 100%; }
+.cpick__btn { min-height: var(--ctl-md); height: var(--ctl-md); }
+.hx-wrap { position: relative; max-width: 100%; overflow-x: auto; padding-bottom: 4px; }
+.cg-pop { max-width: calc(100vw - 24px); }
+.tabs__tools .alfa-input { height: var(--ctl-md); }
+.actions .menu { position: relative; }
+.menu__panel { max-width: calc(100vw - 24px); }
+
+/* 24.5 Ноутбук и узкий десктоп (1201px – 1366px) */
+@media (max-width: 1366px) {
+  .layout { grid-template-columns: 244px minmax(0, 1fr); }
+  .app { padding: var(--sp-2) var(--sp-5) var(--sp-6); }
+  .topbar { padding: 0 var(--sp-5); }
+  .strip { padding: 0 var(--sp-5) var(--sp-3); }
+  .board { grid-template-columns: minmax(0, 1fr) 316px; }
+}
+
+/* 24.6 Планшет и ландшафтный планшет (769px – 1200px) */
+@media (max-width: 1200px) {
+  .side__head { justify-content: center; }
+  .side-nav { width: 100%; align-items: center; }
+  .side-nav__item { width: 46px; height: 46px; min-height: 46px; padding: 0; }
+  .widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .company__btn { max-width: 280px; }
+  table.t { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.t th, table.t td { min-width: 100px; }
+}
+
+@media (max-width: 1024px) {
+  .kanban { grid-template-columns: minmax(0, 1fr); }
+  .kcard__f select, .kcard__f input { max-width: 100%; }
+  .cg-wrap { gap: var(--sp-4); }
+  .hx-matrix th.hx-sticky { min-width: 175px; }
+}
+
+@media (max-width: 900px) {
+  .cols { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+  .brief__cols { grid-template-columns: minmax(0, 1fr); }
+  .facts-list { grid-template-columns: minmax(0, 1fr); }
+  .whatif__grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 24.7 Мобильные устройства (<= 768px): чистый slide-out drawer, touch-таргеты, без обрезания меню */
+@media (max-width: 768px) {
+  :root { --ctl-sm: 38px; --header-h: 56px; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .nav-toggle { display: inline-flex; flex: none; width: 42px; height: 42px; }
+  .topbar__brand { display: inline-flex; padding: 0; }
+  .topbar__brand .alfa-logo__mark { width: 30px; height: 30px; font-size: 16px; }
+  .topbar { position: sticky; top: 0; z-index: 120; height: var(--header-h); padding: 0 var(--sp-2) 0 var(--sp-2); gap: 4px; border-bottom: 1px solid var(--line); }
+  .topbar .user-pill { display: inline-flex; height: 38px; padding: 3px; }
+  .topbar .user-pill__ava { width: 32px; height: 32px; }
+  .topbar .icon-btn { width: 40px; height: 40px; }
+  .company__btn { height: 42px; max-width: calc(100vw - 210px); padding: 0 6px 0 4px; gap: 6px; }
+  .company__ava { width: 30px; height: 30px; font-size: 12px; }
+  .company__name { font-size: 13px; }
+  .company__pop { position: fixed; left: 12px; right: 12px; top: calc(var(--header-h) + 8px); width: auto; max-width: none; max-height: calc(100dvh - var(--header-h) - 24px); z-index: 210; }
+
+  /* Мобильное выезжающее меню слева с полными подписями всех разделов */
+  .side { position: fixed; top: 0; left: 0; bottom: 0; width: min(300px, 84vw); height: 100dvh; z-index: 200;
+    flex-direction: column; align-items: stretch; gap: var(--sp-3); padding: var(--sp-4) var(--sp-3) calc(var(--sp-5) + env(safe-area-inset-bottom, 0px));
+    background: var(--surface); border-right: 1px solid var(--line); border-bottom: 0; overflow-y: auto;
+    transform: translateX(-105%); transition: transform 0.22s ease; box-shadow: var(--shadow-pop); }
+  body.nav-open .side { transform: translateX(0); }
+  .side__head { justify-content: space-between; }
+  .side__close { display: inline-flex; font-size: 24px; }
+  .side .alfa-logo__text, .side .side-nav__item > span, .side .badge-new, .side .side-nav__sep, .side .side-nav__group { display: inline-flex; }
+  .side .side-nav__sep, .side .side-nav__group { display: block; }
+  .side-nav { flex-direction: column; align-items: stretch; overflow: visible; gap: 2px; }
+  .side-nav__item { width: 100%; height: auto; min-height: 44px; justify-content: flex-start; padding: 10px var(--sp-3); }
+  .side-nav__item .side-nav__count { position: static; margin-left: auto; }
+  .side-nav__item .badge-new + .side-nav__count { margin-left: 6px; }
+  .side-nav__bg { position: static; margin-left: auto; }
+  .tour-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; }
+
+  /* Контент и нижний запас под плавающую кнопку AI */
+  .app { padding: var(--sp-3) var(--sp-3) calc(88px + env(safe-area-inset-bottom, 0px)); }
+  .strip { position: static; padding: var(--sp-2) var(--sp-3) 0; }
+  .cpick { gap: var(--sp-2); }
+  .cpick__wrap { flex: 1 1 200px; }
+  .cpick__btn { width: 100%; justify-content: space-between; }
+  .cpick__menu { position: fixed; left: 12px; right: 12px; top: auto; width: auto; max-width: none; }
+
+  /* Кнопки действий и выпадающее меню «Ещё» без вылета за экран */
+  .actions { gap: 8px; }
+  .act { min-height: 40px; height: 40px; padding: 0 12px; font-size: 13px; }
+  .actions .menu__panel { left: 0; right: auto; min-width: 230px; }
+  .menu__item { min-height: 42px; align-items: center; }
+
+  /* Виджеты, вкладки, карточки */
+  .widgets { grid-template-columns: minmax(0, 1fr); }
+  .tabs { gap: var(--sp-3); }
+  .tabs__list { gap: var(--sp-4); padding-bottom: 2px; }
+  .tab { font-size: 17px; min-height: 36px; display: inline-flex; align-items: center; }
+  .tabs__tools { gap: 8px; }
+  .tabs__tools .seg { max-width: 100%; overflow-x: auto; }
+  .tabs__tools .alfa-input { flex: 1 1 180px; width: 100%; min-height: 40px; }
+  .star, .hide-btn { min-width: 38px; min-height: 38px; }
+  .item__foot { gap: var(--sp-2); }
+  .item__foot .btn--small { margin-left: auto; }
+
+  /* Матрица рисков холдинга на узком экране */
+  .hx-panel { padding: var(--sp-3); }
+  .hx-matrix { min-width: 560px; border-spacing: 4px; }
+  .hx-matrix th.hx-sticky, .hx-sticky { min-width: 140px; max-width: 152px; }
+  .hx-co { padding: 6px 8px; gap: 6px; }
+  .hx-co b { font-size: 12px; }
+  .hx-cell { min-width: 82px; min-height: 48px; padding: 4px 6px; }
+
+  /* Прочие блоки: драввер, симулятор, история, дайджест, календарь */
+  .drawer__panel { width: 100%; padding: var(--sp-4); padding-bottom: calc(var(--sp-5) + env(safe-area-inset-bottom, 0px)); }
+  .hist-bar { padding: var(--sp-3); }
+  .hist-tabs { width: 100%; }
+  .hist-tabs .seg__btn { flex: 1 1 0; justify-content: center; }
+  .hist-select { flex: 1 1 140px; min-width: 0; min-height: var(--ctl-sm); height: var(--ctl-sm); }
+  .fab { right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; padding: 0; justify-content: center; border-radius: 50%; }
+  .toast { left: var(--sp-3); right: var(--sp-3); bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
+  .brief-mini { flex-wrap: wrap; }
+  .brief-mini > span:nth-child(2) { white-space: normal; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* 24.8 Узкие смартфоны (<= 540px) */
+@media (max-width: 540px) {
+  .hist-bar__filters { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .hist-select, .hist-bar__filters .btn { width: 100%; }
+  .wi-cta { flex-direction: column; align-items: stretch; }
+  .wi-cta .btn { width: 100%; }
+  .dg-pdf { flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+  .dg-pdf .btn { width: 100%; }
+  .cal-item { grid-template-columns: 50px minmax(0, 1fr); }
+  .cal-item > :nth-child(3) { grid-column: 2; justify-self: start; }
+  .ins-hero__actions .btn, .page-head__btns .btn, .req-btns .btn { flex: 1 1 auto; }
+  .req-prev dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .req-prev dt { margin-top: 6px; }
+  .kpis { grid-template-columns: minmax(0, 1fr); }
+  .dn-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dn b { font-size: 22px; }
+  .cal__row { grid-template-columns: 82px minmax(0, 1fr); gap: var(--sp-2); }
+}
+
+/* 24.9 Ландшафтная ориентация на смартфонах (невысокий экран <= 520px) */
+@media (max-height: 520px) and (orientation: landscape) {
+  .login { grid-template-columns: minmax(0, 1fr); }
+  .login__art { min-height: auto; padding: var(--sp-4); }
+  .login__art canvas { display: none; }
+  .login__brand { position: static; margin-bottom: 4px; }
+  .login__card { padding: var(--sp-4) 0; }
+  .chat:not(.chat--page) .chat__head { padding: 8px var(--sp-3); }
+  .chat:not(.chat--page) .chat__log { padding: var(--sp-3); }
+  .chat:not(.chat--page) .chat__form { padding: 8px var(--sp-3); }
+  .company__pop { max-height: calc(100dvh - 68px); }
+}
+
+
+

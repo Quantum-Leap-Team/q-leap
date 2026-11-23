@@ -111,3 +111,29 @@ async function calendarWidget() {
       <span><span class="cal-pill">${esc(CAL_KIND[x.kind][0])}</span> ${calHref(x) ? `<a href="${esc(calHref(x))}">${esc(short(x.title, 90))}</a>` : `<b>${esc(short(x.title, 90))}</b>`}</span></div></li>`).join("")}</ul></section>`;
 }
 
+// ---------------------------------------------------------------- отраслевой бенчмарк (Moody's / СберАналитика style)
+async function benchmarkWidget() {
+  let d;
+  try { d = await api(`/api/v2/companies/${encodeURIComponent(S.companyId)}/benchmark`); } catch { return ""; }
+  if (!d || !d.peer_count) return "";
+  const prods = (d.product_benchmarks || []).slice(0, 5);
+  return `<section class="w bench">
+    <div class="w__head"><h3>Пульс отрасли</h3><span class="small muted">${d.peer_count.toLocaleString("ru-RU")} аналогов</span></div>
+    <div class="bench__sub small muted">${esc(short(d.section_name, 54))} · ${esc(d.size_band)}</div>
+    <div class="bench__rev">
+      <div class="bench__row"><span>Выручка выше <b>${d.revenue_percentile}%</b> отрасли</span><span class="small muted">медиана ${esc(d.median_revenue_fmt)}</span></div>
+      <div class="bench__track"><span class="bench__fill" style="width:${Math.max(4, Math.min(100, d.revenue_percentile))}%"></span></div>
+    </div>
+    ${prods.length ? `<div class="bench__prods"><div class="small muted" style="margin-bottom:6px">Инструменты у аналогов в отрасли</div>
+      ${prods.map((p) => `<div class="bench__prod">
+        <div class="bench__prod-top">
+          <span>${esc(short(p.product, 34))}</span>
+          <span class="bench__prod-r"><b>${Math.round(p.adoption_pct)}%</b>${p.company_has
+            ? `<span class="bench__has" title="Подключено у вашей компании">✓</span>`
+            : `<button class="bench__ask" type="button" data-bench-prod="${esc(p.product)}">Обсудить</button>`}</span>
+        </div>
+        <div class="bench__track bench__track--sm"><span class="bench__fill ${p.company_has ? "bench__fill--ok" : ""}" style="width:${Math.max(5, Math.min(100, p.adoption_pct))}%"></span></div>
+      </div>`).join("")}</div>` : ""}
+  </section>`;
+}
+

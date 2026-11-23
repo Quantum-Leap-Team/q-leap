@@ -1,10 +1,9 @@
-"""Тесты 6 продуктовых фич Q-Leap: Holding Risk Matrix, Peer Benchmark, Counterparty Drilldown,
-Proactive Alert Rules (CRUD + Alembic 0002 + evaluation), Historical Precedents и OpenAPI-категории."""
+"""Тесты продуктовых фич Q-Leap: Holding Risk Matrix, Peer Benchmark, Counterparty Drilldown,
+History Search & Filters, Historical Precedents и OpenAPI-категории."""
 
-import os
-import tempfile
+from datetime import datetime, timedelta, timezone
 import unittest
-from pathlib import Path
+from unittest.mock import patch
 
 import helpers
 
@@ -13,13 +12,11 @@ helpers.setup_env()
 from backend.src.agent.insight_agent import InsightAgent
 from backend.src.agent.tools import REGISTRY, find_historical_precedents
 from backend.src.api.main import app
-from backend.src.api.routes.v2 import alerts as api_alerts, companies as api_companies
-from backend.src.core import alerts as core_alerts
+from backend.src.api.routes.v2 import companies as api_companies, reports as api_reports
 from backend.src.core.companies import build_context, counterparty_detail, sector_benchmark
 from backend.src.core.feed import portfolio_matrix
 from backend.src.core.news_service import all_events
 from backend.src.core.users import demo_users
-from backend.src.db import migrate
 
 
 class HoldingMatrixTests(unittest.TestCase):
@@ -80,54 +77,95 @@ class BenchmarkAndCounterpartyTests(unittest.TestCase):
         self.assertEqual(cm.exception.status_code, 404)
 
 
-class ProactiveAlertsTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.old = os.environ.get("DATABASE_URL")
-        os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{Path(self.tmp.name) / 'alerts.db'}"
-        await migrate.upgrade()
-
-    async def asyncTearDown(self):
-        if self.old is None:
-            os.environ.pop("DATABASE_URL", None)
-        else:
-            os.environ["DATABASE_URL"] = self.old
-        self.tmp.cleanup()
-
-    async def test_alert_rule_crud_dedupe_scope_and_evaluation(self):
+class HistorySearchAndFiltersTests(unittest.TestCase):
+    def _sample_data(self):
+        now = datetime.now(timezone.utc)
         uid = demo_users()[0]["companies"][0]["id"]
-        rule, dup = await core_alerts.add_rule(
-            uid, "Любой сигнал >= 20", factor="any", min_relevance=20, impact_filter="any"
-        )
-        self.assertFalse(dup)
-        self.assertEqual(rule["company_id"], uid)
-        self.assertTrue(rule["enabled"])
+        uid2 = demo_users()[0]["companies"][1]["id"]
+        insights = [
+            {
+                "id": "ins_1",
+                "company_id": uid,
+                "created_at": (now - timedelta(days=1)).isoformat(),
+                "headline": "Повышение ключевой ставки ЦБ увеличит стоимость долга",
+                "impact": "risk",
+                "role_label": "Финансовый директор",
+                "mode": "llm",
+                "event": {"title": "Банк России повысил ключевую ставку до 21%", "source_tag": "ЦБ РФ", "link": ""},
+            },
+            {
+                "id": "ins_2",
+                "company_id": uid,
+                "created_at": (now - timedelta(days=12)).isoformat(),
+                "headline": "Субсидии на модернизацию производства открывают окно возможностей",
+                "impact": "opportunity",
+                "role_label": "Генеральный директор",
+                "mode": "deterministic",
+                "event": {"title": "Минпромторг расширил льготные программы", "source_tag": "Интерфакс", "link": ""},
+            },
+            {
+                "id": "ins_3",
+                "company_id": uid2,
+                "created_at": (now - timedelta(days=45)).isoformat(),
+                "headline": "Смешанный эффект ослабления юаня на импорт",
+                "impact": "mixed",
+                "role_label": "Казначей",
+                "mode": "llm",
+                "event": {"title": "Курс юаня изменился на торгах", "source_tag": "Прайм", "link": ""},
+            },
+        ]
+        briefs = [
+            {
+                "type": "brief",
+                "id": "br_1",
+                "company_id": uid,
+                "created_at": (now - timedelta(days=2)).isoformat(),
+                "title": "Недельная сводка: ключевая ставка и импорт",
+                "period": "week",
+                "period_label": "Неделя",
+                "events": 5,
+                "mode": "llm",
+            },
+        ]
+        return uid, uid2, insights, briefs
 
-        # Dedupe
-        _, dup2 = await core_alerts.add_rule(
-            uid, "Дубликат", factor="any", min_relevance=20, impact_filter="any"
-        )
-        self.assertTrue(dup2)
+    def test_history_search_and_filters(self):
+        uid, uid2, insights, briefs = self._sample_data()
+        with (
+            patch.object(api_reports, "list_insights", return_value=insights),
+            patch.object(api_reports, "list_briefs", return_value=briefs),
+            patch.object(api_reports, "visible_companies", return_value={uid, uid2}),
+        ):
+            all_res = helpers.run(api_reports.history(limit=50))
+            self.assertEqual(all_res["total"], 4)
+            self.assertEqual(all_res["total_all"], 4)
+            self.assertEqual(all_res["counts"], {"all": 4, "insight": 3, "brief": 1})
 
-        # Scope isolation
-        self.assertEqual(len(await core_alerts.list_rules({uid})), 1)
-        self.assertEqual(await core_alerts.list_rules({"U_OTHER"}), [])
-        self.assertIsNone(await core_alerts.update_rule(rule["id"], {"U_OTHER"}, enabled=False))
+            # Multi-word search across headline + source
+            q_res = helpers.run(api_reports.history(q="ключевой цб", limit=50))
+            self.assertEqual([x["id"] for x in q_res["items"]], ["ins_1"])
+            self.assertEqual(q_res["total_all"], 4)
 
-        # Live evaluation via API route
-        ev_res = await api_alerts.evaluate_alerts(company_id=uid, period="all", demo=True)
-        self.assertEqual(ev_res["rules_count"], 1)
-        self.assertGreaterEqual(len(ev_res["triggered"]), 1)
+            # Kind filter preserves counts across types
+            br_res = helpers.run(api_reports.history(kind="brief", limit=50))
+            self.assertEqual([x["id"] for x in br_res["items"]], ["br_1"])
+            self.assertEqual(br_res["counts"], {"all": 4, "insight": 3, "brief": 1})
 
-        # Pause rule -> no longer triggers
-        updated = await core_alerts.update_rule(rule["id"], {uid}, enabled=False)
-        self.assertFalse(updated["enabled"])
-        ev_paused = await api_alerts.evaluate_alerts(company_id=uid, period="all", demo=True)
-        self.assertEqual(ev_paused["triggered"], [])
+            # Impact=risk includes both risk and mixed
+            risk_res = helpers.run(api_reports.history(impact="risk", limit=50))
+            self.assertEqual({x["id"] for x in risk_res["items"]}, {"ins_1", "ins_3"})
 
-        # Delete
-        self.assertTrue(await core_alerts.delete_rule(rule["id"], {uid}))
-        self.assertFalse(await core_alerts.delete_rule(rule["id"], {uid}))
+            # Mode filter
+            det_res = helpers.run(api_reports.history(mode="deterministic", limit=50))
+            self.assertEqual([x["id"] for x in det_res["items"]], ["ins_2"])
+
+            # Days filter (last 7 days -> ins_1 and br_1)
+            d7_res = helpers.run(api_reports.history(days=7, limit=50))
+            self.assertEqual({x["id"] for x in d7_res["items"]}, {"ins_1", "br_1"})
+
+            # Company filter
+            c2_res = helpers.run(api_reports.history(company_id=uid2, limit=50))
+            self.assertEqual([x["id"] for x in c2_res["items"]], ["ins_3"])
 
 
 class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
@@ -148,15 +186,18 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
         self.assertIn("historical_precedents", out)
         self.assertIsInstance(out["historical_precedents"], list)
 
-    def test_openapi_has_alerts_category(self):
+    def test_openapi_excludes_alerts_and_exposes_history_filters(self):
         schema = app.openapi()
         tags = {t["name"] for t in schema.get("tags", [])}
-        self.assertIn("Alerts & Watchlists", tags)
+        self.assertNotIn("Alerts & Watchlists", tags)
+        self.assertNotIn("/api/v2/alerts/rules", schema["paths"])
+        self.assertNotIn("/api/v2/alerts/evaluate", schema["paths"])
         self.assertIn("/api/v2/portfolio/matrix", schema["paths"])
         self.assertIn("/api/v2/companies/{uid}/benchmark", schema["paths"])
         self.assertIn("/api/v2/companies/{uid}/counterparty/{cp_id}", schema["paths"])
-        self.assertIn("/api/v2/alerts/rules", schema["paths"])
-        self.assertIn("/api/v2/alerts/evaluate", schema["paths"])
+        hist_params = {p["name"] for p in schema["paths"]["/api/v2/history"]["get"].get("parameters", [])}
+        for param in ("q", "kind", "impact", "mode", "days", "company_id"):
+            self.assertIn(param, hist_params)
 
 
 if __name__ == "__main__":

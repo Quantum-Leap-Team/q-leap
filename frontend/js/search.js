@@ -98,26 +98,152 @@ async function renderSearch(view) {
 
 // ---------------------------------------------------------------- history
 async function renderHistory(view) {
-  view.innerHTML = skeleton(1, "skeleton-row--s") + skeleton(4);
   const mine = S.me.companies;
-  if (S.histCompany && !mine.some((c) => c.id === S.histCompany)) S.histCompany = "";
-  // без company_id сервер отдаёт отчёты только по компаниям пользователя
-  const h = await api(`/api/v2/history?limit=150${S.histCompany ? `&company_id=${encodeURIComponent(S.histCompany)}` : ""}`);
-  const ids = new Set(mine.map((c) => c.id));
-  h.items = h.items.filter((x) => ids.has(x.company_id));  // и в демо-режиме «все компании базы» — только свои
-  const when = (iso) => iso ? new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  const mineIds = new Set(mine.map((c) => c.id));
+  if (S.histCompany && !mineIds.has(S.histCompany)) S.histCompany = "";
+  const when = (iso) => (iso ? new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+  const modeTag = (m) => (m === "llm" ? `<span class="hist__mode hist__mode--ai">AI</span>` : m === "deterministic" ? `<span class="hist__mode">Правила</span>` : "");
+  const hasFilters = () => !!(S.histCompany || (S.histQ || "").trim() || (S.histKind && S.histKind !== "all") || (S.histImpact && S.histImpact !== "all") || (S.histMode && S.histMode !== "all") || S.histDays);
+
   view.innerHTML = `
     <div class="page-head"><div><h1>История отчётов</h1>
       <p>Разборы новостей и сводки за период сохраняются автоматически. Любой отчёт можно открыть и скачать в PDF.</p></div></div>
-    <div class="filters hist-filters" role="group" aria-label="Компания"><button class="filter ${S.histCompany ? "" : "is-on"}" data-hc="">Все мои компании · ${mine.length}</button>${mine.map((c) => `<button class="filter ${S.histCompany === c.id ? "is-on" : ""}" data-hc="${esc(c.id)}" title="${esc(c.okved || "")}">${esc(c.demo_label || c.id)}</button>`).join("")}</div>
-    <div class="hist">${h.items.map((x) => `
-      <a class="panel hist__item" href="#/${x.type === "brief" ? "brief" : "insight"}/${esc(x.id)}">
-        <div class="hist__row"><span class="hist__type hist__type--${x.type}">${x.type === "brief" ? `Сводка: ${esc((x.period_label || "").toLowerCase())}` : "Разбор новости"}</span>
-          ${x.impact ? impactTag(x.impact) : ""}<span class="small muted">${esc(x.company_id)} · ${esc(when(x.created_at))}</span></div>
-        <div class="hist__title">${esc(x.title || x.event_title || "")}</div>
-        <div class="small muted">${x.type === "brief" ? `Событий в сводке: ${x.events}` : esc(`${x.source_tag || ""}${x.event_title ? ": " + short(x.event_title, 110) : ""}`)}</div>
-      </a>`).join("") || emptyState("Пока пусто", "Откройте разбор новости или соберите сводку за период в Бизнес-радаре: отчёты появятся здесь.", `<a class="btn" href="#/radar">Перейти в радар</a>`)}</div>`;
-  view.querySelectorAll("[data-hc]").forEach((b) => (b.onclick = () => { S.histCompany = b.dataset.hc; renderHistory(view); }));
+    <div class="filters hist-filters" id="histCompanies" role="group" aria-label="Компания">
+      <button class="filter ${S.histCompany ? "" : "is-on"}" type="button" data-hc="">Все мои компании · ${mine.length}</button>${mine.map((c) => `<button class="filter ${S.histCompany === c.id ? "is-on" : ""}" type="button" data-hc="${esc(c.id)}" title="${esc(c.okved || "")}">${esc(c.demo_label || c.id)}</button>`).join("")}
+    </div>
+    <div class="panel hist-bar">
+      <div class="hist-bar__top">
+        <div class="hist-search">
+          <input class="alfa-input" id="histSearch" type="search" placeholder="Поиск по заголовку, новости, источнику, компании, роли…" aria-label="Поиск по истории отчётов" value="${esc(S.histQ || "")}" />
+        </div>
+        <div class="seg hist-tabs" id="histTabs" role="tablist" aria-label="Тип отчёта">
+          <button class="seg__btn ${(S.histKind || "all") === "all" ? "is-on" : ""}" type="button" role="tab" data-hk="all">Все <span class="hist-cnt" data-cnt="all"></span></button>
+          <button class="seg__btn ${S.histKind === "insight" ? "is-on" : ""}" type="button" role="tab" data-hk="insight">Разборы <span class="hist-cnt" data-cnt="insight"></span></button>
+          <button class="seg__btn ${S.histKind === "brief" ? "is-on" : ""}" type="button" role="tab" data-hk="brief">Сводки <span class="hist-cnt" data-cnt="brief"></span></button>
+        </div>
+      </div>
+      <div class="hist-bar__filters">
+        <select class="alfa-input hist-select" id="histImpact" aria-label="Фильтр по влиянию">
+          <option value="all"${(S.histImpact || "all") === "all" ? " selected" : ""}>Любое влияние</option>
+          <option value="risk"${S.histImpact === "risk" ? " selected" : ""}>Риски</option>
+          <option value="opportunity"${S.histImpact === "opportunity" ? " selected" : ""}>Возможности</option>
+          <option value="watch"${S.histImpact === "watch" ? " selected" : ""}>Под наблюдением</option>
+        </select>
+        <select class="alfa-input hist-select" id="histMode" aria-label="Фильтр по режиму">
+          <option value="all"${(S.histMode || "all") === "all" ? " selected" : ""}>Любой режим</option>
+          <option value="llm"${S.histMode === "llm" ? " selected" : ""}>AI (LLM)</option>
+          <option value="deterministic"${S.histMode === "deterministic" ? " selected" : ""}>По правилам</option>
+        </select>
+        <select class="alfa-input hist-select" id="histDays" aria-label="Фильтр по периоду">
+          <option value=""${!S.histDays ? " selected" : ""}>За всё время</option>
+          <option value="7"${S.histDays === "7" ? " selected" : ""}>За 7 дней</option>
+          <option value="30"${S.histDays === "30" ? " selected" : ""}>За 30 дней</option>
+        </select>
+        <button class="btn btn--ghost btn--small" id="histReset" type="button" ${hasFilters() ? "" : "hidden"}>Сбросить</button>
+      </div>
+    </div>
+    <div class="hist-meta small muted" id="histMeta"></div>
+    <div class="hist" id="histResults">${skeleton(4)}</div>`;
+
+  let reqSeq = 0;
+  const syncControls = () => {
+    view.querySelectorAll("#histCompanies [data-hc]").forEach((b) => b.classList.toggle("is-on", b.dataset.hc === (S.histCompany || "")));
+    view.querySelectorAll("#histTabs [data-hk]").forEach((b) => {
+      const on = b.dataset.hk === (S.histKind || "all");
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+    const imp = $("#histImpact"); if (imp) imp.value = S.histImpact || "all";
+    const mod = $("#histMode"); if (mod) mod.value = S.histMode || "all";
+    const day = $("#histDays"); if (day) day.value = S.histDays || "";
+    const rst = $("#histReset"); if (rst) rst.hidden = !hasFilters();
+  };
+
+  const resetAll = () => {
+    S.histCompany = ""; S.histQ = ""; S.histKind = "all"; S.histImpact = "all"; S.histMode = "all"; S.histDays = "";
+    const inp = $("#histSearch"); if (inp) inp.value = "";
+    syncControls();
+    load();
+  };
+
+  const load = async () => {
+    const seq = ++reqSeq;
+    const out = $("#histResults");
+    const meta = $("#histMeta");
+    if (!out) return;
+    const params = new URLSearchParams({ limit: "150" });
+    if (S.histCompany) params.set("company_id", S.histCompany);
+    const q = (S.histQ || "").trim();
+    if (q) params.set("q", q);
+    if (S.histKind && S.histKind !== "all") params.set("kind", S.histKind);
+    if (S.histImpact && S.histImpact !== "all") params.set("impact", S.histImpact);
+    if (S.histMode && S.histMode !== "all") params.set("mode", S.histMode);
+    if (S.histDays) params.set("days", S.histDays);
+
+    try {
+      const h = await api(`/api/v2/history?${params.toString()}`);
+      if (seq !== reqSeq || !$("#histResults")) return;
+      // и в демо-режиме «все компании базы» — только компании пользователя
+      const rawLen = h.items.length;
+      const items = h.items.filter((x) => mineIds.has(x.company_id));
+      const trimmed = items.length !== rawLen;
+      const counts = trimmed ? null : (h.counts || null);
+      view.querySelectorAll("#histTabs [data-cnt]").forEach((el) => {
+        const k = el.dataset.cnt;
+        el.textContent = counts && counts[k] != null ? `· ${counts[k]}` : "";
+      });
+      const totalAll = trimmed ? items.length : (h.total_all ?? items.length);
+      if (meta) {
+        meta.textContent = hasFilters()
+          ? `Найдено: ${items.length}${totalAll ? ` из ${totalAll}` : ""}`
+          : items.length ? `Всего отчётов: ${items.length}` : "";
+      }
+      const hi = (t) => (q ? hiTerms(t, q) : esc(t));
+      if (!items.length) {
+        if (hasFilters() && totalAll > 0) {
+          out.innerHTML = emptyState("По фильтрам ничего не найдено", "Попробуйте изменить поисковый запрос или сбросить фильтры.", `<button class="btn btn--ghost" type="button" id="histEmptyReset">Сбросить фильтры</button>`);
+          const b = $("#histEmptyReset"); if (b) b.onclick = resetAll;
+        } else {
+          out.innerHTML = emptyState("Пока пусто", "Откройте разбор новости или соберите сводку за период в Бизнес-радаре: отчёты появятся здесь.", `<a class="btn" href="#/radar">Перейти в радар</a>`);
+        }
+        return;
+      }
+      out.innerHTML = items.map((x) => `
+        <a class="panel hist__item" href="#/${x.type === "brief" ? "brief" : "insight"}/${esc(x.id)}">
+          <div class="hist__row">
+            <span class="hist__type hist__type--${x.type}">${x.type === "brief" ? `Сводка: ${esc((x.period_label || "").toLowerCase())}` : "Разбор новости"}</span>
+            ${x.impact ? impactTag(x.impact) : ""}
+            ${modeTag(x.mode)}
+            <span class="small muted">${hi(x.company_id)}${x.role_label ? ` · ${hi(x.role_label)}` : ""} · ${esc(when(x.created_at))}</span>
+          </div>
+          <div class="hist__title">${hi(x.title || x.event_title || "")}</div>
+          <div class="small muted">${x.type === "brief" ? `Событий в сводке: ${x.events}` : `${hi(x.source_tag || "")}${x.event_title ? `: ${hi(short(x.event_title, 110))}` : ""}`}</div>
+        </a>`).join("");
+    } catch (e) {
+      if (seq !== reqSeq || !$("#histResults")) return;
+      out.innerHTML = errorState(e.message);
+      const r = out.querySelector("[data-retry]"); if (r) r.onclick = load;
+    }
+  };
+
+  view.querySelectorAll("#histCompanies [data-hc]").forEach((b) => (b.onclick = () => {
+    S.histCompany = b.dataset.hc; syncControls(); load();
+  }));
+  view.querySelectorAll("#histTabs [data-hk]").forEach((b) => (b.onclick = () => {
+    S.histKind = b.dataset.hk; syncControls(); load();
+  }));
+  let searchTimer;
+  $("#histSearch").oninput = (e) => {
+    S.histQ = e.target.value;
+    const rst = $("#histReset"); if (rst) rst.hidden = !hasFilters();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(load, 220);
+  };
+  $("#histImpact").onchange = (e) => { S.histImpact = e.target.value; syncControls(); load(); };
+  $("#histMode").onchange = (e) => { S.histMode = e.target.value; syncControls(); load(); };
+  $("#histDays").onchange = (e) => { S.histDays = e.target.value; syncControls(); load(); };
+  $("#histReset").onclick = resetAll;
+  load();
 }
 
 async function renderBriefPage(view, id) {
