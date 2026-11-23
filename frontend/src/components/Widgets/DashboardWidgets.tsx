@@ -28,6 +28,7 @@ import {
   unent,
 } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
+import { AiDisclaimer } from "./Badges";
 
 // ---------------------------------------------------------------- "Требует внимания" Card
 export const TodoAttentionCard: React.FC<{
@@ -557,6 +558,8 @@ export const PeriodBriefPanel: React.FC<{
           </span>
         </div>
 
+        <AiDisclaimer compact />
+
         <p className="brief__overview">{unent(brief.overview)}</p>
 
         {brief.themes?.length > 0 && (
@@ -792,9 +795,8 @@ export const SectorBenchmarkWidget: React.FC<{ companyId: string }> = ({
 
       {b.missing_peer_products.length > 0 && (
         <button
-          className="btn btn--ghost btn--small"
+          className="btn btn--ghost btn--small bm-cta"
           type="button"
-          style={{ marginTop: 10, width: "100%" }}
           onClick={() => {
             const topProd = b.missing_peer_products[0].product;
             openDrawer({
@@ -811,7 +813,7 @@ export const SectorBenchmarkWidget: React.FC<{ companyId: string }> = ({
             });
           }}
         >
-          Обсудить «{short(b.missing_peer_products[0].product, 28)}»
+          Обсудить «{short(b.missing_peer_products[0].product, 34)}»
         </button>
       )}
     </div>

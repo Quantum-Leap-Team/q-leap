@@ -130,7 +130,7 @@ def _page(title_left: str):
         canv.drawRightString(w - 18 * mm, h - 11 * mm, title_left)
         canv.setStrokeColor(LINE)
         canv.line(18 * mm, 14 * mm, w - 18 * mm, 14 * mm)
-        canv.drawString(18 * mm, 9.5 * mm, "Выводы AI требуют проверки по источникам.")
+        canv.drawString(18 * mm, 9.5 * mm, "Выводы ИИ не являются официальной позицией Альфа-Банка и требуют проверки по источникам.")
         canv.drawRightString(w - 18 * mm, 9.5 * mm, f"Стр. {doc.page}")
         canv.restoreState()
     return draw

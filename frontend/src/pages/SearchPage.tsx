@@ -10,6 +10,7 @@ import {
   unent,
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
+import { AiDisclaimer } from "../components/Widgets/Badges";
 import {
   ChatAnswerBlock,
   ChatLogEntry,
@@ -436,6 +437,8 @@ export const SearchPage: React.FC = () => {
               </button>
             ))}
           </div>
+
+          <AiDisclaimer compact />
 
           {askLoading && (
             <div className="panel brief--loading">

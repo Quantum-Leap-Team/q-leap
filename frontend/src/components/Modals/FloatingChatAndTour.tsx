@@ -1,10 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { ExternalLink, Maximize2, Minimize2, Trash2, X } from "lucide-react";
+import {
+  ExternalLink,
+  Maximize2,
+  Minimize2,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { api, track } from "../../api/client";
 import type { AssistResponse } from "../../types/api";
 import { isoNow, safeUrl, short, unent } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
+import { AiDisclaimer } from "../Widgets/Badges";
 
 const CHAT_EXAMPLES = [
   "Как ключевая ставка влияет на нашу компанию?",
@@ -18,6 +26,138 @@ export interface ChatLogEntry {
   r?: AssistResponse;
   error?: string;
   t: string;
+}
+
+export interface ChatThread {
+  id: string;
+  companyId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  entries: ChatLogEntry[];
+}
+
+const THREADS_KEY = "qleap.chat.threads";
+
+export function loadChatThreads(): ChatThread[] {
+  try {
+    const raw = localStorage.getItem(THREADS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveChatThreads(threads: ChatThread[]): void {
+  try {
+    localStorage.setItem(THREADS_KEY, JSON.stringify(threads.slice(0, 60)));
+  } catch {
+    // ignore
+  }
+}
+
+function threadTitleFromEntries(entries: ChatLogEntry[]): string {
+  const firstUser = entries.find((e) => e.role === "user" && e.text?.trim());
+  return firstUser?.text ? short(firstUser.text.trim(), 42) : "Новый чат";
+}
+
+export function ensureLegacyThreadsMigrated(companyIds: string[]): ChatThread[] {
+  const threads = loadChatThreads();
+  let changed = false;
+  for (const cid of companyIds) {
+    if (!cid) continue;
+    const hasForCompany = threads.some((t) => t.companyId === cid);
+    if (hasForCompany) continue;
+    const legacy = loadCompanyChatLog(cid);
+    if (legacy.length > 0) {
+      const firstT = legacy[0]?.t || isoNow();
+      const lastT = legacy[legacy.length - 1]?.t || firstT;
+      threads.unshift({
+        id: `legacy_${cid}`,
+        companyId: cid,
+        title: threadTitleFromEntries(legacy),
+        createdAt: firstT,
+        updatedAt: lastT,
+        entries: legacy,
+      });
+      changed = true;
+    }
+  }
+  if (changed) saveChatThreads(threads);
+  return threads;
+}
+
+export function createChatThread(companyId: string): ChatThread {
+  const now = isoNow();
+  const thread: ChatThread = {
+    id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    companyId,
+    title: "Новый чат",
+    createdAt: now,
+    updatedAt: now,
+    entries: [],
+  };
+  const threads = [thread, ...loadChatThreads()];
+  saveChatThreads(threads);
+  return thread;
+}
+
+export function getChatThread(threadId: string): ChatThread | undefined {
+  return loadChatThreads().find((t) => t.id === threadId);
+}
+
+export function saveChatThreadEntries(
+  threadId: string,
+  companyId: string,
+  entries: ChatLogEntry[]
+): void {
+  const trimmed = entries.slice(-40);
+  const now = trimmed[trimmed.length - 1]?.t || isoNow();
+  const threads = loadChatThreads();
+  const idx = threads.findIndex((t) => t.id === threadId);
+  if (idx >= 0) {
+    threads[idx] = {
+      ...threads[idx],
+      companyId,
+      title: threadTitleFromEntries(trimmed),
+      updatedAt: now,
+      entries: trimmed,
+    };
+  } else {
+    threads.unshift({
+      id: threadId,
+      companyId,
+      title: threadTitleFromEntries(trimmed),
+      createdAt: now,
+      updatedAt: now,
+      entries: trimmed,
+    });
+  }
+  saveChatThreads(threads);
+  saveCompanyChatLog(companyId, trimmed);
+}
+
+export function deleteChatThread(threadId: string): ChatThread[] {
+  const threads = loadChatThreads();
+  const target = threads.find((t) => t.id === threadId);
+  const remaining = threads.filter((t) => t.id !== threadId);
+  saveChatThreads(remaining);
+  if (target) {
+    const nextForCompany = remaining.find(
+      (t) => t.companyId === target.companyId
+    );
+    if (nextForCompany) {
+      saveCompanyChatLog(target.companyId, nextForCompany.entries);
+    } else {
+      try {
+        localStorage.removeItem(`qleap.chat.${target.companyId}`);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return remaining;
 }
 
 export function loadCompanyChatLog(companyId: string): ChatLogEntry[] {
@@ -34,10 +174,14 @@ export function saveCompanyChatLog(
   entries: ChatLogEntry[]
 ): void {
   try {
-    localStorage.setItem(
-      `qleap.chat.${companyId}`,
-      JSON.stringify(entries.slice(-40))
-    );
+    if (entries.length === 0) {
+      localStorage.removeItem(`qleap.chat.${companyId}`);
+    } else {
+      localStorage.setItem(
+        `qleap.chat.${companyId}`,
+        JSON.stringify(entries.slice(-40))
+      );
+    }
   } catch {
     // ignore
   }
@@ -127,13 +271,23 @@ export const ChatAnswerBlock: React.FC<{ entry: ChatLogEntry }> = ({
 
 export const ChatBox: React.FC<{
   isPage?: boolean;
+  threadId?: string;
+  onNewChat?: () => void;
+  onDeleteChat?: () => void;
   onLogUpdate?: () => void;
-}> = ({ isPage = false, onLogUpdate }) => {
+}> = ({
+  isPage = false,
+  threadId,
+  onNewChat,
+  onDeleteChat,
+  onLogUpdate,
+}) => {
   const companyId = useAppStore((s) => s.companyId);
   const role = useAppStore((s) => s.role);
   const chatWide = useAppStore((s) => s.chatWide);
   const toggleChatWide = useAppStore((s) => s.toggleChatWide);
   const closeChat = useAppStore((s) => s.closeChat);
+  const showToast = useAppStore((s) => s.showToast);
   const chatPendingQuestion = useAppStore((s) => s.chatPendingQuestion);
   const clearChatPendingQuestion = useAppStore(
     (s) => s.clearChatPendingQuestion
@@ -143,18 +297,47 @@ export const ChatBox: React.FC<{
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const logRef = useRef<HTMLDivElement | null>(null);
+  const reqGenRef = useRef(0);
 
   useEffect(() => {
-    setEntries(loadCompanyChatLog(companyId));
-  }, [companyId]);
+    reqGenRef.current += 1;
+    setBusy(false);
+    if (threadId) {
+      const th = getChatThread(threadId);
+      setEntries(th ? th.entries : []);
+    } else {
+      setEntries(loadCompanyChatLog(companyId));
+    }
+  }, [companyId, threadId]);
+
+  const persistEntries = (
+    cid: string,
+    tid: string | undefined,
+    next: ChatLogEntry[]
+  ) => {
+    if (tid) {
+      saveChatThreadEntries(tid, cid, next);
+    } else {
+      saveCompanyChatLog(cid, next);
+    }
+  };
+
+  const readCurrentEntries = (cid: string, tid: string | undefined) => {
+    if (tid) {
+      return getChatThread(tid)?.entries || [];
+    }
+    return loadCompanyChatLog(cid);
+  };
 
   const sendQuestion = async (q: string) => {
     const trimmed = q.trim();
     if (!trimmed || busy) return;
     const cid = companyId;
+    const tid = threadId;
+    const gen = ++reqGenRef.current;
     const userMsg: ChatLogEntry = { role: "user", text: trimmed, t: isoNow() };
-    const next = [...loadCompanyChatLog(cid), userMsg];
-    saveCompanyChatLog(cid, next);
+    const next = [...readCurrentEntries(cid, tid), userMsg];
+    persistEntries(cid, tid, next);
     setEntries(next);
     setInput("");
     setBusy(true);
@@ -171,13 +354,30 @@ export const ChatBox: React.FC<{
     } catch (e) {
       aiMsg = { role: "ai", error: (e as Error).message, t: isoNow() };
     }
-    const updated = [...loadCompanyChatLog(cid), aiMsg];
-    saveCompanyChatLog(cid, updated);
+    if (reqGenRef.current !== gen) return;
+    const updated = [...readCurrentEntries(cid, tid), aiMsg];
+    persistEntries(cid, tid, updated);
     if (cid === useAppStore.getState().companyId) {
       setEntries(updated);
     }
     setBusy(false);
     onLogUpdate?.();
+  };
+
+  const handleDeleteOrClear = () => {
+    reqGenRef.current += 1;
+    setBusy(false);
+    setInput("");
+    if (onDeleteChat) {
+      setEntries([]);
+      onDeleteChat();
+      return;
+    }
+    const hadEntries = entries.length > 0;
+    persistEntries(companyId, threadId, []);
+    setEntries([]);
+    onLogUpdate?.();
+    showToast(hadEntries ? "История чата очищена" : "История чата уже пуста");
   };
 
   useEffect(() => {
@@ -206,16 +406,23 @@ export const ChatBox: React.FC<{
           <b>AI-ассистент</b>
           <small>{companyId} · новости и аналитика Альфа-Банка</small>
         </div>
+        {onNewChat && (
+          <button
+            className="chat__btn"
+            type="button"
+            title="Новый чат"
+            aria-label="Новый чат"
+            onClick={onNewChat}
+          >
+            <Plus size={16} aria-hidden="true" />
+          </button>
+        )}
         <button
           className="chat__btn"
           type="button"
-          title="Очистить историю"
-          aria-label="Очистить историю"
-          onClick={() => {
-            saveCompanyChatLog(companyId, []);
-            setEntries([]);
-            onLogUpdate?.();
-          }}
+          title={onDeleteChat ? "Удалить чат" : "Очистить историю"}
+          aria-label={onDeleteChat ? "Удалить чат" : "Очистить историю"}
+          onClick={handleDeleteOrClear}
         >
           <Trash2 size={16} aria-hidden="true" />
         </button>
@@ -299,6 +506,10 @@ export const ChatBox: React.FC<{
             <span className="spinner" /> Ищу в новостях и отчётах банка…
           </div>
         )}
+      </div>
+
+      <div className="chat__disclaimer-wrap">
+        <AiDisclaimer compact />
       </div>
 
       <form

@@ -20,10 +20,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import statistics
 import sys
 import time
+from datetime import datetime
 from itertools import combinations
 from pathlib import Path
 
@@ -74,15 +76,50 @@ def main() -> int:
         if len(picked) >= args.companies:
             break
 
-    # --- персонализация
-    feeds = {u: [x["event"]["id"] for x in rank_events(build_context(u, role="cfo"), events)[:5]] for u in picked}
+    # --- персонализация, разнообразие (Diversity), покрытие (Coverage), свежесть (Freshness)
+    ranked_feeds = {u: rank_events(build_context(u, role="cfo"), events)[:5] for u in picked}
+    feeds = {u: [x["event"]["id"] for x in ranked_feeds[u]] for u in picked}
     overlaps = [len(set(feeds[a]) & set(feeds[b])) / 5 for a, b in combinations(picked, 2)]
     role_ov = []
     for u in picked:
         ceo = [x["event"]["id"] for x in rank_events(build_context(u, role="ceo"), events)[:5]]
         role_ov.append(len(set(ceo) & set(feeds[u])) / 5)
 
-    # --- ранжирование на «золотых» парах
+    diversities = []
+    for u in picked:
+        top5 = ranked_feeds[u]
+        if not top5:
+            continue
+        primary_factors = {
+            (x["event"].get("factors") or [{}])[0].get("id") or x["event"]["id"]
+            for x in top5
+        }
+        diversities.append(len(primary_factors) / len(top5))
+
+    total_slots = sum(len(v) for v in feeds.values())
+    unique_shown = len({eid for v in feeds.values() for eid in v})
+    coverage = round(unique_shown / total_slots, 3) if total_slots else None
+
+    def _parse_dt(val: str | None) -> datetime | None:
+        if not val:
+            return None
+        try:
+            return datetime.fromisoformat(str(val).replace("Z", "+00:00").split("+")[0][:19])
+        except ValueError:
+            return None
+
+    all_dates = [d for d in (_parse_dt(e.get("published")) for e in events) if d is not None]
+    anchor_dt = max(all_dates) if all_dates else None
+    ages_days = []
+    if anchor_dt:
+        for top5 in ranked_feeds.values():
+            for x in top5:
+                dt = _parse_dt(x["event"].get("published"))
+                if dt:
+                    ages_days.append(max(0.0, (anchor_dt - dt).total_seconds() / 86400.0))
+    freshness_days_median = round(statistics.median(ages_days), 2) if ages_days else None
+
+    # --- ранжирование на «золотых» парах (Hit@3, Hit@5, MRR, NDCG@5)
     golden_rows = []
     for name, cond, needle in GOLDEN:
         if cond == "FTS:КИТАЙ":
@@ -95,9 +132,22 @@ def main() -> int:
         uid = m.sort_values("REVENUE_COMPANY", ascending=False).index[0]
         ranked = rank_events(build_context(uid), events)
         pos = next((i + 1 for i, x in enumerate(ranked) if needle.lower() in x["event"]["title"].lower()), None)
-        golden_rows.append({"case": name, "company": uid, "rank": pos, "hit@3": bool(pos and pos <= 3)})
+        rr = round(1.0 / pos, 3) if pos else 0.0
+        ndcg5 = round(1.0 / math.log2(pos + 1), 3) if (pos and pos <= 5) else 0.0
+        golden_rows.append({
+            "case": name,
+            "company": uid,
+            "rank": pos,
+            "hit@3": bool(pos and pos <= 3),
+            "hit@5": bool(pos and pos <= 5),
+            "rr": rr,
+            "ndcg@5": ndcg5,
+        })
     evaluated = [r for r in golden_rows if "hit@3" in r]
     hit3 = sum(r["hit@3"] for r in evaluated) / len(evaluated) if evaluated else None
+    hit5 = round(sum(r["hit@5"] for r in evaluated) / len(evaluated), 3) if evaluated else None
+    mrr = round(sum(r["rr"] for r in evaluated) / len(evaluated), 3) if evaluated else None
+    ndcg5_mean = round(sum(r["ndcg@5"] for r in evaluated) / len(evaluated), 3) if evaluated else None
 
     # --- агент
     runs = []
@@ -119,18 +169,32 @@ def main() -> int:
             })
 
     mean = lambda xs: round(statistics.mean(xs), 3) if xs else None  # noqa: E731
+    avg_latency = mean([r["sec"] for r in runs])
     report = {
         "companies": picked,
         "events_total": len(events),
-        "personalization": {"top5_overlap": mean(overlaps), "role_overlap": mean(role_ov)},
-        "ranking": {"hit@3": hit3, "golden": golden_rows},
+        "personalization": {
+            "top5_overlap": mean(overlaps),
+            "role_overlap": mean(role_ov),
+            "diversity": mean(diversities),
+            "coverage": coverage,
+            "freshness_days_median": freshness_days_median,
+        },
+        "ranking": {
+            "hit@3": hit3,
+            "hit@5": hit5,
+            "mrr": mrr,
+            "ndcg@5": ndcg5_mean,
+            "golden": golden_rows,
+        },
         "agent": {
             "runs": len(runs),
             "completeness": mean([1.0 if r["complete"] else 0.0 for r in runs]),
             "grounding": mean([r["grounding"] for r in runs]),
             "bank_view_coverage": mean([1.0 if r["bank_view"] else 0.0 for r in runs]),
             "self_correction_rate": mean([1.0 if r["iterations"] > 1 else 0.0 for r in runs]),
-            "latency_sec": mean([r["sec"] for r in runs]),
+            "latency_sec": avg_latency,
+            "time_to_insight_sec": avg_latency,
             "cost_rub_total": round(sum(r["cost"] for r in runs), 3),
             "details": runs,
         },
@@ -142,17 +206,21 @@ def main() -> int:
              f"Компаний: {len(picked)}, событий: {report['events_total']} "
              f"(ничего не отсеивается). Режим: {'LLM' if args.llm else 'без LLM'}.", "",
              "## Персонализация",
-             f"- Среднее совпадение топ-5 ленты между компаниями: **{report['personalization']['top5_overlap']}**",
-             f"- Совпадение топ-5 у CFO и CEO одной компании: **{report['personalization']['role_overlap']}**", "",
-             f"## Ранжирование (hit@3 = {hit3})", "", "| Случай | Компания | Позиция | В топ-3 |", "|---|---|---|---|"]
+             f"- Среднее совпадение топ-5 ленты между компаниями (меньше — лучше): **{report['personalization']['top5_overlap']}**",
+             f"- Совпадение топ-5 у CFO и CEO одной компании: **{report['personalization']['role_overlap']}**",
+             f"- Разнообразие тем в топ-5 (Diversity, MMR): **{report['personalization']['diversity']}**",
+             f"- Покрытие уникальных событий в топ-5 (Coverage): **{report['personalization']['coverage']}**",
+             f"- Медианная свежесть топ-5 событий (Freshness): **{report['personalization']['freshness_days_median']} дн.**", "",
+             f"## Ранжирование (Hit@3 = {round(hit3, 3) if hit3 is not None else '—'}, Hit@5 = {hit5}, MRR = {mrr}, NDCG@5 = {ndcg5_mean})",
+             "", "| Случай | Компания | Позиция | В топ-3 | NDCG@5 |", "|---|---|---|---|---|"]
     for r in golden_rows:
         lines.append(f"| {r['case']} | {r.get('company', '—')} | {r.get('rank', r.get('status'))} | "
-                     f"{'да' if r.get('hit@3') else 'нет' if 'hit@3' in r else '—'} |")
+                     f"{'да' if r.get('hit@3') else 'нет' if 'hit@3' in r else '—'} | {r.get('ndcg@5', '—')} |")
     a = report["agent"]
     lines += ["", "## Агент",
               f"- Полнота 6 блоков: **{a['completeness']}**", f"- Доля подтверждённых утверждений: **{a['grounding']}**",
               f"- Есть позиция банка: **{a['bank_view_coverage']}**", f"- Самокоррекций: **{a['self_correction_rate']}**",
-              f"- Время, с: **{a['latency_sec']}**; стоимость всего: **{a['cost_rub_total']} ₽**", "",
+              f"- Time-to-Insight (черновик), с: **{a['time_to_insight_sec']}**; стоимость всего: **{a['cost_rub_total']} ₽**", "",
               "| Компания | Событие | Режим | Уверенность | Замечания |", "|---|---|---|---|---|"]
     for r in runs:
         lines.append(f"| {r['company']} | {r['event']} | {r['mode']} | {r['confidence']} | {', '.join(r['issues']) or '—'} |")
