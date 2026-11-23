@@ -1,3 +1,18 @@
+# ---------------------------------------------------------------------------
+# Stage 1: Build React 18 + TypeScript + Vite + @alfalab/core-components UI
+# ---------------------------------------------------------------------------
+FROM node:20-alpine AS frontend-build
+
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts
+
+COPY frontend/ ./
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Stage 2: FastAPI Python 3.12 Backend + Built Frontend Static Bundle
+# ---------------------------------------------------------------------------
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -39,7 +54,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     fi
 
 COPY backend /app/backend
-COPY frontend /app/frontend
+COPY --from=frontend-build /app/frontend/dist /app/frontend/dist
 COPY tests /app/tests
 COPY scripts /app/scripts
 

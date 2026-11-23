@@ -185,12 +185,14 @@ async def index():
 
 
 def _page(name: str) -> HTMLResponse:
-    path = STATIC_DIR / name
+    dist_path = FRONTEND_DIR / "dist" / name
+    path = dist_path if dist_path.exists() else (STATIC_DIR / name)
     if not path.exists():
         return HTMLResponse(f"<h1>Backend OK</h1><p>Static {name} не найден.</p>", status_code=200)
     html = path.read_text(encoding="utf-8")
-    for asset in ["styles.css", *(f"js/{p.name}" for p in sorted((STATIC_DIR / "js").glob("*.js")))]:
-        f = STATIC_DIR / asset
+    js_dir = path.parent / "js"
+    for asset in ["styles.css", *(f"js/{p.name}" for p in sorted(js_dir.glob("*.js")) if js_dir.exists())]:
+        f = path.parent / asset
         if f.exists():
             html = html.replace(f"/static/{asset}", f"/static/{asset}?v={int(f.stat().st_mtime)}")
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})

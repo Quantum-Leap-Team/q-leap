@@ -232,4 +232,8 @@ data/news_cache/
 data/runtime/
 data/vector_index/research_*.npy
 
+# Frontend Node modules
+node_modules/
+frontend/node_modules/
+
 .DS_Store
