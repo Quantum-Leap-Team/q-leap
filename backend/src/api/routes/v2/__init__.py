@@ -1,19 +1,6 @@
 """
-API v2 — всё, с чем работает интерфейс Бизнес-радара. Роутеры разделены по областям:
-
-    auth       вход по демо-учёткам, профиль пользователя
-    companies  каталог компаний, контекст компании, сводная лента по всем компаниям пользователя
-    feed       персональная лента, тренды, поиск, своя новость, источники новостей
-    insights   разборы событий (черновик сразу, уточнение AI в фоне), вопросы по разбору
-    reports    сводки за период, история отчётов
-    assistant  AI-ассистент
-    actions    «Мои действия», напоминания, обращения в банк
-    bank       прогнозы Альфа-Банка, дайджест, календарь, отчёты ЦМИ
-    scenario   сценарий для эксперта: живой поток тестовых новостей через конвейер
-    quality    статус, обратная связь, продуктовые метрики, метрики качества, аудит агента
-
-Роутер только разбирает запрос, проверяет доступ и вызывает сервис из core/ или agent/ — бизнес-логики здесь нет.
-Общие зависимости (пользователь, доступ к компаниям, ответы PDF) — в deps.py.
+API v2 — всё, с чем работает интерфейс Бизнес-радара. Роутеры разделены по областям и сгруппированы
+в Swagger / OpenAPI по отдельным категориям (OPENAPI_TAGS).
 """
 
 from fastapi import APIRouter
@@ -22,8 +9,68 @@ from . import actions, assistant, auth, bank, companies, feed, insights, quality
 from ....core.users import login_from_token
 from .deps import ACCESS_SCOPE, CURRENT_USER
 
-router = APIRouter()
-for module in (auth, companies, feed, insights, reports, assistant, actions, bank, scenario, quality):
-    router.include_router(module.router)
+OPENAPI_TAGS = [
+    {
+        "name": "Auth & Profile",
+        "description": "Вход по демо-учёткам, выдача HMAC-токена и профиль пользователя интернет-банка.",
+    },
+    {
+        "name": "Companies & Portfolio",
+        "description": "Каталог компаний, бизнес-контекст, карта экспозиций, факторы и сводная лента холдинга.",
+    },
+    {
+        "name": "Feed & News",
+        "description": "Персональная лента событий, тренды факторов, поиск по корпусу, проверка своей новости и RSS-источники.",
+    },
+    {
+        "name": "AI Insights & Q&A",
+        "description": "Агентные разборы событий (двухэтапный черновик → LLM), предзагрузка, уточняющие вопросы и PDF.",
+    },
+    {
+        "name": "Period Briefs & History",
+        "description": "Сводки за период (час/день/неделя/месяц), история сохранённых отчётов и экспорт в PDF.",
+    },
+    {
+        "name": "AI Assistant",
+        "description": "Свободные вопросы к корпусу новостей и аналитики Альфа-Банка с цитированием источников.",
+    },
+    {
+        "name": "Bank Analytics & Calendar",
+        "description": "Прогнозы ЦМИ Альфа-Банка, мгновенный дайджест под роль, календарь дат и фрагменты отчётов.",
+    },
+    {
+        "name": "Actions & Bank Requests",
+        "description": "Задачи «Мои действия», напоминания в календарь и обращения к менеджеру / заявки на продукты банка.",
+    },
+    {
+        "name": "Expert Demo Scenario",
+        "description": "Живой поток тестовых новостей через полный конвейер классификации, дедупликации и разбора.",
+    },
+    {
+        "name": "Quality, Metrics & Audit",
+        "description": "Статус сервиса, дневной бюджет LLM, продуктовые и AI-метрики, инструменты агента и журнал аудита.",
+    },
+    {
+        "name": "System & Health",
+        "description": "Технические пробы готовности (`/health`, `/ready`) и раздача веб-интерфейса.",
+    },
+]
 
-__all__ = ["router", "ACCESS_SCOPE", "CURRENT_USER", "login_from_token"]
+_TAGGED_ROUTERS = (
+    (auth, "Auth & Profile"),
+    (companies, "Companies & Portfolio"),
+    (feed, "Feed & News"),
+    (insights, "AI Insights & Q&A"),
+    (reports, "Period Briefs & History"),
+    (assistant, "AI Assistant"),
+    (bank, "Bank Analytics & Calendar"),
+    (actions, "Actions & Bank Requests"),
+    (scenario, "Expert Demo Scenario"),
+    (quality, "Quality, Metrics & Audit"),
+)
+
+router = APIRouter()
+for module, tag in _TAGGED_ROUTERS:
+    router.include_router(module.router, tags=[tag])
+
+__all__ = ["router", "OPENAPI_TAGS", "ACCESS_SCOPE", "CURRENT_USER", "login_from_token"]

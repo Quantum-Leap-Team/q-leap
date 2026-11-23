@@ -20,18 +20,21 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
+from ..config import get_settings
 from ..db import migrate
 from ..db.engine import engine
+from .middleware import request_observability_middleware
 from .routes import v2
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+_CFG = get_settings()
+PROJECT_ROOT = _CFG.project_root
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 STATIC_DIR = (FRONTEND_DIR / "dist") if (FRONTEND_DIR / "dist" / "index.html").exists() else FRONTEND_DIR
-THREAD_POOL = int(os.environ.get("QLEAP_THREAD_POOL", "40"))
-SHUTDOWN_TIMEOUT = float(os.environ.get("QLEAP_SHUTDOWN_TIMEOUT_SEC", "10"))
-READY_DB_TIMEOUT = float(os.environ.get("QLEAP_READY_DB_TIMEOUT_SEC", "3"))
+THREAD_POOL = _CFG.thread_pool
+SHUTDOWN_TIMEOUT = _CFG.shutdown_timeout_sec
+READY_DB_TIMEOUT = _CFG.ready_db_timeout_sec
 
-logging.basicConfig(level=os.environ.get("QLEAP_LOG_LEVEL", "INFO").upper(),
+logging.basicConfig(level=_CFG.log_level,
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("qleap.api")
 
@@ -74,15 +77,18 @@ app = FastAPI(
         "крупного бизнеса."
     ),
     version="1.0.0",
+    openapi_tags=v2.OPENAPI_TAGS,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o for o in os.environ.get("CORS_ORIGINS", "http://localhost:8000").split(",") if o],
+    allow_origins=list(_CFG.cors_origins),
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.middleware("http")(request_observability_middleware)
 
 @app.middleware("http")
 async def access_scope(request, call_next):
@@ -97,7 +103,7 @@ async def access_scope(request, call_next):
         v2.CURRENT_USER.reset(user)
 
 
-app.include_router(v2.router, prefix="/api/v2", tags=["v2: персональная лента и агент"])
+app.include_router(v2.router, prefix="/api/v2")
 
 
 
@@ -134,7 +140,7 @@ def _warmup() -> bool:
     return True
 
 
-@app.get("/health", tags=["meta"])
+@app.get("/health", tags=["System & Health"])
 async def health():
     """Healthcheck для Docker / k8s."""
     return {
@@ -156,7 +162,7 @@ async def _db_ok() -> bool:
         return False
 
 
-@app.get("/ready", tags=["meta"])
+@app.get("/ready", tags=["System & Health"])
 async def ready():
     problems = {}
     if not await _db_ok():
@@ -168,7 +174,7 @@ async def ready():
     return {"status": "ready"}
 
 
-@app.get("/", response_class=HTMLResponse, tags=["frontend"])
+@app.get("/", response_class=HTMLResponse, tags=["System & Health"])
 async def index():
     """Главная страница — UI в стилистике Альфа-Бизнеса."""
     return _page("index.html")
