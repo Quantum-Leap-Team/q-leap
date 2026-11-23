@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import threading
 import time
 from dataclasses import dataclass
@@ -27,6 +28,8 @@ from ..core.data import RUNTIME_DIR, get_store
 from ..core.news_service import all_events, get_event
 from ..core.ranking import score_event
 from ..core.research import get_research
+
+logger = logging.getLogger("qleap.agent.tools")
 
 AUDIT_FILE = RUNTIME_DIR / "audit" / "tool_calls.jsonl"
 _audit_lock = threading.Lock()
@@ -101,7 +104,7 @@ def _audit(entry: dict) -> None:
             with AUDIT_FILE.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except Exception:
-        pass
+        logger.warning("Не удалось записать событие аудита в %s", AUDIT_FILE, exc_info=True)
 
 
 REGISTRY = ToolRegistry()

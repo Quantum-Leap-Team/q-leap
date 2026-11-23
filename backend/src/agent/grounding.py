@@ -17,7 +17,8 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
-NUM_RE = re.compile(r"\d+(?:[.,]\d+)?")
+from ..core.text_utils import NUM_RE, extract_canonical_numbers
+
 # разделы, где неподтверждённое число — ошибка; в «Что сделать» числа — это параметры шагов, а не факты
 FACT_SECTIONS = ("what_happened", "bank_view", "why_it_matters", "consequences")
 CITABLE = ("news", "bank_research", "related_news")
@@ -25,21 +26,7 @@ CITABLE = ("news", "bank_research", "related_news")
 
 def numbers(text: str) -> set[str]:
     """Числа-факты из текста в каноническом виде: «14,0» → «14». Мелкие числа и годы фактами не считаются."""
-    out = set()
-    for m in NUM_RE.findall(text or ""):
-        n = m.replace(",", ".")
-        if "." in n:
-            n = n.rstrip("0").rstrip(".")
-        try:
-            v = float(n)
-        except ValueError:
-            continue
-        if v < 4 and "." not in n:  # «1–3 месяца», «2 недели» — не факты
-            continue
-        if 1990 <= v <= 2035 and "." not in n:  # годы
-            continue
-        out.add(n)
-    return out
+    return extract_canonical_numbers(text, skip_small_and_years=True)
 
 
 def meta_text(source: dict) -> str:

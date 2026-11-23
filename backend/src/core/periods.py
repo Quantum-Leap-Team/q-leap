@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from .events import parse_date
@@ -27,6 +27,11 @@ STALE_AFTER = timedelta(hours=36)
 _latest: dict[str, Optional[datetime]] = {"news": None}
 
 
+def _utc_now_naive() -> datetime:
+    """Текущее время UTC без tzinfo (совместимо с naive UTC датами из feedparser, без DeprecationWarning)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 def set_latest_news(published: Optional[datetime]) -> None:
     """Время самой свежей реальной новости (вызывает news_service при пересборке событий)."""
     _latest["news"] = published
@@ -35,11 +40,11 @@ def set_latest_news(published: Optional[datetime]) -> None:
 def news_as_of() -> Optional[datetime]:
     """Дата, от которой отсчитываются окна, если новости устарели; None — работаем от текущего времени."""
     latest = _latest["news"]
-    return latest if latest and datetime.utcnow() - latest > STALE_AFTER else None
+    return latest if latest and _utc_now_naive() - latest > STALE_AFTER else None
 
 
 def now_utc() -> datetime:
-    return news_as_of() or datetime.utcnow()
+    return news_as_of() or _utc_now_naive()
 
 
 def normalize(period: Optional[str]) -> str:
