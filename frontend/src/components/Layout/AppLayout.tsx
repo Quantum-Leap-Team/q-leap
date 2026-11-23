@@ -1,7 +1,24 @@
 import React, { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { LayoutGrid } from "lucide-react";
+import {
+  Calendar,
+  CheckCircle2,
+  CheckSquare,
+  Clock,
+  Home,
+  LayoutGrid,
+  Mail,
+  MessageSquare,
+  Moon,
+  Play,
+  Radar,
+  Radio,
+  Search,
+  Sun,
+  TrendingUp,
+  X,
+} from "lucide-react";
 import { api, track } from "../../api/client";
 import type {
   CompaniesSearchResponse,
@@ -225,6 +242,7 @@ export const AppLayout: React.FC = () => {
   const startTour = useAppStore((s) => s.startTour);
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [compSearch, setCompSearch] = useState("");
   const [compSize, setCompSize] = useState("large");
   const [demoItems, setDemoItems] = useState<UserCompanyBrief[]>([]);
@@ -318,12 +336,23 @@ export const AppLayout: React.FC = () => {
         setPickerOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPickerOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
     document.addEventListener("click", onDocClick);
-    return () => document.removeEventListener("click", onDocClick);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("click", onDocClick);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   // Track route changes and mark matching notifications read
   useEffect(() => {
+    setMobileMenuOpen(false);
     const hashHref = `#${location.pathname}`;
     readNote(hashHref);
     const segs = location.pathname.replace(/^\/+/, "").split("/");
@@ -596,6 +625,15 @@ export const AppLayout: React.FC = () => {
 
       <div className="main">
         <header className="topbar">
+          <a
+            className="topbar__logo"
+            href="#/home"
+            aria-label="Альфа-Бизнес, главная"
+          >
+            <span className="alfa-logo__mark" aria-hidden="true">
+              A
+            </span>
+          </a>
           <div className="topbar__sp" />
 
           <button
@@ -838,6 +876,266 @@ export const AppLayout: React.FC = () => {
           <Outlet />
         </main>
       </div>
+
+      {/* Mobile Bottom Tab Bar (<= 768px, standard banking app navigation) */}
+      <nav className="mobile-nav" aria-label="Мобильная навигация">
+        <NavLink
+          to="/home"
+          className={({ isActive }) =>
+            `mobile-nav__item ${isActive ? "is-active" : ""}`
+          }
+        >
+          <span className="mobile-nav__ico">
+            <Home size={20} aria-hidden="true" />
+          </span>
+          <span className="mobile-nav__lbl">Главная</span>
+        </NavLink>
+
+        <NavLink
+          to="/radar"
+          className={({ isActive }) =>
+            `mobile-nav__item ${
+              isActive ||
+              location.pathname.startsWith("/event/") ||
+              location.pathname.startsWith("/insight/") ||
+              location.pathname.startsWith("/brief/") ||
+              location.pathname.startsWith("/portfolio")
+                ? "is-active"
+                : ""
+            }`
+          }
+        >
+          <span className="mobile-nav__ico">
+            <Radar size={20} aria-hidden="true" />
+            {radarHighCount > 0 && (
+              <span className="mobile-nav__badge">{radarHighCount}</span>
+            )}
+          </span>
+          <span className="mobile-nav__lbl">Радар</span>
+        </NavLink>
+
+        <NavLink
+          to="/actions"
+          className={({ isActive }) =>
+            `mobile-nav__item ${isActive ? "is-active" : ""}`
+          }
+        >
+          <span className="mobile-nav__ico">
+            <CheckSquare size={20} aria-hidden="true" />
+            {openTasks.length > 0 && (
+              <span
+                className={`mobile-nav__badge ${
+                  lateTasksCount > 0 ? "" : "mobile-nav__badge--grey"
+                }`}
+              >
+                {openTasks.length}
+              </span>
+            )}
+          </span>
+          <span className="mobile-nav__lbl">Действия</span>
+        </NavLink>
+
+        <NavLink
+          to="/chat"
+          className={({ isActive }) =>
+            `mobile-nav__item ${isActive ? "is-active" : ""}`
+          }
+        >
+          <span className="mobile-nav__ico">
+            <MessageSquare size={20} aria-hidden="true" />
+          </span>
+          <span className="mobile-nav__lbl">Чаты</span>
+        </NavLink>
+
+        <button
+          type="button"
+          className={`mobile-nav__item ${
+            mobileMenuOpen ||
+            [
+              "/digest",
+              "/forecasts",
+              "/calendar",
+              "/search",
+              "/history",
+              "/sources",
+              "/quality",
+            ].some((p) => location.pathname.startsWith(p))
+              ? "is-active"
+              : ""
+          }`}
+          aria-expanded={mobileMenuOpen}
+          aria-controls="mobileMoreSheet"
+          onClick={() => setMobileMenuOpen((v) => !v)}
+        >
+          <span className="mobile-nav__ico">
+            <LayoutGrid size={20} aria-hidden="true" />
+            {pendingCount > 0 && <span className="mobile-nav__dot" />}
+          </span>
+          <span className="mobile-nav__lbl">Ещё</span>
+        </button>
+      </nav>
+
+      {/* Mobile "Ещё" Bottom Sheet */}
+      {mobileMenuOpen && (
+        <div
+          className="mobile-sheet"
+          id="mobileMoreSheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Все разделы"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileMenuOpen(false);
+          }}
+        >
+          <div className="mobile-sheet__panel">
+            <div className="mobile-sheet__handle" aria-hidden="true" />
+            <div className="mobile-sheet__head">
+              <button
+                type="button"
+                className="mobile-sheet__user"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openDrawer({
+                    kind: "user",
+                    title: me?.user?.name || "Пользователь",
+                    eyebrow: "Пользователь интернет-банка",
+                  });
+                }}
+              >
+                <span className="user-pill__ava" aria-hidden="true">
+                  {me?.user?.initials || "ИВ"}
+                </span>
+                <span className="mobile-sheet__user-txt">
+                  <b>{me?.user?.short || "Иванов В. П."}</b>
+                  <small>{roles[role] || me?.role_label || "Сменить пользователя"}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="mobile-sheet__close"
+                aria-label="Закрыть меню"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mobile-sheet__grid">
+              <NavLink
+                to="/digest"
+                className={({ isActive }) =>
+                  `mobile-sheet__tile ${isActive ? "is-active" : ""}`
+                }
+              >
+                <Mail size={19} aria-hidden="true" />
+                <span>Дайджест</span>
+              </NavLink>
+              <NavLink
+                to="/forecasts"
+                className={({ isActive }) =>
+                  `mobile-sheet__tile ${isActive ? "is-active" : ""}`
+                }
+              >
+                <TrendingUp size={19} aria-hidden="true" />
+                <span>Прогнозы банка</span>
+              </NavLink>
+              <NavLink
+                to="/calendar"
+                className={({ isActive }) =>
+                  `mobile-sheet__tile ${isActive ? "is-active" : ""}`
+                }
+              >
+                <Calendar size={19} aria-hidden="true" />
+                <span>Календарь</span>
+              </NavLink>
+              <NavLink
+                to="/search"
+                className={({ isActive }) =>
+                  `mobile-sheet__tile ${isActive ? "is-active" : ""}`
+                }
+              >
+                <Search size={19} aria-hidden="true" />
+                <span>Поиск и вопросы</span>
+              </NavLink>
+              <NavLink
+                to="/history"
+                className={({ isActive }) =>
+                  `mobile-sheet__tile ${isActive ? "is-active" : ""}`
+                }
+              >
+                <Clock size={19} aria-hidden="true" />
+                <span>История отчётов</span>
+                {pendingCount > 0 && <span className="side-nav__bg" />}
+              </NavLink>
+              <NavLink
+                to="/portfolio"
+                className={({ isActive }) =>
+                  `mobile-sheet__tile ${isActive ? "is-active" : ""}`
+                }
+              >
+                <LayoutGrid size={19} aria-hidden="true" />
+                <span>Все компании</span>
+              </NavLink>
+            </div>
+
+            <div className="mobile-sheet__sec">Для команды банка</div>
+            <div className="mobile-sheet__grid">
+              <NavLink
+                to="/sources"
+                className={({ isActive }) =>
+                  `mobile-sheet__tile mobile-sheet__tile--muted ${
+                    isActive ? "is-active" : ""
+                  }`
+                }
+              >
+                <Radio size={18} aria-hidden="true" />
+                <span>Источники</span>
+              </NavLink>
+              <NavLink
+                to="/quality"
+                className={({ isActive }) =>
+                  `mobile-sheet__tile mobile-sheet__tile--muted ${
+                    isActive ? "is-active" : ""
+                  }`
+                }
+              >
+                <CheckCircle2 size={18} aria-hidden="true" />
+                <span>Качество и бюджет</span>
+              </NavLink>
+            </div>
+
+            <div className="mobile-sheet__foot">
+              <button
+                type="button"
+                className="btn btn--ghost btn--small"
+                onClick={cycleTheme}
+              >
+                {theme === "light" ? (
+                  <Sun size={15} aria-hidden="true" />
+                ) : (
+                  <Moon size={15} aria-hidden="true" />
+                )}
+                Тема:{" "}
+                {theme === "auto"
+                  ? "авто"
+                  : theme === "dark"
+                  ? "тёмная"
+                  : "светлая"}
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--small"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  startTour();
+                }}
+              >
+                <Play size={14} aria-hidden="true" /> Тур по сервису
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

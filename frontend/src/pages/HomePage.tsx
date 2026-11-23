@@ -79,7 +79,7 @@ export const HomePage: React.FC = () => {
 
   return (
     <div>
-      <div className="actions">
+      <div className="actions actions--scroll">
         <a className="act" href="#/radar">
           <Radar size={16} aria-hidden="true" /> Бизнес-радар
         </a>

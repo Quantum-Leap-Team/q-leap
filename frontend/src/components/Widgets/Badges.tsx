@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Info } from "lucide-react";
 import { Status } from "@alfalab/core-components/status";
 import type {
   EvidenceRecord,
@@ -68,6 +69,41 @@ export const OriginTag: React.FC<{ origin?: string }> = ({ origin = "ai" }) => {
     <span className={`origin origin--${origin}`}>
       {ORIGIN[origin] || origin}
     </span>
+  );
+};
+
+export const AiDisclaimer: React.FC<{
+  compact?: boolean;
+  showLegend?: boolean;
+}> = ({ compact = false, showLegend = false }) => {
+  return (
+    <div
+      className={`ai-disclaimer${compact ? " ai-disclaimer--compact" : ""}`}
+      role="note"
+      aria-label="Дисклеймер об использовании ИИ"
+    >
+      <Info size={compact ? 14 : 16} className="ai-disclaimer__ico" aria-hidden="true" />
+      <div className="ai-disclaimer__body">
+        <div className="ai-disclaimer__text">
+          <b>Выводы ИИ не являются официальной позицией или индивидуальной рекомендацией Альфа-Банка.</b>{" "}
+          {!compact &&
+            "Подтверждённые факты, аналитика Центра макроэкономических исследований (ЦМИ) и выводы модели разделены визуально и текстово; ключевые утверждения снабжены ссылками на источники."}
+        </div>
+        {showLegend && (
+          <div className="ai-disclaimer__legend">
+            <span className="ai-disclaimer__pill ai-disclaimer__pill--fact">
+              <b>Факт</b> — из новости и профиля компании
+            </span>
+            <span className="ai-disclaimer__pill ai-disclaimer__pill--bank">
+              <b>Альфа-Банк</b> — цитаты из отчётов ЦМИ
+            </span>
+            <span className="ai-disclaimer__pill ai-disclaimer__pill--ai">
+              <b>Вывод AI</b> — интерпретация модели, не позиция банка
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
   );
 };
 

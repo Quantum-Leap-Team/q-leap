@@ -28,6 +28,7 @@ import {
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import {
+  AiDisclaimer,
   getRefInfo,
   ImpactTag,
   InlineCitations,
@@ -741,6 +742,8 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           </a>
         </div>
       </section>
+
+      <AiDisclaimer showLegend />
 
       <div className="ins-grid">
         <div>
