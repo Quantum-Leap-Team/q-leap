@@ -8,7 +8,6 @@ import os
 import tempfile
 
 
-
 def setup_env() -> None:
     """Офлайн-режим (без LLM) и временная папка для разборов, действий и журналов."""
     os.environ.setdefault("QLEAP_RUNTIME_DIR", tempfile.mkdtemp(prefix="qleap_rt_"))

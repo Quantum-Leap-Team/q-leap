@@ -1,0 +1,687 @@
+export interface StatusResponse {
+  status: string;
+  roles: Record<string, string>;
+  news_as_of?: string | null;
+  news_refresh?: {
+    last_at?: string | null;
+    interval_min?: number;
+    last_error?: string | null;
+  };
+  llm?: {
+    available: boolean;
+    main_model?: string;
+    fast_model?: string;
+    spent_today_rub?: number;
+    daily_budget_rub?: number;
+  };
+}
+
+export interface DemoUserItem {
+  login: string;
+  name: string;
+  short: string;
+  initials: string;
+  role: string;
+  role_label: string;
+  companies: string[];
+}
+
+export interface DemoUsersResponse {
+  items: DemoUserItem[];
+  roles: Record<string, string>;
+  password_hint: string;
+}
+
+export interface UserCompanyBrief {
+  id: string;
+  demo_label?: string;
+  okved?: string;
+  okved_code?: string;
+  size_band?: string;
+  region?: string;
+  revenue?: number;
+  revenue_fmt?: string;
+  group_size?: number;
+  is_group_head?: boolean;
+  group_revenue_fmt?: string;
+}
+
+export interface UserMeResponse {
+  user: {
+    login: string;
+    name: string;
+    short: string;
+    initials: string;
+  };
+  role: string;
+  role_label: string;
+  auth: string;
+  companies: UserCompanyBrief[];
+}
+
+export interface CompaniesSearchResponse {
+  items: UserCompanyBrief[];
+  total: number;
+}
+
+export interface CompanyGroupMember {
+  id: string;
+  okved?: string;
+  section_name?: string;
+}
+
+export interface CompanyDetail {
+  id: string;
+  demo_label?: string;
+  okved: string;
+  okved_code: string;
+  region: string;
+  size_band?: string;
+  revenue: number;
+  revenue_fmt: string;
+  fts_countries: string[];
+  products: string[];
+  group: {
+    size: number;
+    revenue_fmt: string;
+    members: CompanyGroupMember[];
+  };
+}
+
+export interface CompanyPayments {
+  incoming_fmt: string;
+  unique_payers: number;
+  outgoing_fmt: string;
+  unique_beneficiaries: number;
+}
+
+export interface CompanyExposure {
+  factor: string;
+  label: string;
+  short?: string;
+  weight?: number;
+  direction?: string;
+}
+
+export interface CounterpartyNode {
+  id: string;
+  okved?: string;
+  section_name?: string;
+}
+
+export interface CompanyContextResponse {
+  company: CompanyDetail;
+  payments: CompanyPayments;
+  exposures: CompanyExposure[];
+  features?: Array<{ key: string; label?: string; value?: unknown }>;
+  data_quality: string[];
+  counterparties: {
+    graph_source?: string;
+    suppliers: CounterpartyNode[];
+    customers: CounterpartyNode[];
+  };
+}
+
+export interface EventFactor {
+  factor?: string;
+  label: string;
+  by_model?: boolean;
+}
+
+export interface EventCard {
+  id: string;
+  title: string;
+  summary?: string;
+  source_tag?: string;
+  link?: string;
+  published: string;
+  is_synthetic?: boolean;
+  kind?: string;
+  trust?: "official" | "agency" | "media" | string;
+  factors?: EventFactor[];
+  effective_dates?: string[];
+  also_reported_by?: Array<{ source_tag: string; title?: string; link?: string }>;
+  triage?: {
+    business_relevant: boolean;
+    evidence: string[];
+  };
+}
+
+export interface RelevanceReason {
+  type: "factor" | "subsector" | "sector" | "counterparty" | "group" | "region" | "semantic" | string;
+  factor?: string;
+  label?: string;
+  text?: string;
+  value?: number;
+  impact?: string;
+  event_signal?: string;
+  channel_kind?: string;
+}
+
+export interface ModelImportance {
+  level: "high" | "medium" | "low" | string;
+  reason: string;
+  evidence: Array<{ quote: string }>;
+}
+
+export interface ScoredEventItem {
+  event: EventCard;
+  relevance: number;
+  impact: "risk" | "opportunity" | "mixed" | "watch" | "uncertain" | string;
+  why?: string;
+  reasons?: RelevanceReason[];
+  model_importance?: ModelImportance | null;
+  saved_at?: string;
+  _lowered?: string;
+}
+
+export interface RiskGaugeData {
+  level: "high" | "mid" | "low" | string;
+  index: number;
+  percentile?: number;
+  calibrated?: boolean;
+  attention: {
+    threshold: number;
+    risk: number;
+    opportunity: number;
+    watch: number;
+  };
+  contributors?: Array<{
+    factor?: string;
+    label: string;
+    events: number;
+  }>;
+}
+
+export interface FeedResponse {
+  company_id: string;
+  period: string;
+  items: ScoredEventItem[];
+  risk: RiskGaugeData;
+  period_counts: Record<string, number>;
+  sources: Array<{ name: string; count: number }>;
+  summary: {
+    merged_duplicates?: number;
+  };
+}
+
+export interface PortfolioCompanyStat {
+  id: string;
+  label: string;
+  risks: number;
+  risk: {
+    level: "high" | "mid" | "low" | string;
+    index: number;
+  };
+}
+
+export interface PortfolioEventItem {
+  event: EventCard;
+  relevance: number;
+  impact: string;
+  strong: number;
+  companies: Array<{
+    id: string;
+    label: string;
+    relevance: number;
+    impact: string;
+  }>;
+}
+
+export interface PortfolioResponse {
+  total: number;
+  multi: number;
+  companies: PortfolioCompanyStat[];
+  items: PortfolioEventItem[];
+  risk: RiskGaugeData;
+}
+
+export interface EvidenceRecord {
+  type: "news" | "company" | "exposure" | "counterparty" | "bank_research" | "related_news" | string;
+  title: string;
+  text: string;
+  source?: string;
+  date?: string;
+  link?: string;
+  event_id?: string;
+  used?: boolean;
+  stale?: boolean;
+  synthetic?: boolean;
+  cross_source?: boolean;
+  view_quotes?: string[];
+  field?: string;
+  fields?: string[];
+}
+
+export interface InsightClaim {
+  text: string;
+  origin?: "fact" | "bank" | "ai" | string;
+  evidence?: string[];
+  mechanism?: string;
+  horizon?: string;
+  severity?: string;
+}
+
+export interface InsightActionItem {
+  text: string;
+  origin?: string;
+  owner_role?: string;
+  priority?: "high" | "medium" | "low" | string;
+  product?: string;
+  evidence?: string[];
+}
+
+export interface InsightScenario {
+  name: string;
+  trigger?: string;
+  effect?: string;
+}
+
+export interface InsightTraceItem {
+  type?: "tool" | "step" | string;
+  step?: string;
+  title?: string;
+  tool?: string;
+  status?: string;
+  ms?: number;
+  level?: string;
+  plan?: string[];
+  queries?: string[];
+  issues?: Array<{ message: string }>;
+  counts?: Record<string, number>;
+}
+
+export interface InsightReport {
+  id: string;
+  status?: "draft" | "ready" | string;
+  mode?: "llm" | "rules" | string;
+  company_id: string;
+  company: { id: string };
+  event_id: string;
+  event: EventCard;
+  role: string;
+  role_label: string;
+  headline: string;
+  impact: string;
+  severity: string;
+  horizon: string;
+  confidence: {
+    level: "high" | "medium" | "low" | string;
+    score: number;
+    reasons: string[];
+  };
+  relevance: {
+    score?: number;
+    reasons: RelevanceReason[];
+  };
+  article?: {
+    method?: string;
+    dropped_facts?: number;
+    full_text_loaded?: boolean;
+    from_cache?: boolean;
+    fetch_error?: string;
+  };
+  what_happened: {
+    summary: string;
+    facts: InsightClaim[];
+    unknowns: string[];
+  };
+  why_it_matters: InsightClaim[];
+  consequences: {
+    risks: InsightClaim[];
+    opportunities: InsightClaim[];
+  };
+  scenarios: InsightScenario[];
+  actions: InsightActionItem[];
+  open_questions: string[];
+  bank_view: {
+    items: InsightClaim[];
+    note?: string;
+  };
+  evidence: Record<string, EvidenceRecord>;
+  counterparty_impact?: Array<{ id: string }>;
+  trace: InsightTraceItem[];
+  usage: {
+    llm_calls: unknown[];
+    cost_rub: number;
+    elapsed_sec: number;
+    model?: string;
+    cached?: boolean;
+    error?: string;
+  };
+  related_events: Array<{
+    id: string;
+    title: string;
+    impact: string;
+    common_factors: string[];
+  }>;
+}
+
+export interface PeriodBriefResponse {
+  id: string;
+  company_id: string;
+  period: string;
+  status?: "draft" | "ready" | string;
+  mode?: "llm" | "rules" | string;
+  empty?: boolean;
+  message?: string;
+  headline: string;
+  overview: string;
+  window: { from: string; to: string };
+  themes: Array<{
+    title: string;
+    impact: string;
+    text: string;
+    events?: string[];
+    bank?: string[];
+  }>;
+  risks: Array<{
+    text: string;
+    severity?: string;
+    events?: string[];
+    bank?: string[];
+  }>;
+  opportunities: Array<{
+    text: string;
+    severity?: string;
+    events?: string[];
+    bank?: string[];
+  }>;
+  bank_view: Array<{
+    text: string;
+    events?: string[];
+    bank?: string[];
+  }>;
+  actions: Array<{
+    text: string;
+    owner_role?: string;
+    priority?: string;
+    events?: string[];
+    bank?: string[];
+  }>;
+  caveats: string[];
+  events: Record<
+    string,
+    {
+      id: string;
+      title: string;
+      source_tag?: string;
+      published: string;
+      synthetic?: boolean;
+      link?: string;
+    }
+  >;
+  bank: Record<
+    string,
+    {
+      title: string;
+      date: string;
+      quote: string;
+      stale?: boolean;
+    }
+  >;
+  counts: {
+    in_window: number;
+    considered: number;
+  };
+  dropped_unsupported?: number;
+  usage: {
+    model?: string;
+    elapsed_sec?: number;
+    cost_rub?: number;
+    cached?: boolean;
+    error?: string;
+  };
+}
+
+export interface DigestResponse {
+  company_id: string;
+  period: "day" | "week" | string;
+  role: string;
+  role_label: string;
+  focus: string;
+  quiet: boolean;
+  counts: Record<string, number>;
+  top: Array<{
+    event_id: string;
+    title: string;
+    impact: string;
+    published: string;
+    demo?: boolean;
+    why?: string;
+  }>;
+  stories: Array<{
+    event_id: string;
+    title: string;
+    sources: string[];
+  }>;
+  dates: Array<{
+    event_id: string;
+    date: string;
+    days: number;
+    title: string;
+  }>;
+  bank_revisions: Array<{
+    topic: string;
+    quote: string;
+    title: string;
+    date: string;
+  }>;
+}
+
+export interface ForecastsResponse {
+  company_id: string;
+  topics: Array<{
+    factor?: string;
+    label: string;
+    short?: string;
+    direction?: string;
+    views: Array<{
+      date: string;
+      title: string;
+      quote: string;
+      changed?: boolean;
+      stale?: boolean;
+    }>;
+  }>;
+}
+
+export interface CalendarEventItem {
+  date: string;
+  kind: "cbr" | "norm" | "task" | "remind" | string;
+  title: string;
+  note?: string;
+  event_id?: string;
+  late?: boolean;
+  demo?: boolean;
+}
+
+export interface CalendarResponse {
+  company_id: string;
+  today: string;
+  horizon_days: number;
+  source_url?: string;
+  items: CalendarEventItem[];
+}
+
+export interface TaskRecord {
+  id: number;
+  company_id: string;
+  text: string;
+  owner?: string;
+  status: "todo" | "doing" | "done" | string;
+  due?: string | null;
+  priority?: string;
+  event_id?: string | null;
+  event_title?: string | null;
+  insight_id?: string | null;
+  created_at?: string;
+}
+
+export interface BankRequestRecord {
+  id: number;
+  ticket: string;
+  company_id: string;
+  kind: "manager" | "callback" | "application" | string;
+  title: string;
+  product?: string;
+  comment?: string;
+  status: "accepted" | "contacted" | "resolved" | "cancelled" | string;
+  status_label: string;
+  event_id?: string | null;
+  event_title?: string | null;
+  created_at: string;
+}
+
+export interface SearchCorpusResponse {
+  news: Array<{
+    id: string;
+    title: string;
+    snippet: string;
+    source?: string;
+    date?: string;
+    link?: string;
+  }>;
+  bank: Array<{
+    id?: string;
+    title: string;
+    snippet: string;
+    text?: string;
+    date?: string;
+    stale?: boolean;
+    has_view?: boolean;
+  }>;
+}
+
+export interface AssistSourceItem {
+  n: number;
+  title: string;
+  quote: string;
+  source?: string;
+  date?: string;
+  event_id?: string;
+  link?: string;
+}
+
+export interface AssistResponse {
+  answer: string;
+  sources: AssistSourceItem[];
+}
+
+export interface HistoryItem {
+  id: string;
+  type: "insight" | "brief" | string;
+  company_id: string;
+  title?: string;
+  event_title?: string;
+  source_tag?: string;
+  impact?: string;
+  period_label?: string;
+  events?: number;
+  created_at: string;
+}
+
+export interface HistoryResponse {
+  items: HistoryItem[];
+}
+
+export interface SourcesResponse {
+  refresh?: {
+    interval_min?: number;
+    last_at?: string;
+    last_error?: string;
+  };
+  live_events: number;
+  merged: number;
+  noise: number;
+  market_events?: number;
+  demo_events: number;
+  items: Array<{
+    id: string;
+    title: string;
+    home?: string;
+    lang: string;
+    trust: "official" | "agency" | "media" | string;
+    enabled: boolean;
+    status: "ok" | "error" | "wait" | "off" | string;
+    error?: string;
+    off_reason?: string;
+    ms?: number;
+    polled_at?: string;
+    received?: number;
+    events: number;
+    merged: number;
+    noise: number;
+    offtopic?: number;
+  }>;
+}
+
+export interface MetricsResponse {
+  insights: number;
+  personalization: {
+    distinct_companies: number;
+  };
+  content_quality: {
+    grounding_ratio_avg: number;
+    bank_view_coverage: number;
+    self_correction_rate: number;
+    critic_issues: Record<string, number>;
+  };
+  ai_components: {
+    latency_sec_avg?: number;
+    cost_rub_avg?: number;
+    cost_rub_total?: number;
+    llm_share?: number;
+  };
+  feedback: {
+    positive_share?: number;
+    total: number;
+  };
+  product?: {
+    days: number;
+    events: number;
+    active_users: number;
+    returning_share?: number;
+    feed_to_insight?: number;
+    median_open_rank?: number;
+    action_rate?: number;
+    bank_requests: number;
+    tasks_done_share?: number;
+    hide_rate?: number;
+    useful_share?: number;
+    pdf_exports: number;
+  };
+  offline_eval?: {
+    "hit@3"?: number;
+    completeness?: number;
+    grounding?: number;
+    bank_view_coverage?: number;
+    top5_overlap?: number;
+  };
+  judges?: {
+    insights: number;
+    generated_at: string;
+    cost_rub: number;
+    axes: Record<string, string>;
+    summary: Record<string, Record<string, number>>;
+    issues: string[];
+  };
+}
+
+export interface ScenarioSession {
+  running: boolean;
+  arrived: number;
+  total: number;
+  elapsed_sec: number;
+  items: Array<{
+    title: string;
+    status: "waiting" | "processing" | "ready" | "merged" | "noise" | "error" | string;
+    due_sec: number;
+    insight_id?: string;
+    steps: Array<{
+      t: string;
+      text: string;
+      ok: boolean;
+    }>;
+  }>;
+}
