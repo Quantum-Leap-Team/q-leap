@@ -174,7 +174,9 @@ class InsightAgent:
         bank = self._search_bank(st, plan["queries"], call)
         cp_hits = call("trace_counterparty_impact", context=ctx, event=event)
         related = call("find_related_events", event=event, context=ctx, k=3)
-        st.update(bank=bank, cp_hits=cp_hits, related=related)
+        ev_factors = [f["factor"] for f in event.get("factors", [])]
+        precedents = call("find_historical_precedents", factors=ev_factors, k=2) if ev_factors else []
+        st.update(bank=bank, cp_hits=cp_hits, related=related, precedents=precedents)
         self._register_evidence(st)
         step("evidence", f"Собрано доказательств: {len(st['evidence'])}", counts=self._evidence_counts(st))
 
@@ -619,6 +621,7 @@ class InsightAgent:
                 )
             },
             "counterparty_impact": st.get("cp_hits", []),
+            "historical_precedents": st.get("precedents", []),
             "related_events": [
                 {
                     "id": r["event"]["id"],

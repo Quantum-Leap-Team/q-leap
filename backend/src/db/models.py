@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, Integer, SmallInteger, String, Text, func
+from sqlalchemy import Boolean, DateTime, Integer, SmallInteger, String, Text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -90,3 +90,19 @@ class Feedback(Base):
     section: Mapped[Optional[str]] = mapped_column(String(50))
     comment: Mapped[Optional[str]] = mapped_column(String(1000))
     role: Mapped[Optional[str]] = mapped_column(String(20))
+
+
+class AlertRule(Base):
+    """Проактивные правила алертов и триггеры мониторинга (Kyriba TAI / Bloomberg ASKB style)."""
+    __tablename__ = "alert_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(20), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    factor: Mapped[str] = mapped_column(String(40), default="any")         # код фактора или 'any'
+    min_relevance: Mapped[int] = mapped_column(SmallInteger, default=65)   # порог значимости 20..95
+    impact_filter: Mapped[str] = mapped_column(String(20), default="risk") # risk | opportunity | any
+    channel: Mapped[str] = mapped_column(String(20), default="in_app")     # in_app | push | email
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(40), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

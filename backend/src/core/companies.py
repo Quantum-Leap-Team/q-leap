@@ -4,13 +4,15 @@
 
 from __future__ import annotations
 
+import functools
+from collections import Counter
 from typing import Optional
 
 import pandas as pd
 
-from .context import fmt_rub
+from .context import build_context, fmt_rub
 from .data import clean, get_store
-from .taxonomy import SECTION_NAMES, okved_section
+from .taxonomy import FACTORS, SECTION_NAMES, okved_section, sector_sensitivity
 
 # Демо-набор: по одной крупной компании на типичный профиль, чтобы ленты заметно различались.
 DEMO_TARGETS = [
@@ -101,3 +103,199 @@ def group_companies(head: dict, label: str, n: int = 4) -> list[dict]:
     if head["id"] not in {c["id"] for c in comps}:
         comps.insert(0, head)
     return comps
+
+
+@functools.lru_cache(maxsize=64)
+def _section_peer_stats(source: str, section: str, is_large: bool) -> dict:
+    """Агрегированная статистика по отрасли (ОКВЭД-раздел × размер бизнеса) из базы 85k компаний."""
+    df = get_store().profiles
+    if is_large and "is_large_business" in df.columns:
+        pool = df[df["is_large_business"]]
+    else:
+        pool = df
+    sec_series = pool["MAINOKVED_CODE"].apply(lambda c: okved_section(clean(c)) or "")
+    peers = pool[sec_series == section]
+    if len(peers) < 10:
+        peers = pool
+    revs = peers["REVENUE_COMPANY"].dropna().astype(float)
+    median_rev = float(revs.median()) if len(revs) else 0.0
+
+    # Популярность банковских продуктов в отрасли
+    prod_counts: Counter = Counter()
+    prod_col = "PRODUCTS" if "PRODUCTS" in peers.columns else None
+    if prod_col:
+        for val in peers[prod_col].dropna():
+            if isinstance(val, (list, tuple, set)):
+                items = val
+            else:
+                items = [x.strip() for x in str(val).split(",") if x.strip() and x.strip().lower() not in ("none", "nan")]
+            for p in set(str(x).strip() for x in items if str(x).strip()):
+                prod_counts[p] += 1
+
+    n_peers = max(len(peers), 1)
+    fts_col = peers["FTS_COUNTRY_NAME"].fillna("").astype(str).str.strip()
+    fts_share = round(100.0 * float((~fts_col.isin(("", "None", "nan"))).sum()) / n_peers, 1)
+
+    return {
+        "peer_count": int(len(peers)),
+        "median_rev": median_rev,
+        "revs_sorted": tuple(sorted(revs.tolist())),
+        "top_products": [(p, round(100.0 * cnt / n_peers, 1)) for p, cnt in prod_counts.most_common(6)],
+        "fts_peer_share_pct": fts_share,
+    }
+
+
+def sector_benchmark(company_id: str) -> dict:
+    """Сравнение компании с отраслевыми аналогами (Moody's Peer Benchmark / СберАналитика style)."""
+    store = get_store()
+    ctx = build_context(company_id)
+    comp = ctx["company"]
+    code = comp.get("okved_code") or ""
+    sec = okved_section(code) or ""
+    is_large = bool(store.profiles.loc[company_id].get("is_large_business")) if company_id in store.profiles.index else True
+    stats = _section_peer_stats(store.source, sec, is_large)
+
+    rev = float(comp.get("revenue") or 0.0)
+    revs = stats["revs_sorted"]
+    if revs and rev > 0:
+        below = sum(1 for r in revs if r <= rev)
+        rev_pct = int(round(100.0 * below / len(revs)))
+    else:
+        rev_pct = 50
+
+    my_products = {p.lower() for p in (comp.get("products") or [])}
+    prod_rows = [
+        {
+            "product": prod,
+            "adoption_pct": pct,
+            "company_has": any(prod.lower() in mp or mp in prod.lower() for mp in my_products),
+        }
+        for prod, pct in stats["top_products"]
+    ]
+
+    # Если колонка PRODUCTS отсутствует в parquet, формируем ориентиры из матрицы профильных банковских инструментов
+    if not prod_rows:
+        has_fts = bool(comp.get("fts_countries"))
+        fallback_prods = [
+            ("Кредитные линии / оборотное финансирование", 68.0),
+            ("РКО и казначейские депозиты / овернайт", 84.0),
+            ("Банковские гарантии", 42.0),
+            ("Валютный контроль и ВЭД-расчёты", max(stats["fts_peer_share_pct"], 34.0) if has_fts else 28.0),
+            ("Хеджирование процентной ставки / IRS", 29.0),
+        ]
+        prod_rows = [
+            {
+                "product": prod,
+                "adoption_pct": pct,
+                "company_has": any(
+                    kw in " ".join(my_products)
+                    for kw in (
+                        ("кредит", "лизинг", "овердрафт")
+                        if "Кредит" in prod
+                        else ("депозит", "рко", "счёт", "счет")
+                        if "РКО" in prod
+                        else ("гарант",)
+                        if "гарант" in prod
+                        else ("вэд", "валют")
+                        if "Валют" in prod
+                        else ("своп", "хедж", "irs")
+                    )
+                ),
+            }
+            for prod, pct in fallback_prods
+        ]
+
+    return {
+        "company_id": company_id,
+        "section": sec,
+        "section_name": SECTION_NAMES.get(sec, comp.get("okved") or "Отрасль"),
+        "size_band": "крупный бизнес" if is_large else "средний и малый бизнес",
+        "peer_count": stats["peer_count"],
+        "company_revenue_fmt": comp.get("revenue_fmt", "—"),
+        "median_revenue_fmt": fmt_rub(stats["median_rev"]) if stats["median_rev"] else "—",
+        "revenue_percentile": rev_pct,
+        "fts_peer_share_pct": stats["fts_peer_share_pct"],
+        "company_has_fts": bool(comp.get("fts_countries")),
+        "product_benchmarks": prod_rows,
+        "missing_peer_products": [p for p in prod_rows if not p["company_has"] and p["adoption_pct"] >= 25.0][:3],
+    }
+
+
+def counterparty_detail(company_id: str, cp_id: str, period: str = "month", demo: bool = True) -> Optional[dict]:
+    """Детальная карточка уязвимости контрагента или компании группы (Prewave / СПАРК style)."""
+    from .news_service import all_events
+    from .periods import in_window, now_utc
+
+    ctx = build_context(company_id)
+    target = None
+    relation = ""
+    for rel, arr in (
+        ("поставщик", ctx["counterparties"]["suppliers"]),
+        ("покупатель", ctx["counterparties"]["customers"]),
+        ("компания группы", ctx["company"]["group"]["members"]),
+    ):
+        hit = next((x for x in arr if x.get("id") == cp_id), None)
+        if hit:
+            target = hit
+            relation = rel
+            break
+    if target is None:
+        return None
+
+    code = target.get("okved_code") or ""
+    sec = target.get("section") or okved_section(code) or ""
+    sens = sector_sensitivity(code) if code else {}
+    top_factors = [
+        {"factor": f, "short": FACTORS[f]["short"], "label": FACTORS[f]["label"], "weight": w, "polarity": pol}
+        for f, (w, pol) in sorted(sens.items(), key=lambda kv: -kv[1][0])[:5]
+        if f in FACTORS
+    ]
+    top_factor_set = {f["factor"] for f in top_factors}
+
+    now = now_utc()
+    events = in_window(all_events(include_demo=demo), period, now)
+    matched_events = []
+    for ev in events:
+        if ev.get("duplicate_of"):
+            continue
+        ev_factors = {f["factor"] for f in ev.get("factors", [])}
+        common = sorted(top_factor_set & ev_factors)
+        direct_sec = bool(sec and sec in set(ev.get("sectors") or []))
+        if common or direct_sec:
+            matched_events.append(
+                {
+                    "id": ev["id"],
+                    "title": ev["title"],
+                    "published": ev.get("published"),
+                    "source_tag": ev.get("source_tag"),
+                    "direct_sector": direct_sec,
+                    "common_factors": [FACTORS[f]["short"] for f in common if f in FACTORS],
+                }
+            )
+    matched_events.sort(key=lambda e: str(e.get("published") or ""), reverse=True)
+    matched_events.sort(key=lambda e: (-int(e["direct_sector"]), -len(e["common_factors"])))
+
+    share = target.get("share")
+    concentration = (
+        "high" if share and share >= 0.20 else "medium" if share and share >= 0.10 else "normal"
+    )
+    return {
+        "id": cp_id,
+        "company_id": company_id,
+        "relation": relation,
+        "okved": target.get("okved") or "Нет данных об ОКВЭД",
+        "okved_code": code,
+        "section_name": target.get("section_name") or SECTION_NAMES.get(sec, "Не определена"),
+        "share": share,
+        "share_pct": round(share * 100, 1) if share is not None else None,
+        "concentration": concentration,
+        "concentration_note": (
+            "Высокая зависимость: более 20% платёжного потока приходится на одного контрагента."
+            if concentration == "high"
+            else "Заметная доля в расчётах (10–20%): рекомендуется мониторинг альтернатив."
+            if concentration == "medium"
+            else "Диверсифицированная доля расчётов."
+        ),
+        "exposed_factors": top_factors,
+        "recent_events": matched_events[:5],
+    }
