@@ -70,6 +70,16 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(r.json()["task"]["status"], "done")
         self.assertEqual(self.client.delete(f"/api/v2/tasks/{t['id']}", headers=self.auth).status_code, 200)
 
+    def test_reminder_lifecycle(self):
+        r = self.post("/reminders", {"company_id": self.uid, "title": "Проверить прайс-листы", "due": "2026-12-01"}).json()["reminder"]
+        cal = self.get("/calendar", params={"company_id": self.uid}).json()["items"]
+        hit = next(x for x in cal if x["kind"] == "remind" and x["reminder_id"] == r["id"])
+        self.assertEqual(hit["title"], "Проверить прайс-листы")
+        self.assertEqual(self.client.delete(f"/api/v2/reminders/{r['id']}", headers=self.auth).status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/v2/reminders/{r['id']}", headers=self.auth).status_code, 404)
+        cal = self.get("/calendar", params={"company_id": self.uid}).json()["items"]
+        self.assertFalse([x for x in cal if x["kind"] == "remind" and x["reminder_id"] == r["id"]])
+
     def test_bank_pages(self):
         self.assertIn("counts", self.get("/digest", params={"company_id": self.uid}).json())
         self.assertIn("items", self.get("/calendar", params={"company_id": self.uid}).json())

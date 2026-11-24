@@ -75,6 +75,14 @@ async def create_reminder(body: ReminderIn):
     return {"reminder": item, "duplicate": dup}
 
 
+@router.delete("/reminders/{reminder_id}")
+async def remove_reminder(reminder_id: int):
+    """Удалить напоминание из календаря (кнопка «×» у события в календаре)."""
+    if not await acts.delete_reminder(reminder_id, visible_companies()):
+        raise HTTPException(404, "Напоминание не найдено")
+    return {"ok": True}
+
+
 @router.delete("/tasks/{task_id}")
 async def remove_task(task_id: int):
     if not await acts.delete_task(task_id, visible_companies()):
