@@ -78,14 +78,14 @@ export const PortfolioPage: React.FC = () => {
       <section className="hero">
         <div className="hero__card">
           <div className="hero__kicker">
-            Все мои компании · {me?.user?.short || ""} · за{" "}
+            Все мои компании, {me?.user?.short || ""}, за{" "}
             {PERIOD_GEN[effectivePeriod]}
           </div>
           <div className="hero__big">
             {d.total} {plural(d.total, "событие", "события", "событий")}
           </div>
           <div className="hero__sub">
-            по {d.companies.length} компаниям · {d.multi}{" "}
+            по {d.companies.length} компаниям, {d.multi}{" "}
             {plural(d.multi, "затрагивает", "затрагивают", "затрагивают")} сразу
             несколько
           </div>
@@ -141,7 +141,8 @@ export const PortfolioPage: React.FC = () => {
             <h3>Портфель под контролем</h3>
             <p>
               Риски по всем вашим компаниям на одном экране. Чтобы перейти к
-              одной компании, выберите её в строке компаний над этим блоком.
+              одной компании, выберите её в переключателе в шапке или нажмите на
+              строку ниже.
             </p>
           </div>
         </div>
@@ -209,7 +210,7 @@ export const PortfolioPage: React.FC = () => {
                         >
                           <b>{c.label}</b>
                           <small className="muted">
-                            {c.id} · {c.revenue_fmt}
+                            {c.id}, {c.revenue_fmt}
                           </small>
                         </button>
                       </td>

@@ -167,7 +167,7 @@ export const DigestPage: React.FC = () => {
       <div className="dg">
         <section className="panel dg-main">
           <div className="eyebrow">
-            {d.role_label} · {per}
+            {d.role_label}, {per}
           </div>
           <h2 className="dg-main__h">
             {comp?.demo_label || comp?.okved || companyId}{" "}
@@ -188,7 +188,7 @@ export const DigestPage: React.FC = () => {
                   </a>
                   <div className="small muted">
                     {fmtDate(t.published)}
-                    {t.demo ? " · демо" : ""} · {short(t.why || "", 160)}
+                    {t.demo ? ", демо" : ""}, {short(t.why || "", 160)}
                   </div>
                 </li>
               ))

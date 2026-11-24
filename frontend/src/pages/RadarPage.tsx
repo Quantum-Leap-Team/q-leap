@@ -1,7 +1,22 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Play, RefreshCw, Search, Star, X } from "lucide-react";
+import {
+  Calendar,
+  Check,
+  ChevronDown,
+  Eye,
+  FileText,
+  Info,
+  MoreHorizontal,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  Star,
+  X,
+} from "lucide-react";
 import { api, track } from "../api/client";
 import type {
   CompanyContextResponse,
@@ -88,6 +103,9 @@ export const RadarPage: React.FC = () => {
   const setQuickScore = useAppStore((s) => s.setQuickScore);
 
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [openFilterMenu, setOpenFilterMenu] = useState<
+    "category" | "period" | null
+  >(null);
   const [ownText, setOwnText] = useState("");
   const [ownSubmitting, setOwnSubmitting] = useState(false);
   const [ownResult, setOwnResult] = useState("");
@@ -98,6 +116,59 @@ export const RadarPage: React.FC = () => {
   const prefetchedKeys = useRef<Set<string>>(new Set());
   const splitRef = useRef<HTMLDivElement | null>(null);
   const briefRef = useRef<HTMLDivElement | null>(null);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const filterBarRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(e.target as Node)
+      ) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreMenuOpen(false);
+    };
+    document.addEventListener("click", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("click", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [moreMenuOpen]);
+
+  useEffect(() => {
+    if (!openFilterMenu) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (
+        filterBarRef.current &&
+        !filterBarRef.current.contains(e.target as Node)
+      ) {
+        setOpenFilterMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenFilterMenu(null);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [openFilterMenu]);
+
+  useEffect(() => {
+    if (!previewEventId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPreviewEventId(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [previewEventId, setPreviewEventId]);
 
   const { data: feed, isLoading: feedLoading } = useQuery({
     queryKey: ["feed", companyId, role, demo, period],
@@ -341,7 +412,7 @@ export const RadarPage: React.FC = () => {
         body: { text, company_id: companyId, role },
       });
       setOwnResult(
-        `Значимость ${r.score.relevance}/100 · ${IMPACT[r.score.impact]}`
+        `Значимость ${r.score.relevance}/100, ${IMPACT[r.score.impact]}`
       );
       setQuickScore(r.event.id, {
         ...r.score,
@@ -375,7 +446,7 @@ export const RadarPage: React.FC = () => {
         </div>
       )}
 
-      <div className="actions">
+      <div className="actions actions--bar">
         <button
           className="act act--primary"
           id="briefBtn"
@@ -383,8 +454,8 @@ export const RadarPage: React.FC = () => {
           disabled={briefLoading}
           onClick={() => runBrief(false)}
         >
-          <FileText size={16} aria-hidden="true" /> Сводка за{" "}
-          {BRIEF_LABEL[period] || BRIEF_LABEL.month}
+          <FileText size={16} aria-hidden="true" />
+          <span>Сводка за {BRIEF_LABEL[period] || BRIEF_LABEL.month}</span>
         </button>
 
         <button
@@ -394,56 +465,52 @@ export const RadarPage: React.FC = () => {
           aria-expanded={ownOpen}
           onClick={() => setOwnOpen(!ownOpen)}
         >
-          <Search size={16} aria-hidden="true" /> Проверить свою новость
+          <Search size={16} aria-hidden="true" />
+          <span className="act__lbl-full">Проверить свою новость</span>
+          <span className="act__lbl-short">Своя новость</span>
         </button>
 
-        <button
-          className="act"
-          id="scenarioBtn"
-          type="button"
-          onClick={() =>
-            openDrawer({
-              kind: "scenario",
-              title: "Сценарий для эксперта",
-            })
-          }
-        >
-          <Play size={15} aria-hidden="true" /> Сценарий для эксперта
-        </button>
-
-        <button
-          className="act"
-          id="refreshNews"
-          type="button"
-          disabled={refreshingNews}
-          onClick={handleRefreshNews}
-        >
-          <RefreshCw size={15} aria-hidden="true" />{" "}
-          {refreshingNews ? "Обновляю…" : "Обновить новости"}
-          {lastAt && !refreshingNews && (
-            <span className="muted small">
-              {" "}
-              {String(lastAt).slice(11, 16)}
-            </span>
-          )}
-        </button>
-
-        <div className="menu">
+        <div className="menu" ref={moreMenuRef}>
           <button
-            className="act act--more"
+            className="act act--more act--icon"
             id="menuBtn"
             type="button"
             aria-haspopup="true"
             aria-expanded={moreMenuOpen}
-            onClick={() => setMoreMenuOpen(!moreMenuOpen)}
+            aria-label="Дополнительные действия"
+            title="Дополнительные действия"
+            onClick={() => setMoreMenuOpen((v) => !v)}
           >
-            Ещё
+            <MoreHorizontal size={18} aria-hidden="true" />
           </button>
           {moreMenuOpen && (
-            <div className="menu__panel" id="menuPanel">
+            <div className="menu__panel" id="menuPanel" role="menu">
+              <button
+                className="menu__item"
+                id="refreshNews"
+                type="button"
+                role="menuitem"
+                disabled={refreshingNews}
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  handleRefreshNews();
+                }}
+              >
+                <span className="menu__item-main">
+                  <RefreshCw size={15} aria-hidden="true" />
+                  {refreshingNews ? "Обновляю новости…" : "Обновить новости"}
+                </span>
+                {lastAt && !refreshingNews && (
+                  <span className="muted small">
+                    {String(lastAt).slice(11, 16)}
+                  </span>
+                )}
+              </button>
+
               <button
                 className="menu__item"
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setMoreMenuOpen(false);
                   const facts: Array<[string, string]> = [
@@ -473,7 +540,7 @@ export const RadarPage: React.FC = () => {
                   ];
                   openDrawer({
                     kind: "company_info",
-                    title: `${c.id} · ${short(c.okved, 80)}`,
+                    title: `${c.id}, ${short(c.okved, 80)}`,
                     companyInfo: {
                       companyId: c.id,
                       okved: c.okved,
@@ -486,30 +553,64 @@ export const RadarPage: React.FC = () => {
                   });
                 }}
               >
-                О компании и источниках
+                <span className="menu__item-main">
+                  <Info size={15} aria-hidden="true" />О компании и источниках
+                </span>
               </button>
+
               {hiddenCount > 0 && (
                 <button
                   className="menu__item"
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMoreMenuOpen(false);
                     resetHidden(companyId);
                     showToast("Скрытые новости возвращены");
                   }}
                 >
-                  Вернуть скрытые новости · {hiddenCount}
+                  <span className="menu__item-main">
+                    <RotateCcw size={15} aria-hidden="true" />
+                    Вернуть скрытые новости
+                  </span>
+                  <span className="muted small">{hiddenCount}</span>
                 </button>
               )}
+
+              <div className="menu__sep" role="separator" />
+
+              <button
+                className="menu__item"
+                id="scenarioBtn"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  openDrawer({
+                    kind: "scenario",
+                    title: "Сценарий для эксперта",
+                  });
+                }}
+              >
+                <span className="menu__item-main">
+                  <Play size={15} aria-hidden="true" />
+                  Сценарий для эксперта
+                </span>
+              </button>
+
               <button
                 className="menu__item"
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setMoreMenuOpen(false);
                   setDemo(!demo);
                 }}
               >
-                {demo ? "Скрыть демо-события" : "Показать демо-события"}
+                <span className="menu__item-main">
+                  <Eye size={15} aria-hidden="true" />
+                  {demo ? "Скрыть демо-события" : "Показать демо-события"}
+                </span>
               </button>
             </div>
           )}
@@ -519,7 +620,7 @@ export const RadarPage: React.FC = () => {
       <section className="hero">
         <div className="hero__card">
           <div className="hero__kicker">
-            Бизнес-радар · {c.id} · за {PERIOD_GEN[period]}
+            Бизнес-радар, {c.id}, за {PERIOD_GEN[period]}
           </div>
           <div className="hero__big">
             {all.length} {plural(all.length, "событие", "события", "событий")}
@@ -527,7 +628,7 @@ export const RadarPage: React.FC = () => {
           <div className="hero__sub">
             важных для вашей компании
             {feed.summary?.merged_duplicates
-              ? ` · повторов объединено: ${feed.summary.merged_duplicates}`
+              ? `, повторов объединено: ${feed.summary.merged_duplicates}`
               : ""}
           </div>
           {lead && (
@@ -535,7 +636,7 @@ export const RadarPage: React.FC = () => {
               <div className="hero__row">
                 <ImpactTag impact={lead.impact} />
                 <span>
-                  Главное · {lead.event.source_tag || ""} ·{" "}
+                  Главное, {lead.event.source_tag || ""},{" "}
                   {fmtDate(lead.event.published)}
                 </span>
               </div>
@@ -561,7 +662,7 @@ export const RadarPage: React.FC = () => {
           }}
         />
 
-        <div className="hero__card promo">
+        <div className="hero__card promo promo--radar">
           <div>
             <h3>Сводка за {BRIEF_LABEL[period] || "период"}</h3>
             <p>
@@ -645,46 +746,238 @@ export const RadarPage: React.FC = () => {
         )}
       </div>
 
-      <div className="tabs">
-        <div className="tabs__list" role="tablist">
-          {categories.map(([k, label, n]) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={filter === k}
-              className={`tab ${filter === k ? "is-on" : ""}`}
-              onClick={() => setFilter(k)}
-            >
-              {label}
-              <sup>{n}</sup>
-            </button>
-          ))}
-        </div>
-
-        <div className="tabs__tools">
-          <div className="seg" role="group" aria-label="Период">
-            {(["hour", "day", "week", "month"] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                className={`seg__btn ${period === k ? "is-on" : ""}`}
-                title={`Событий за период: ${feed.period_counts?.[k] ?? 0}`}
-                onClick={() => setPeriod(k)}
-              >
-                {PERIOD_LABEL[k]}
-              </button>
-            ))}
-          </div>
+      <div className="radar-bar" ref={filterBarRef}>
+        <div className="radar-search">
+          <Search
+            size={16}
+            className="radar-search__ico"
+            aria-hidden="true"
+          />
           <input
-            className="alfa-input"
+            className="radar-search__input"
             id="feedSearch"
-            type="search"
-            placeholder="Поиск по событиям"
+            type="text"
+            placeholder="Поиск по событиям, источникам и темам…"
             aria-label="Поиск по событиям"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          {search && (
+            <button
+              type="button"
+              className="radar-search__clear"
+              aria-label="Очистить поиск"
+              onClick={() => setSearch("")}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        <div className="radar-bar__controls">
+          {(() => {
+            const activeCat =
+              categories.find(([k]) => k === filter) || categories[0];
+            const [activeKey, activeLabel, activeCount] = activeCat;
+            const isFiltered = activeKey !== "all";
+            const isCatOpen = openFilterMenu === "category";
+            return (
+              <div className="radar-dd">
+                <button
+                  type="button"
+                  className={`radar-dd__btn ${isFiltered ? "is-active" : ""} ${
+                    isCatOpen ? "is-open" : ""
+                  }`}
+                  aria-haspopup="listbox"
+                  aria-expanded={isCatOpen}
+                  onClick={() =>
+                    setOpenFilterMenu(isCatOpen ? null : "category")
+                  }
+                >
+                  {activeKey === "risk" ? (
+                    <span
+                      className="radar-dd__dot radar-dd__dot--risk"
+                      aria-hidden="true"
+                    />
+                  ) : activeKey === "opportunity" ? (
+                    <span
+                      className="radar-dd__dot radar-dd__dot--opp"
+                      aria-hidden="true"
+                    />
+                  ) : activeKey === "saved" ? (
+                    <Star size={14} aria-hidden="true" />
+                  ) : (
+                    <SlidersHorizontal
+                      size={14}
+                      className="radar-dd__ico"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="radar-dd__lbl">
+                    {activeKey === "all" ? "Все события" : activeLabel}
+                  </span>
+                  <span className="radar-dd__cnt">{activeCount}</span>
+                  {isFiltered ? (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      className="radar-dd__reset"
+                      title="Сбросить фильтр"
+                      aria-label="Сбросить фильтр"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFilter("all");
+                        setOpenFilterMenu(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setFilter("all");
+                          setOpenFilterMenu(null);
+                        }
+                      }}
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </span>
+                  ) : (
+                    <ChevronDown
+                      size={14}
+                      className="radar-dd__chev"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+
+                {isCatOpen && (
+                  <div
+                    className="radar-dd__menu"
+                    role="listbox"
+                    aria-label="Категории событий"
+                  >
+                    <div className="radar-dd__head">Категория</div>
+                    {categories.map(([k, label, n]) => {
+                      const on = filter === k;
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          role="option"
+                          aria-selected={on}
+                          className={`radar-dd__item ${on ? "is-on" : ""}`}
+                          onClick={() => {
+                            setFilter(k);
+                            setOpenFilterMenu(null);
+                          }}
+                        >
+                          <span className="radar-dd__item-left">
+                            {k === "risk" ? (
+                              <span
+                                className="radar-dd__dot radar-dd__dot--risk"
+                                aria-hidden="true"
+                              />
+                            ) : k === "opportunity" ? (
+                              <span
+                                className="radar-dd__dot radar-dd__dot--opp"
+                                aria-hidden="true"
+                              />
+                            ) : k === "saved" ? (
+                              <Star size={13} aria-hidden="true" />
+                            ) : (
+                              <span
+                                className="radar-dd__dot radar-dd__dot--muted"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span>{k === "all" ? "Все события" : label}</span>
+                          </span>
+                          <span className="radar-dd__item-right">
+                            <span className="radar-dd__item-cnt">{n}</span>
+                            {on && <Check size={14} aria-hidden="true" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {(() => {
+            const isPeriodOpen = openFilterMenu === "period";
+            const periodNames: Record<
+              "hour" | "day" | "week" | "month",
+              string
+            > = {
+              hour: "За час",
+              day: "За день",
+              week: "За неделю",
+              month: "За месяц",
+            };
+            return (
+              <div className="radar-dd">
+                <button
+                  type="button"
+                  className={`radar-dd__btn ${isPeriodOpen ? "is-open" : ""}`}
+                  aria-haspopup="listbox"
+                  aria-expanded={isPeriodOpen}
+                  onClick={() =>
+                    setOpenFilterMenu(isPeriodOpen ? null : "period")
+                  }
+                >
+                  <Calendar
+                    size={14}
+                    className="radar-dd__ico"
+                    aria-hidden="true"
+                  />
+                  <span className="radar-dd__lbl">
+                    {periodNames[period] || PERIOD_LABEL[period]}
+                  </span>
+                  <ChevronDown
+                    size={14}
+                    className="radar-dd__chev"
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {isPeriodOpen && (
+                  <div
+                    className="radar-dd__menu radar-dd__menu--right"
+                    role="listbox"
+                    aria-label="Период"
+                  >
+                    <div className="radar-dd__head">Период</div>
+                    {(["hour", "day", "week", "month"] as const).map((k) => {
+                      const on = period === k;
+                      const cnt = feed.period_counts?.[k] ?? 0;
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          role="option"
+                          aria-selected={on}
+                          className={`radar-dd__item ${on ? "is-on" : ""}`}
+                          onClick={() => {
+                            setPeriod(k);
+                            setOpenFilterMenu(null);
+                          }}
+                        >
+                          <span className="radar-dd__item-left">
+                            <span>{periodNames[k]}</span>
+                          </span>
+                          <span className="radar-dd__item-right">
+                            <span className="radar-dd__item-cnt">{cnt}</span>
+                            {on && <Check size={14} aria-hidden="true" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -916,12 +1209,12 @@ export const RadarPage: React.FC = () => {
               <div className="small muted">
                 {previewItem.event.is_synthetic
                   ? "Демо-событие"
-                  : previewItem.event.source_tag || ""}{" "}
-                · {fmtDate(previewItem.event.published)}
+                  : previewItem.event.source_tag || ""},
+{fmtDate(previewItem.event.published)}
                 {previewItem.event.link && (
                   <>
-                    {" "}
-                    ·{" "}
+                    
+                   ,{" "}
                     <a
                       href={safeUrl(previewItem.event.link)}
                       target="_blank"

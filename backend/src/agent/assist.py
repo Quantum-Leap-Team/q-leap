@@ -53,7 +53,7 @@ def _coverage(topic_toks: list[str], text: str) -> float:
     return sum(t in have for t in set(topic_toks)) / len(set(topic_toks))
 
 
-def _news_sources(ctx: dict, question: str, toks: list[str], factors: list[str], period: str) -> list[dict]:
+def _news_sources(ctx: Optional[dict], question: str, toks: list[str], factors: list[str], period: str) -> list[dict]:
     """Новости по вопросу из всей базы. Кандидат — новость с фактором вопроса или с большей частью слов темы;
     порядок: фактор и слова темы, затем свежесть (окно периода) и только потом близость к компании —
     чтобы вопрос «про рубль» не тонул в новостях «про отрасль компании»."""
@@ -75,7 +75,7 @@ def _news_sources(ctx: dict, question: str, toks: list[str], factors: list[str],
     for e, own, cov in cands:
         if exact and cov == 0:
             continue
-        relevance = score_event(ctx, e, now=now)["relevance"]
+        relevance = score_event(ctx, e, now=now)["relevance"] if ctx else 0
         score = 1.5 * cov + 0.7 * own + 0.5 * found.get(e["id"], 0.0) / top_bm + 0.3 * (e["id"] in window) + relevance / 400
         scored.append((score, e))
     scored.sort(key=lambda x: str(x[1].get("published") or ""), reverse=True)  # при равном счёте — свежее
@@ -113,18 +113,18 @@ def _bank_sources(question: str, toks: list[str], factors: list[str]) -> list[di
     return out[:BANK_K]
 
 
-def answer(company_id: str, question: str, role: str = "cfo", period: str = "month",
+def answer(company_id: Optional[str], question: str, role: str = "cfo", period: str = "month",
            llm: Optional[AgentLLM] = None) -> dict:
     llm = llm or AgentLLM()
-    ctx = build_context(company_id, role=role)
+    cid = (company_id or "").strip() or None
+    ctx = build_context(cid, role=role) if cid else None
     toks = _tokens(_topic(question))
     factors = _question_factors(question)
     window = period if period in ("week", "month") else "month"
     sources = _news_sources(ctx, question, toks, factors, window) + _bank_sources(question, toks, factors)
     for n, s in enumerate(sources, 1):
         s["n"] = n
-    c = ctx["company"]
-    base = {"question": question, "company_id": company_id, "sources": sources, "mode": "retrieval",
+    base = {"question": question, "company_id": cid, "sources": sources, "mode": "retrieval",
             "usage": {"model": None, "cost_rub": 0.0}}
     if not sources:
         return {**base, "answer": "По вашему вопросу в новостях и аналитике банка ничего не найдено. Уточните формулировку.",
@@ -135,10 +135,19 @@ def answer(company_id: str, question: str, role: str = "cfo", period: str = "mon
         q_clean, _ = sanitize_external(question, 400)
         lines = [f"[{s['n']}] <src>{sanitize_external(s['title'], 200)[0]} ({s['source']}, {str(s['date'] or '')[:10]}): "
                  f"{sanitize_external(s['quote'], 420)[0]}</src>" for s in sources]
-        prompt = (f"Компания: {c['okved']}, регион {c.get('region') or '—'}, выручка {c['revenue_fmt']}, "
-                  f"продукты банка: {', '.join(c['products']) or 'нет'}, ВЭД: {', '.join(c['fts_countries']) or 'нет'}.\n"
+        if ctx:
+            c = ctx["company"]
+            context_prefix = (
+                f"Компания: {c['okved']}, регион {c.get('region') or '—'}, выручка {c['revenue_fmt']}, "
+                f"продукты банка: {', '.join(c['products']) or 'нет'}, ВЭД: {', '.join(c['fts_countries']) or 'нет'}.\n"
+            )
+            tail = "Ответь на вопрос применительно к этой компании."
+        else:
+            context_prefix = "Контекст: общий вопрос по макроэкономике, новостям и аналитике Альфа-Банка (конкретная компания не выбрана).\n"
+            tail = "Ответь на вопрос по существу на основе приведённых источников, не придумывая профиль компании."
+        prompt = (f"{context_prefix}"
                   f"Вопрос: {q_clean}\n\nИсточники:\n" + "\n".join(lines) +
-                  "\n\nОтветь на вопрос применительно к этой компании. Каждое утверждение подтверждай номерами источников "
+                  f"\n\n{tail} Каждое утверждение подтверждай номерами источников "
                   "в квадратных скобках, например [1][3]; ссылайся только на номера из списка. "
                   "Если данных мало — скажи об этом в caveats. Формат: "
                   '{"answer": "3–5 предложений со ссылками [n]", "caveats": ["..."]}')

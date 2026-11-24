@@ -239,7 +239,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                 <ImpactTag impact={q.impact} />
                 <div className="qa__title">{unent(q.event.title)}</div>
                 <div className="small muted">
-                  {q.event.source_tag || ""} · быстрая оценка до полного разбора
+                  {q.event.source_tag || ""}, быстрая оценка до полного разбора
                 </div>
               </div>
               <ScoreBadge score={q.relevance} />
@@ -376,7 +376,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
       maximumFractionDigits: 1,
     })} млн ₽`;
   const wiShare = rev
-    ? ` · ${(((totalWiCost * 1e6) / rev) * 100).toLocaleString("ru-RU", {
+    ? `, ${(((totalWiCost * 1e6) / rev) * 100).toLocaleString("ru-RU", {
         maximumFractionDigits: 2,
       })}% выручки`
     : "";
@@ -689,8 +689,8 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           <span>
             {ev.is_synthetic
               ? "Синтетическое событие для демонстрации"
-              : ev.source_tag || ""}
-            , {fmtDate(ev.published)}
+              : ev.source_tag || ""},
+{fmtDate(ev.published)}
           </span>
           {ev.is_synthetic && <span className="demo-tag">Демо</span>}
           <span>
@@ -703,8 +703,8 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
         <div className="ins-hero__badges">
           <ImpactTag impact={d.impact} />
           <span className="ins-hero__meta">
-            {cap(SEV[d.severity] || "")} · Горизонт:{" "}
-            {String(d.horizon || "").replace(/\s*\(.*\)\s*$/, "")} ·{" "}
+            {cap(SEV[d.severity] || "")}, Горизонт:{" "}
+            {String(d.horizon || "").replace(/\s*\(.*\)\s*$/, "")},{" "}
             <span title={(d.confidence?.reasons || []).join("\n")}>
               Уверенность:{" "}
               {(CONF[d.confidence?.level] || "Средняя").toLowerCase()}
@@ -1283,7 +1283,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                     <li key={`t-${t.id}`} className={`evdone--${t.status}`}>
                       {t.status === "done" ? "✓" : "○"} {unent(t.text)}{" "}
                       <span className="small muted">
-                        ·{" "}
+                       ,{" "}
                         {t.status === "done"
                           ? "готово"
                           : t.status === "doing"
@@ -1299,9 +1299,9 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                   {eventReqs.map((x) => (
                     <li key={`r-${x.id}`}>
                       ✉ {x.title}
-                      {x.product ? ` · ${x.product}` : ""}{" "}
+                      {x.product ? `, ${x.product}` : ""}{" "}
                       <span className="small muted">
-                        · {x.ticket}, {x.status_label}
+                       , {x.ticket}, {x.status_label}
                       </span>
                     </li>
                   ))}
@@ -1368,7 +1368,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                         <b>{unent(hp.title)}</b>
                         <span className="small muted">
                           {hp.date || ""}
-                          {hp.stale ? " · архив" : ""}
+                          {hp.stale ? ", архив" : ""}
                         </span>
                       </div>
                       <p>{unent(hp.excerpt)}</p>
@@ -1681,8 +1681,8 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                     Общие факторы:{" "}
                     {(r.common_factors || [])
                       .map((f) => factors[f]?.short || factors[f]?.label || f)
-                      .join(", ")}{" "}
-                    · {IMPACT[r.impact] || ""}
+                      .join(", ")},
+{IMPACT[r.impact] || ""}
                   </span>
                 </p>
               ))}

@@ -111,7 +111,7 @@ export const HistoryPage: React.FC = () => {
           className={`filter ${validHistCompany ? "" : "is-on"}`}
           onClick={() => setHistCompany("")}
         >
-          Все мои компании · {mine.length}
+          Все мои компании ({mine.length})
         </button>
         {mine.map((c) => (
           <button
@@ -157,7 +157,7 @@ export const HistoryPage: React.FC = () => {
               >
                 {label}
                 {counts && counts[k] != null && (
-                  <span className="hist-cnt">· {counts[k]}</span>
+                  <span className="hist-cnt">{counts[k]}</span>
                 )}
               </button>
             ))}
@@ -225,7 +225,7 @@ export const HistoryPage: React.FC = () => {
               : items.length
               ? `Всего отчётов: ${items.length}`
               : ""}
-            {isFetching ? " · обновляем…" : ""}
+            {isFetching ? " (обновляем…)" : ""}
           </>
         )}
       </div>
@@ -272,9 +272,9 @@ export const HistoryPage: React.FC = () => {
                   <span className="small muted">
                     {highlightText(x.company_id, debouncedQ)}
                     {x.role_label ? (
-                      <> · {highlightText(x.role_label, debouncedQ)}</>
-                    ) : null}{" "}
-                    · {fmtWhen(x.created_at)}
+                      <>, {highlightText(x.role_label, debouncedQ)}</>
+                    ) : null}
+                    {x.created_at ? `, ${fmtWhen(x.created_at)}` : ""}
                   </span>
                 </div>
                 <div className="hist__title">

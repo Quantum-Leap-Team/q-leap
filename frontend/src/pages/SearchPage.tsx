@@ -294,8 +294,8 @@ export const SearchPage: React.FC = () => {
                   "новость",
                   "новости",
                   "новостей"
-                )}
-                , {findResult.bank.length}{" "}
+                )},
+{findResult.bank.length}{" "}
                 {plural(
                   findResult.bank.length,
                   "фрагмент",
@@ -311,7 +311,7 @@ export const SearchPage: React.FC = () => {
                       <span className="origin origin--fact">Новость</span>
                       <span className="small muted">
                         {x.source || ""}
-                        {x.date ? ` · ${String(x.date).slice(0, 10)}` : ""}
+                        {x.date ? `, ${String(x.date).slice(0, 10)}` : ""}
                       </span>
                     </div>
                     <div className="result__title">
@@ -464,7 +464,7 @@ export const SearchPage: React.FC = () => {
           {reversedPairs.length > 0 ? (
             <div>
               <div className="section-head">
-                <h2>История вопросов · {reversedPairs.length}</h2>
+                <h2>История вопросов ({reversedPairs.length})</h2>
                 <a className="btn btn--text" href="#/chat">
                   Открыть в чатах →
                 </a>
