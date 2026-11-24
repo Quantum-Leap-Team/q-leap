@@ -92,9 +92,10 @@ def _encode(texts: list[str]) -> Optional[np.ndarray]:
         from ..rag.embeddings import embed_texts
         return np.array(embed_texts(texts, batch_size=16, show_progress=False), dtype=np.float32)
     except Exception as exc:
-        if _state["embedder"] != "unavailable":
-            print(f"[semantic] модель эмбеддингов недоступна, работает словарный режим: {exc}")
-        _state["embedder"] = "unavailable"
+        if _state["embedder"] != "ready":
+            if _state["embedder"] != "unavailable":
+                print(f"[semantic] модель эмбеддингов недоступна, работает словарный режим: {exc}")
+            _state["embedder"] = "unavailable"
         return None
 
 

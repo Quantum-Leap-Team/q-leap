@@ -156,9 +156,12 @@ class SemanticNonBlockingTests(unittest.TestCase):
             time.sleep(0.5)  # «медленная модель»
             return np.ones((len(texts), 4), dtype=np.float32)
 
-        old = (semantic._encode, dict(semantic._state), dict(semantic._event_vecs))
-        semantic._encode, semantic._state["embedder"] = slow_encode, "ready"
+        old = (semantic._encode, semantic._state, semantic._bg, dict(semantic._event_vecs), dict(semantic._company_vecs))
+        semantic._encode = slow_encode
+        semantic._state = {"embedder": "ready"}
+        semantic._bg = {"busy": False}
         semantic._event_vecs.clear()
+        semantic._company_vecs.clear()
         try:
             events = [{"id": f"e{i}", "title": f"Новость {i}", "summary": ""} for i in range(20)]
             ctx = {"company": {"okved": "Торговля"}, "counterparties": {}}
@@ -166,15 +169,17 @@ class SemanticNonBlockingTests(unittest.TestCase):
             _, mode = semantic.similarities(ctx, events)
             self.assertEqual(mode, "lexical")          # пока векторов нет — словарный режим, без ожидания
             self.assertLess(time.time() - t0, 0.3)
-            for _ in range(30):                          # векторы досчитываются в фоне
+            for _ in range(50):                          # векторы досчитываются в фоне
                 if len(semantic._event_vecs) == 20:
                     break
                 time.sleep(0.1)
             self.assertEqual(semantic.similarities(ctx, events)[1], "embeddings")
         finally:
             semantic._encode = old[0]
-            semantic._state.clear(); semantic._state.update(old[1])
-            semantic._event_vecs.clear(); semantic._event_vecs.update(old[2])
+            semantic._state = old[1]
+            semantic._bg = old[2]
+            semantic._event_vecs.clear(); semantic._event_vecs.update(old[3])
+            semantic._company_vecs.clear(); semantic._company_vecs.update(old[4])
 
 
 class StaleNewsClockTests(unittest.TestCase):
