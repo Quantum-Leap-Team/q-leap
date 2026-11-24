@@ -45,7 +45,7 @@ core/         ядро без LLM: данные, контекст, событи�
               алерты, компании/бенчмарк, метрики использования                        │
 repositories/ атомарное файловое хранилище с LRU-кешем (AtomicJsonStore)              │
 news/, rag/   сбор новостей (RSS, рыночные данные), модель эмбеддингов                │
-db/           БД: асинхронный SQLAlchemy, модели таблиц, миграции Alembic (0001–0002) │
+db/           БД: асинхронный SQLAlchemy, модели таблиц, миграции Alembic (0001) │
 config.py     единая конфигурация из переменных окружения                             ─┘
 frontend/     интерфейс: React 18 + TypeScript + Vite 6 + @alfalab/core-components + TanStack Query + Zustand,
               собирается в Stage 1 Dockerfile (`frontend/dist`) и раздаётся FastAPI, ходит только в `/api/v2`
@@ -146,7 +146,7 @@ JSON-файлов (`actions/*.json`, `usage/events.jsonl`, `feedback/feedback.js
 
 **ADR-4. Реляционная БД (PostgreSQL 16 / SQLite + Alembic) для пользовательского состояния + `AtomicJsonStore` для артефактов агента.**
 Действия, напоминания, обращения, правила алертов, отзывы и журнал использования хранятся в транзакционной БД
-(`backend/src/db/models.py`, миграции Alembic `0001`–`0002`, автоматический перенос прежних JSON-файлов при первом старте).
+(`backend/src/db/models.py`, миграции Alembic `0001`, автоматический перенос прежних JSON-файлов при первом старте).
 Крупные JSON-документы разборов и сводок пишутся атомарно через `repositories/file_store.py` (`AtomicJsonStore`)
 с ограниченным LRU-кешем в памяти.
 
@@ -237,7 +237,7 @@ relevance = 100·(1 − e^(−1.15·score))
    - Профили и карты экспозиций пересчитываются инкрементально в ночном батче (только по затронутым ОКВЭД/продуктам) или через shadow-таблицу.
    - Обязательный CI quality gate (`scripts/eval_quality.py` + `scripts/quality_gate.py`): просадка `Hit@3`, `completeness`, `grounding`, `bank_view_coverage` или рост `top5_overlap` больше допуска `0.05` блокирует выпуск. Перед полной раскаткой — 2-недельный A/B на 10–20% клиентов.
 4. **Версионирование и откат:**
-   - Каждое изменение фиксируется версиями артефактов (`taxonomy_version`, `sensitivity_version`, `prompt_version`, схема БД через Alembic `0001`–`0002`, Docker-тег).
+   - Каждое изменение фиксируется версиями артефактов (`taxonomy_version`, `sensitivity_version`, `prompt_version`, схема БД через Alembic `0001`, Docker-тег).
    - Откат выполняется за минуты: переключение версии справочника/конфига (`QLEAP_SENSITIVITY_PATH`) или откат Docker-образа + `alembic downgrade` при миграциях схемы, с инвалидацией кеша разборов по версии промпта.
 
 ## Масштабирование, задержки, ресурсы и стоимость
