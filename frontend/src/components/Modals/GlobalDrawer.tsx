@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Mail, Send, SlidersHorizontal, X } from "lucide-react";
 import { api, track } from "../../api/client";
 import type {
   BankRequestRecord,
+  CompanyContextResponse,
   CounterpartyDetailResponse,
+  FeedResponse,
+  ProfileOverrides,
   ScenarioSession,
   TaskRecord,
 } from "../../types/api";
@@ -25,6 +28,596 @@ const REQ_KIND_LABELS: Record<string, string> = {
   manager: "Обсудить с менеджером",
   callback: "Заказать обратный звонок",
   application: "Оставить заявку",
+};
+
+const KEY_COST_OPTIONS: Array<[string, string]> = [
+  ["logistics", "Логистика и перевозки"],
+  ["metals", "Сырьё и металлы"],
+  ["energy_fuel", "Топливо и энергия"],
+  ["labor", "Кадры и ФОТ"],
+  ["tax_burden", "Налоги и регуляторика"],
+  ["import_costs", "Импортное оборудование"],
+];
+
+const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
+  companyId,
+}) => {
+  const queryClient = useQueryClient();
+  const closeDrawer = useAppStore((s) => s.closeDrawer);
+  const showToast = useAppStore((s) => s.showToast);
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [ctx, setCtx] = useState<CompanyContextResponse | null>(null);
+  const [form, setForm] = useState<ProfileOverrides>({
+    has_credit: false,
+    floating_rate: false,
+    has_fts: false,
+    has_china_fts: false,
+    has_deposits: false,
+    import_share_pct: 20,
+    key_costs: [],
+    note: "",
+  });
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    api<CompanyContextResponse>(
+      `/api/v2/companies/${encodeURIComponent(companyId)}/context`
+    )
+      .then((c) => {
+        if (!active) return;
+        setCtx(c);
+        const flags = (c.company.profile_flags || {}) as Record<string, boolean>;
+        const ovr = c.company.user_overrides || {};
+        setForm({
+          has_credit: ovr.has_credit ?? Boolean(flags.has_credit),
+          floating_rate: ovr.floating_rate ?? Boolean(flags.floating_rate),
+          has_fts: ovr.has_fts ?? Boolean(flags.has_fts),
+          has_china_fts: ovr.has_china_fts ?? Boolean(flags.has_china_fts),
+          has_deposits: ovr.has_deposits ?? Boolean(flags.has_deposits),
+          import_share_pct: ovr.import_share_pct ?? 20,
+          key_costs: ovr.key_costs ?? [],
+          note: ovr.note ?? "",
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [companyId]);
+
+  const toggleCost = (code: string) => {
+    setForm((prev) => {
+      const cur = prev.key_costs || [];
+      const next = cur.includes(code)
+        ? cur.filter((x) => x !== code)
+        : [...cur, code];
+      return { ...prev, key_costs: next };
+    });
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await api(`/api/v2/companies/${encodeURIComponent(companyId)}/profile-overrides`, {
+        method: "PUT",
+        body: form,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["feed"] }),
+        queryClient.invalidateQueries({ queryKey: ["company-context"] }),
+        queryClient.invalidateQueries({ queryKey: ["portfolio"] }),
+        queryClient.invalidateQueries({ queryKey: ["portfolio-strip"] }),
+      ]);
+      closeDrawer();
+      showToast("Профиль бизнеса уточнён — лента и риски пересчитаны");
+    } catch (e) {
+      showToast((e as Error).message, true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReset = async () => {
+    setSaving(true);
+    try {
+      await api(`/api/v2/companies/${encodeURIComponent(companyId)}/profile-overrides`, {
+        method: "PUT",
+        body: {},
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["feed"] }),
+        queryClient.invalidateQueries({ queryKey: ["company-context"] }),
+        queryClient.invalidateQueries({ queryKey: ["portfolio"] }),
+        queryClient.invalidateQueries({ queryKey: ["portfolio-strip"] }),
+      ]);
+      closeDrawer();
+      showToast("Уточнения сброшены к данным банка");
+    } catch (e) {
+      showToast((e as Error).message, true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="pref">
+      <div className="small muted">Персонализация радара</div>
+      <h2 id="drawerTitle">Уточнить профиль бизнеса</h2>
+      <p className="small muted">
+        Банк не видит кредиты в других банках, непрямой импорт через
+        дистрибьюторов и долю валютных закупок. Эти уточнения сразу обновят
+        скоринг ленты и проверку применимости рекомендаций.
+      </p>
+
+      {loading ? (
+        <div className="skeleton-row" style={{ marginTop: 12 }} />
+      ) : (
+        <>
+          {ctx && (
+            <div className="pref__known">
+              <b>{ctx.company.id}</b>
+              <div className="small muted">
+                ОКВЭД {ctx.company.okved_code || "н/д"} — {ctx.company.okved}
+              </div>
+              <div className="small muted">
+                Продукты в банке:{" "}
+                {ctx.company.products?.length
+                  ? ctx.company.products.join(", ")
+                  : "не зафиксированы"}
+              </div>
+            </div>
+          )}
+
+          <div className="pref__group">
+            <div className="panel__title">Финансы и долг</div>
+            <label className="pref__check">
+              <input
+                type="checkbox"
+                checked={Boolean(form.has_credit)}
+                onChange={(e) =>
+                  setForm((p) => ({
+                    ...p,
+                    has_credit: e.target.checked,
+                    floating_rate: e.target.checked ? p.floating_rate : false,
+                  }))
+                }
+              />
+              <span>
+                <b>Есть кредиты или лизинг</b>
+                <small>Включая финансирование в других банках</small>
+              </span>
+            </label>
+            <label className="pref__check">
+              <input
+                type="checkbox"
+                checked={Boolean(form.floating_rate)}
+                onChange={(e) =>
+                  setForm((p) => ({
+                    ...p,
+                    floating_rate: e.target.checked,
+                    has_credit: e.target.checked ? true : p.has_credit,
+                  }))
+                }
+              />
+              <span>
+                <b>Есть кредиты с плавающей ставкой</b>
+                <small>Усиливает вес новостей по ключевой ставке ЦБ и ОФЗ</small>
+              </span>
+            </label>
+            <label className="pref__check">
+              <input
+                type="checkbox"
+                checked={Boolean(form.has_deposits)}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, has_deposits: e.target.checked }))
+                }
+              />
+              <span>
+                <b>Есть свободная ликвидность / депозиты</b>
+                <small>Подсвечивает возможности размещения при высоких ставках</small>
+              </span>
+            </label>
+          </div>
+
+          <div className="pref__group">
+            <div className="panel__title">ВЭД и валютные закупки</div>
+            <label className="pref__check">
+              <input
+                type="checkbox"
+                checked={Boolean(form.has_fts)}
+                onChange={(e) =>
+                  setForm((p) => ({
+                    ...p,
+                    has_fts: e.target.checked,
+                    has_china_fts: e.target.checked ? p.has_china_fts : false,
+                  }))
+                }
+              />
+              <span>
+                <b>Есть прямой или косвенный импорт / ВЭД</b>
+                <small>Учитывается даже если нет прямых деклараций в ФТС</small>
+              </span>
+            </label>
+            <label className="pref__check">
+              <input
+                type="checkbox"
+                checked={Boolean(form.has_china_fts)}
+                onChange={(e) =>
+                  setForm((p) => ({
+                    ...p,
+                    has_china_fts: e.target.checked,
+                    has_fts: e.target.checked ? true : p.has_fts,
+                  }))
+                }
+              />
+              <span>
+                <b>Есть расчёты с Китаем / в юанях (CNY)</b>
+                <small>Включает приоритетный мониторинг юаня и логистики с КНР</small>
+              </span>
+            </label>
+
+            {form.has_fts && (
+              <div className="pref__slider">
+                <div className="pref__slider-head">
+                  <span className="small">Примерная доля импорта в закупках</span>
+                  <b>{form.import_share_pct ?? 20}%</b>
+                </div>
+                <input
+                  type="range"
+                  min={5}
+                  max={100}
+                  step={5}
+                  value={form.import_share_pct ?? 20}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      import_share_pct: Number(e.target.value),
+                    }))
+                  }
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="pref__group">
+            <div className="panel__title">Ключевые статьи затрат</div>
+            <div className="pref__chips">
+              {KEY_COST_OPTIONS.map(([code, label]) => {
+                const on = (form.key_costs || []).includes(code);
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    className={`pref__chip ${on ? "is-on" : ""}`}
+                    onClick={() => toggleCost(code)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pref__group">
+            <label className="panel__title" htmlFor="prefNote">
+              Короткий комментарий (опционально)
+            </label>
+            <input
+              id="prefNote"
+              className="alfa-input"
+              maxLength={300}
+              placeholder="Например: основные закупки в юанях и тенге, сезонность в Q4"
+              value={form.note || ""}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, note: e.target.value }))
+              }
+            />
+          </div>
+
+          <div className="req-btns">
+            {ctx?.company.has_user_overrides && (
+              <button
+                className="btn btn--ghost"
+                type="button"
+                disabled={saving}
+                onClick={handleReset}
+              >
+                Сбросить
+              </button>
+            )}
+            <button
+              className="btn"
+              type="button"
+              disabled={saving}
+              onClick={handleSave}
+            >
+              {saving ? "Пересчитываю…" : "Сохранить и пересчитать"}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+const DeliveryDrawerContent: React.FC = () => {
+  const companyId = useAppStore((s) => s.companyId);
+  const role = useAppStore((s) => s.role);
+  const period = useAppStore((s) => s.period);
+  const demo = useAppStore((s) => s.demo);
+  const me = useAppStore((s) => s.me);
+  const deliveryPrefs = useAppStore((s) => s.deliveryPrefs);
+  const setDeliveryPrefs = useAppStore((s) => s.setDeliveryPrefs);
+  const addNote = useAppStore((s) => s.addNote);
+  const closeDrawer = useAppStore((s) => s.closeDrawer);
+  const showToast = useAppStore((s) => s.showToast);
+
+  const [draft, setDraft] = useState(deliveryPrefs);
+  const [topItems, setTopItems] = useState<FeedResponse["items"]>([]);
+  const [riskIdx, setRiskIdx] = useState<number | null>(null);
+
+  const comp = me?.companies?.find((c) => c.id === companyId);
+  const compName = comp?.demo_label || comp?.okved || companyId;
+
+  useEffect(() => {
+    setDraft(deliveryPrefs);
+  }, [deliveryPrefs]);
+
+  useEffect(() => {
+    if (!companyId) return;
+    let active = true;
+    api<FeedResponse>(
+      `/api/v2/feed?company_id=${encodeURIComponent(
+        companyId
+      )}&role=${role}&limit=5&demo=${demo}&period=${period}`
+    )
+      .then((f) => {
+        if (!active) return;
+        setTopItems(f.items.slice(0, 3));
+        setRiskIdx(f.risk?.index ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [companyId, role, demo, period]);
+
+  const handleSave = () => {
+    setDeliveryPrefs(draft);
+    closeDrawer();
+    const channels = [
+      draft.telegramEnabled && `Telegram (${draft.telegramHandle || "@user"})`,
+      draft.emailEnabled && `почту (${draft.emailAddress || "email"})`,
+    ].filter(Boolean);
+    showToast(
+      channels.length
+        ? `Доставка настроена: ${channels.join(" и ")} (демо)`
+        : "Доставка отключена"
+    );
+  };
+
+  const handleTestSend = () => {
+    setDeliveryPrefs(draft);
+    const ch = draft.telegramEnabled
+      ? `Telegram ${draft.telegramHandle || "@user"}`
+      : draft.emailEnabled
+      ? draft.emailAddress || "почту"
+      : "выбранный канал";
+    addNote(
+      `Демо-брифинг отправлен в ${ch}: ${topItems.length || 3} главных события для ${short(compName, 40)}`,
+      "#/radar"
+    );
+    showToast(`Тестовый утренний брифинг отправлен в ${ch} (демо)`);
+  };
+
+  return (
+    <div className="pref">
+      <div className="deliv__head-badge">Демо-режим доставки</div>
+      <h2 id="drawerTitle">Telegram и почта</h2>
+      <p className="small muted">
+        Утренняя сводка в 3 пункта и мгновенные сигналы по критичным рискам —
+        чтобы не заходить в интернет-банк каждый день. В прототипе работает как
+        интерактивный макет с живыми событиями вашей компании.
+      </p>
+
+      <div className="pref__group">
+        <div className="panel__title">Каналы доставки</div>
+        <div className="deliv__channel">
+          <label className="pref__check">
+            <input
+              type="checkbox"
+              checked={draft.telegramEnabled}
+              onChange={(e) =>
+                setDraft((p) => ({ ...p, telegramEnabled: e.target.checked }))
+              }
+            />
+            <span>
+              <b>Telegram-бот @AlfaBusinessRadarBot</b>
+              <small>Утренняя сводка и срочные риски с переходом сразу в разбор</small>
+            </span>
+          </label>
+          {draft.telegramEnabled && (
+            <input
+              className="alfa-input deliv__input"
+              placeholder="@username в Telegram"
+              value={draft.telegramHandle}
+              onChange={(e) =>
+                setDraft((p) => ({ ...p, telegramHandle: e.target.value }))
+              }
+            />
+          )}
+        </div>
+
+        <div className="deliv__channel">
+          <label className="pref__check">
+            <input
+              type="checkbox"
+              checked={draft.emailEnabled}
+              onChange={(e) =>
+                setDraft((p) => ({ ...p, emailEnabled: e.target.checked }))
+              }
+            />
+            <span>
+              <b>Электронная почта</b>
+              <small>Краткий PDF-дайджест и список срочных действий</small>
+            </span>
+          </label>
+          {draft.emailEnabled && (
+            <input
+              className="alfa-input deliv__input"
+              type="email"
+              placeholder="cfo@company.ru"
+              value={draft.emailAddress}
+              onChange={(e) =>
+                setDraft((p) => ({ ...p, emailAddress: e.target.value }))
+              }
+            />
+          )}
+        </div>
+      </div>
+
+      <div className="pref__group">
+        <div className="panel__title">Расписание утренней сводки</div>
+        <div className="deliv__row">
+          <select
+            className="alfa-input"
+            value={draft.briefSchedule}
+            onChange={(e) =>
+              setDraft((p) => ({
+                ...p,
+                briefSchedule: e.target.value as "weekdays" | "monday",
+              }))
+            }
+          >
+            <option value="weekdays">Каждый будний день</option>
+            <option value="monday">По понедельникам</option>
+          </select>
+          <select
+            className="alfa-input"
+            value={draft.briefTime}
+            onChange={(e) =>
+              setDraft((p) => ({
+                ...p,
+                briefTime: e.target.value as "08:00" | "08:30" | "09:00",
+              }))
+            }
+          >
+            <option value="08:00">в 08:00 МСК</option>
+            <option value="08:30">в 08:30 МСК</option>
+            <option value="09:00">в 09:00 МСК</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="pref__group">
+        <div className="panel__title">Срочные алерты в течение дня</div>
+        <label className="pref__check">
+          <input
+            type="checkbox"
+            checked={draft.urgentRisks}
+            onChange={(e) =>
+              setDraft((p) => ({ ...p, urgentRisks: e.target.checked }))
+            }
+          />
+          <span>
+            <b>Критичные риски (значимость ≥ 70)</b>
+            <small>Сразу после обнаружения в новостном потоке</small>
+          </span>
+        </label>
+        <label className="pref__check">
+          <input
+            type="checkbox"
+            checked={draft.counterpartyAlerts}
+            onChange={(e) =>
+              setDraft((p) => ({ ...p, counterpartyAlerts: e.target.checked }))
+            }
+          />
+          <span>
+            <b>События по ключевым поставщикам и покупателям</b>
+            <small>Косвенные риски через платёжный граф компании</small>
+          </span>
+        </label>
+        <label className="pref__check">
+          <input
+            type="checkbox"
+            checked={draft.macroShockAlerts}
+            onChange={(e) =>
+              setDraft((p) => ({ ...p, macroShockAlerts: e.target.checked }))
+            }
+          />
+          <span>
+            <b>Резкое движение ставки ЦБ или курса (&gt; 2%)</b>
+            <small>Автоматическая оценка эффекта в млн ₽</small>
+          </span>
+        </label>
+      </div>
+
+      <div className="deliv__preview">
+        <div className="deliv__preview-top">
+          <span className="deliv__bot-ava" aria-hidden="true">
+            A
+          </span>
+          <div>
+            <b>Альфа-Бизнес Радар</b>
+            <div className="small muted">
+              Превью утреннего сообщения в {draft.briefTime}
+            </div>
+          </div>
+        </div>
+        <div className="deliv__msg">
+          <div className="deliv__msg-title">
+            ☀️ Утренний радар для «{short(compName, 38)}»
+          </div>
+          {riskIdx !== null && (
+            <div className="small muted" style={{ marginBottom: 6 }}>
+              Индекс риска за период: <b>{riskIdx}/100</b>
+            </div>
+          )}
+          <ol className="deliv__msg-list">
+            {topItems.length ? (
+              topItems.map((it) => (
+                <li key={it.event.id}>
+                  <b>
+                    {it.impact === "risk"
+                      ? "🔴"
+                      : it.impact === "opportunity"
+                      ? "🟢"
+                      : "⚪"}{" "}
+                    {short(unent(it.event.title), 78)}
+                  </b>
+                  <span className="muted"> ({it.relevance}/100)</span>
+                </li>
+              ))
+            ) : (
+              <li>Критичных событий за последние сутки не зафиксировано.</li>
+            )}
+          </ol>
+          <div className="deliv__msg-cta">Открыть полный разбор в Альфа-Бизнесе →</div>
+        </div>
+      </div>
+
+      <div className="req-btns">
+        <button
+          className="btn btn--ghost"
+          type="button"
+          disabled={!draft.telegramEnabled && !draft.emailEnabled}
+          onClick={handleTestSend}
+        >
+          <Send size={14} aria-hidden="true" />
+          <span>Отправить тест (демо)</span>
+        </button>
+        <button className="btn" type="button" onClick={handleSave}>
+          Сохранить
+        </button>
+      </div>
+    </div>
+  );
 };
 
 const SCENARIO_STATUS: Record<string, [string, string]> = {
@@ -314,7 +907,9 @@ const CounterpartyDrawerContent: React.FC<{
 export const GlobalDrawer: React.FC = () => {
   const queryClient = useQueryClient();
   const drawer = useAppStore((s) => s.drawer);
+  const openDrawer = useAppStore((s) => s.openDrawer);
   const closeDrawer = useAppStore((s) => s.closeDrawer);
+  const deliveryPrefs = useAppStore((s) => s.deliveryPrefs);
   const openChat = useAppStore((s) => s.openChat);
   const me = useAppStore((s) => s.me);
   const role = useAppStore((s) => s.role);
@@ -530,6 +1125,22 @@ export const GlobalDrawer: React.FC = () => {
               )}.`
             : ""}
         </p>
+        <div style={{ marginTop: 14 }}>
+          <button
+            className="btn btn--small"
+            type="button"
+            onClick={() =>
+              openDrawer({
+                kind: "profile_refine",
+                title: "Уточнить профиль бизнеса",
+                profileCompanyId: ci.companyId,
+              })
+            }
+          >
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            <span>Уточнить профиль бизнеса</span>
+          </button>
+        </div>
       </div>
     );
   };
@@ -541,11 +1152,40 @@ export const GlobalDrawer: React.FC = () => {
     const due = tasks
       .filter((x) => x.status !== "done" && x.due && daysTo(x.due) <= 3)
       .slice(0, 5);
+    const delivActive =
+      deliveryPrefs.telegramEnabled || deliveryPrefs.emailEnabled;
 
     return (
       <div>
         <div className="small muted">Альфа-Бизнес</div>
         <h2 id="drawerTitle">Уведомления</h2>
+        <div className="deliv__banner">
+          <div>
+            <b>Telegram и почта (демо)</b>
+            <div className="small muted">
+              {delivActive
+                ? `Утренняя сводка в ${deliveryPrefs.briefTime}${
+                    deliveryPrefs.telegramEnabled
+                      ? `, Telegram ${deliveryPrefs.telegramHandle}`
+                      : ""
+                  }`
+                : "Настройте утренний брифинг и срочные риски"}
+            </div>
+          </div>
+          <button
+            className="btn btn--ghost btn--small"
+            type="button"
+            onClick={() =>
+              openDrawer({
+                kind: "delivery",
+                title: "Telegram и почта",
+              })
+            }
+          >
+            <Mail size={14} aria-hidden="true" />
+            <span>Настроить</span>
+          </button>
+        </div>
         {perm === "default" && (
           <p>
             <button
@@ -820,6 +1460,12 @@ export const GlobalDrawer: React.FC = () => {
           {drawer.kind === "notifications" && renderNotifications()}
           {drawer.kind === "bank_request" && renderBankRequest()}
           {drawer.kind === "scenario" && <ScenarioDrawerContent />}
+          {drawer.kind === "profile_refine" && (
+            <ProfileRefineDrawerContent
+              companyId={drawer.profileCompanyId || useAppStore.getState().companyId}
+            />
+          )}
+          {drawer.kind === "delivery" && <DeliveryDrawerContent />}
           {drawer.kind === "counterparty" && drawer.counterparty && (
             <CounterpartyDrawerContent
               companyId={drawer.counterparty.companyId}

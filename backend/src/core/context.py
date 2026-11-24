@@ -14,15 +14,103 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import re
-from collections import Counter, defaultdict
+import threading
+from collections import Counter, OrderedDict, defaultdict
+from pathlib import Path
 from typing import Any, Optional
 
-from .data import DataStore, as_float, as_list, clean, flag, get_store
+from ..repositories.file_store import atomic_write_json
+from .data import RUNTIME_DIR, DataStore, as_float, as_list, clean, flag, get_store
 from .taxonomy import (
     BASIS_LABELS, load_factor_basis,
     FACTORS, ROLE_LENSES, SECTION_NAMES, okved_division, okved_section, sector_sensitivity,
 )
+
+logger = logging.getLogger("qleap.core.context")
+
+# Пользовательские уточнения профиля бизнеса («Уточнить профиль бизнеса»)
+OVERRIDES_FILE: Path = RUNTIME_DIR / "company_overrides.json"
+MAX_OVERRIDES_CACHE = 500
+_OVR_LOCK = threading.Lock()
+_OVR_CACHE: Optional[OrderedDict[str, dict]] = None
+
+KEY_COST_TO_FACTOR: dict[str, tuple[str, str]] = {
+    "logistics": ("logistics", "Логистика и перевозки"),
+    "metals": ("metals", "Сырьё и металлы"),
+    "energy_fuel": ("energy_fuel", "Топливо и электроэнергия"),
+    "labor": ("labor", "Кадры и ФОТ"),
+    "tax_burden": ("tax_burden", "Налоги и регуляторика"),
+    "import_costs": ("import_costs", "Импортное оборудование / комплектующие"),
+}
+
+
+def _load_overrides_map() -> OrderedDict[str, dict]:
+    global _OVR_CACHE
+    with _OVR_LOCK:
+        if _OVR_CACHE is None:
+            raw: dict[str, dict] = {}
+            if OVERRIDES_FILE.exists():
+                try:
+                    loaded = json.loads(OVERRIDES_FILE.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        raw = {str(k): v for k, v in loaded.items() if isinstance(v, dict)}
+                except (OSError, ValueError) as exc:
+                    logger.warning("Повреждён файл уточнений профиля %s: %s", OVERRIDES_FILE, exc)
+            _OVR_CACHE = OrderedDict(list(raw.items())[-MAX_OVERRIDES_CACHE:])
+        return _OVR_CACHE
+
+
+def get_profile_overrides(uid: str) -> dict[str, Any]:
+    """Возвращает сохранённые клиентом уточнения профиля компании (пустой dict, если не заданы)."""
+    data = _load_overrides_map()
+    with _OVR_LOCK:
+        hit = data.get(uid)
+        if hit is not None:
+            data.move_to_end(uid)
+            return dict(hit)
+    return {}
+
+
+def save_profile_overrides(uid: str, overrides: dict[str, Any]) -> dict[str, Any]:
+    """Сохраняет уточнения профиля компании на диск атомарно."""
+    cleaned: dict[str, Any] = {}
+    for bkey in ("has_credit", "floating_rate", "has_fts", "has_china_fts", "has_deposits"):
+        val = overrides.get(bkey)
+        if isinstance(val, bool):
+            cleaned[bkey] = val
+    pct = overrides.get("import_share_pct")
+    if isinstance(pct, (int, float)) and not isinstance(pct, bool):
+        cleaned["import_share_pct"] = max(0, min(100, int(round(pct))))
+    raw_costs = overrides.get("key_costs")
+    if isinstance(raw_costs, list):
+        costs = [str(c).strip() for c in raw_costs if str(c).strip() in KEY_COST_TO_FACTOR]
+        if costs:
+            cleaned["key_costs"] = sorted(set(costs))
+    note = str(overrides.get("note") or "").strip()[:300]
+    if note:
+        cleaned["note"] = note
+
+    data = _load_overrides_map()
+    with _OVR_LOCK:
+        if cleaned:
+            data[uid] = cleaned
+            data.move_to_end(uid)
+            while len(data) > MAX_OVERRIDES_CACHE:
+                data.popitem(last=False)
+        else:
+            data.pop(uid, None)
+        atomic_write_json(OVERRIDES_FILE, dict(data), indent=2)
+    return cleaned
+
+
+def reset_overrides_cache() -> None:
+    """Сбросить кеш уточнений (для тестов)."""
+    global _OVR_CACHE
+    with _OVR_LOCK:
+        _OVR_CACHE = None
 
 # Факторы, рост которых для покупателя означает удорожание поставок.
 COST_FACTORS = {
@@ -320,6 +408,74 @@ def build_context(uid: str, role: Optional[str] = None,
                        f"Компания группы {m} ({b.get('okved')}) чувствительна к фактору "
                        f"«{FACTORS[factor]['short']}»", ["GROUP_ID", "MAINOKVED_CODE"])
 
+    # ------------------------------------------------------------------ #
+    # 8. Пользовательские уточнения профиля («Уточнить профиль бизнеса»)
+    # ------------------------------------------------------------------ #
+    user_overrides = get_profile_overrides(uid)
+    eff_fts = bool(fts)
+    eff_china = any("Китай" in c for c in countries)
+    eff_credit = flag(r.get("CL_PRODUCT_LOA_MARK")) or flag(r.get("CL_PRODUCT_LEA_MARK"))
+    eff_floating = False
+    eff_deposits = flag(r.get("CL_PRODUCT_DEP_MARK"))
+    eff_countries = list(countries)
+
+    if user_overrides:
+        if "has_credit" in user_overrides:
+            eff_credit = bool(user_overrides["has_credit"])
+            if eff_credit:
+                eb.add("key_rate", 0.72, -1, "user_profile",
+                       "Клиент подтвердил наличие кредитов / лизинга (в т.ч. в других банках)", ["USER_PROFILE"])
+                features.append({"key": "user_credit", "label": "Кредиты и лизинг (уточнено)",
+                                 "value": "Подтверждено клиентом", "source": "USER_PROFILE"})
+        if user_overrides.get("floating_rate"):
+            eff_credit = True
+            eff_floating = True
+            eb.add("key_rate", 0.85, -1, "user_profile",
+                   "Клиент указал наличие кредитов с плавающей ставкой: высокая чувствительность к ключевой ставке ЦБ",
+                   ["USER_PROFILE"])
+            features.append({"key": "user_floating_rate", "label": "Плавающая ставка (уточнено)",
+                             "value": "Есть долг с плавающей ставкой", "source": "USER_PROFILE"})
+        if "has_fts" in user_overrides:
+            eff_fts = bool(user_overrides["has_fts"])
+        if "has_china_fts" in user_overrides:
+            eff_china = bool(user_overrides["has_china_fts"])
+            if eff_china:
+                eff_fts = True
+                if not any("Китай" in c for c in eff_countries):
+                    eff_countries.append("Китай")
+        import_pct = user_overrides.get("import_share_pct")
+        if eff_fts and (user_overrides.get("has_fts") or user_overrides.get("has_china_fts") or (import_pct or 0) > 0):
+            scale = 0.55 + 0.35 * min(1.0, (import_pct or 25) / 60.0)
+            pct_txt = f" (оценка доли импорта ~{import_pct}%)" if import_pct else ""
+            eb.add("import_costs", round(scale, 2), -1, "user_profile",
+                   f"Клиент подтвердил импорт / ВЭД-закупки{pct_txt}", ["USER_PROFILE"])
+            eb.add("fx_rub", round(scale * 0.85, 2), -1, "user_profile",
+                   f"Валютная чувствительность закупок (подтверждено клиентом{pct_txt})", ["USER_PROFILE"])
+            features.append({"key": "user_fts", "label": "ВЭД и импорт (уточнено)",
+                             "value": f"Подтверждено клиентом{pct_txt}", "source": "USER_PROFILE"})
+        if eff_china and user_overrides.get("has_china_fts"):
+            eb.add("fx_cny", 0.78, -1, "user_profile",
+                   "Клиент подтвердил расчёты с поставщиками из Китая / в юанях", ["USER_PROFILE"])
+            features.append({"key": "user_china", "label": "Расчёты с Китаем (уточнено)",
+                             "value": "Подтверждено клиентом (CNY)", "source": "USER_PROFILE"})
+        if "has_deposits" in user_overrides:
+            eff_deposits = bool(user_overrides["has_deposits"])
+            if eff_deposits:
+                eb.add("key_rate", 0.45, +1, "user_profile",
+                       "Клиент указал наличие свободной ликвидности / депозитов", ["USER_PROFILE"])
+        for ck in user_overrides.get("key_costs") or []:
+            if ck in KEY_COST_TO_FACTOR:
+                fcode, flabel = KEY_COST_TO_FACTOR[ck]
+                eb.add(fcode, 0.58, -1, "user_profile",
+                       f"Ключевая статья затрат по данным клиента: «{flabel}»", ["USER_PROFILE"])
+        if user_overrides.get("key_costs"):
+            labels = [KEY_COST_TO_FACTOR[c][1] for c in user_overrides["key_costs"] if c in KEY_COST_TO_FACTOR]
+            features.append({"key": "user_costs", "label": "Ключевые статьи затрат (уточнено)",
+                             "value": ", ".join(labels), "source": "USER_PROFILE"})
+        if user_overrides.get("note"):
+            features.append({"key": "user_note", "label": "Уточнение клиента",
+                             "value": user_overrides["note"], "source": "USER_PROFILE"})
+
     exposures = eb.build()
 
     # Канал "собственник" — если у банка есть достоверные данные
@@ -353,15 +509,18 @@ def build_context(uid: str, role: Optional[str] = None,
             "is_large_business": bool(r.get("is_large_business")),
             "large_basis": clean(r.get("large_basis")),
             "products": products,
-            "fts_countries": countries,
+            "fts_countries": eff_countries,
+            "user_overrides": user_overrides,
+            "has_user_overrides": bool(user_overrides),
             "profile_flags": {
-                "has_fts": bool(fts),
-                "has_china_fts": any("Китай" in c for c in countries),
+                "has_fts": eff_fts,
+                "has_china_fts": eff_china,
                 "fts_role_assumed": fts_role_assumed,
                 "has_loan": flag(r.get("CL_PRODUCT_LOA_MARK")),
                 "has_leasing": flag(r.get("CL_PRODUCT_LEA_MARK")),
-                "has_credit": flag(r.get("CL_PRODUCT_LOA_MARK")) or flag(r.get("CL_PRODUCT_LEA_MARK")),
-                "has_deposits": flag(r.get("CL_PRODUCT_DEP_MARK")),
+                "has_credit": eff_credit,
+                "floating_rate": eff_floating,
+                "has_deposits": eff_deposits,
                 "has_factoring": flag(r.get("FACTORING_MARK")),
                 "has_guarantees": flag(r.get("CL_PRODUCT_GAR_MARK")),
                 "has_zpp": flag(r.get("CL_PRODUCT_ZPP_MARK")),

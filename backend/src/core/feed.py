@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections import Counter, OrderedDict
@@ -25,6 +26,109 @@ FEED_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published"
 PORTFOLIO_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "is_synthetic", "factors")
 
 
+_STORY_STOPWORDS = frozenset({
+    "россии", "россия", "российск", "бизнес", "компан", "рынок", "рынка", "рынке",
+    "рублей", "рубля", "году", "года", "может", "могут", "стало", "после", "также",
+    "через", "более", "менее", "около", "между", "новых", "новые", "новый", "новая",
+    "сообщил", "заявил", "назвал", "оценил", "рассказал", "объяснил", "предупред",
+})
+_STORY_ANCHORS = (
+    "ключев", "цб", "юан", "доллар", "евро", "ндс", "пошлин", "утильсбор",
+    "нефт", "газ", "ипотек", "санкц", "инфляц", "офз", "тариф", "логист",
+    "зарплат", "кадр", "топлив", "бензин", "металл", "сталь", "зерн", "импорт", "экспорт",
+)
+
+
+def _story_tokens(title: str) -> set[str]:
+    words = re.findall(r"[а-яёa-z]{4,}", (title or "").lower())
+    out = set()
+    for w in words:
+        stem = w[:6]
+        if w not in _STORY_STOPWORDS and stem not in _STORY_STOPWORDS:
+            out.add(stem)
+    return out
+
+
+def _story_anchors(title: str) -> set[str]:
+    low = (title or "").lower()
+    return {a for a in _STORY_ANCHORS if a in low}
+
+
+def _primary_factor(item: dict) -> Optional[str]:
+    ev = item.get("event") or {}
+    fs = ev.get("factors") or []
+    return fs[0]["factor"] if fs else None
+
+
+def _attach_living_stories(selected: list[dict], max_per_story: int = 5) -> tuple[list[dict], int]:
+    """Склеивает развивающиеся новости по одному сюжету в «Живой сюжет» с хронологией обновлений."""
+    if len(selected) < 2:
+        return selected, 0
+
+    meta = []
+    for x in selected:
+        title = (x.get("event") or {}).get("title") or ""
+        meta.append((_primary_factor(x), _story_tokens(title), _story_anchors(title)))
+
+    used = [False] * len(selected)
+    out: list[dict] = []
+    merged_count = 0
+
+    for i, head in enumerate(selected):
+        if used[i]:
+            continue
+        used[i] = True
+        f_i, tok_i, anc_i = meta[i]
+        group = [head]
+        if f_i:
+            for j in range(i + 1, len(selected)):
+                if used[j] or len(group) >= max_per_story:
+                    continue
+                f_j, tok_j, anc_j = meta[j]
+                if f_j != f_i:
+                    continue
+                inter = tok_i & tok_j
+                union = tok_i | tok_j
+                jacc = (len(inter) / len(union)) if union else 0.0
+                if len(inter) >= 2 or jacc >= 0.18 or bool(anc_i & anc_j):
+                    used[j] = True
+                    group.append(selected[j])
+
+        if len(group) > 1:
+            merged_count += len(group) - 1
+            ordered = sorted(group, key=lambda x: str((x.get("event") or {}).get("published") or ""), reverse=True)
+            newest = ordered[0]["event"]
+            prev = ordered[1]["event"]
+            factor_label = (FACTORS.get(f_i) or {}).get("short") or f_i
+            delta_txt = (
+                f"Новое по теме «{factor_label}»: {newest.get('title', '')[:120]}"
+                if newest["id"] != head["event"]["id"]
+                else f"Развитие сюжета ({len(ordered)} соб.): ранее — {prev.get('title', '')[:100]}"
+            )
+            head = {
+                **head,
+                "story": {
+                    "topic": factor_label,
+                    "count": len(ordered),
+                    "latest_at": newest.get("published"),
+                    "delta": delta_txt,
+                    "updates": [
+                        {
+                            "id": it["event"]["id"],
+                            "title": it["event"]["title"],
+                            "published": it["event"].get("published"),
+                            "source_tag": it["event"].get("source_tag"),
+                            "relevance": it["relevance"],
+                            "impact": it["impact"],
+                        }
+                        for it in ordered
+                    ],
+                },
+            }
+        out.append(head)
+    return out, merged_count
+
+
 def company_feed(
     company_id: str,
     role: str,
@@ -34,9 +138,10 @@ def company_feed(
     *,
     include_weak: bool = False,
     feedback_prefs: Optional[dict] = None,
+    collapse_stories: bool = True,
 ) -> dict:
     """Лента компании за период: серверный финальный отбор (порог WEAK_RELEVANCE, скрытия, обратная связь),
-    события по убыванию значимости, индикатор риска, сводные счётчики."""
+    группировка «Живых сюжетов», события по убыванию значимости, индикатор риска, сводные счётчики."""
     ctx = build_context(company_id, role=role)
     all_ev = all_events(include_demo=demo)
     now = now_utc()
@@ -57,6 +162,11 @@ def company_feed(
             filtered_weak += 1
             continue
         selected.append(x)
+
+    stories_merged = 0
+    if collapse_stories:
+        selected, stories_merged = _attach_living_stories(selected)
+
     for i, item in enumerate(selected, 1):
         item["rank"] = i
 
@@ -78,12 +188,14 @@ def company_feed(
             "min_relevance": 0 if include_weak else WEAK_RELEVANCE,
             "filtered_weak": filtered_weak,
             "filtered_hidden": filtered_hidden,
+            "stories_merged": stories_merged,
             "feedback_samples": int((feedback_prefs or {}).get("samples") or 0),
         },
         "summary": {
             "total_events": len(events),
             "weak": sum(1 for x in ranked_all if x["relevance"] < WEAK_RELEVANCE),
             "merged_duplicates": sum(1 for e in events if e.get("duplicate_of")),
+            "stories_merged": stories_merged,
             "relevant": sum(1 for x in selected if x["relevance"] >= STRONG_RELEVANCE),
             "risks": impacts.get("risk", 0),
             "opportunities": impacts.get("opportunity", 0),

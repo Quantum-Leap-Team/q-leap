@@ -8,11 +8,13 @@ import {
   Eye,
   FileText,
   Info,
+  Layers,
   MoreHorizontal,
   Play,
   RefreshCw,
   RotateCcw,
   Search,
+  Send,
   SlidersHorizontal,
   Star,
   X,
@@ -98,6 +100,7 @@ export const RadarPage: React.FC = () => {
   const setStatus = useAppStore((s) => s.setStatus);
   const checkNewRisks = useAppStore((s) => s.checkNewRisks);
   const openDrawer = useAppStore((s) => s.openDrawer);
+  const deliveryPrefs = useAppStore((s) => s.deliveryPrefs);
   const showToast = useAppStore((s) => s.showToast);
   const addNote = useAppStore((s) => s.addNote);
   const setQuickScore = useAppStore((s) => s.setQuickScore);
@@ -106,6 +109,9 @@ export const RadarPage: React.FC = () => {
   const [openFilterMenu, setOpenFilterMenu] = useState<
     "category" | "period" | null
   >(null);
+  const [expandedStories, setExpandedStories] = useState<
+    Record<string, boolean>
+  >({});
   const [ownText, setOwnText] = useState("");
   const [ownSubmitting, setOwnSubmitting] = useState(false);
   const [ownResult, setOwnResult] = useState("");
@@ -504,6 +510,50 @@ export const RadarPage: React.FC = () => {
                   <span className="muted small">
                     {String(lastAt).slice(11, 16)}
                   </span>
+                )}
+              </button>
+
+              <button
+                className="menu__item"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  openDrawer({
+                    kind: "profile_refine",
+                    title: "Уточнить профиль бизнеса",
+                    profileCompanyId: companyId,
+                  });
+                }}
+              >
+                <span className="menu__item-main">
+                  <SlidersHorizontal size={15} aria-hidden="true" />
+                  Уточнить профиль бизнеса
+                </span>
+                {c.has_user_overrides && (
+                  <span className="muted small">уточнено</span>
+                )}
+              </button>
+
+              <button
+                className="menu__item"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  openDrawer({
+                    kind: "delivery",
+                    title: "Telegram и почта",
+                  });
+                }}
+              >
+                <span className="menu__item-main">
+                  <Send size={15} aria-hidden="true" />
+                  Telegram и почта (демо)
+                </span>
+                {(deliveryPrefs.telegramEnabled ||
+                  deliveryPrefs.emailEnabled) && (
+                  <span className="muted small">{deliveryPrefs.briefTime}</span>
                 )}
               </button>
 
@@ -1140,6 +1190,95 @@ export const RadarPage: React.FC = () => {
                       </a>
                       <div className="item__why">{whyLine(x)}</div>
 
+                      {x.story && x.story.count > 1 && (
+                        <div
+                          className="story-box"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className={`story-box__toggle ${
+                              expandedStories[ev.id] ? "is-open" : ""
+                            }`}
+                            aria-expanded={Boolean(expandedStories[ev.id])}
+                            onClick={() =>
+                              setExpandedStories((prev) => ({
+                                ...prev,
+                                [ev.id]: !prev[ev.id],
+                              }))
+                            }
+                          >
+                            <span className="story-box__badge">
+                              <Layers size={12} aria-hidden="true" />
+                              Живой сюжет
+                            </span>
+                            <span className="story-box__cnt">
+                              {x.story.count}{" "}
+                              {plural(
+                                x.story.count,
+                                "обновление",
+                                "обновления",
+                                "обновлений"
+                              )}
+                            </span>
+                            <span className="story-box__delta">
+                              {short(unent(x.story.delta), 96)}
+                            </span>
+                            <ChevronDown
+                              size={14}
+                              className="story-box__chev"
+                              aria-hidden="true"
+                            />
+                          </button>
+
+                          {expandedStories[ev.id] && (
+                            <ol className="story-tl">
+                              {x.story.updates.map((u, uIdx) => (
+                                <li
+                                  key={u.id}
+                                  className={`story-tl__item ${
+                                    uIdx === 0 ? "is-latest" : ""
+                                  }`}
+                                >
+                                  <span
+                                    className={`story-tl__dot story-tl__dot--${
+                                      u.impact === "risk"
+                                        ? "risk"
+                                        : u.impact === "opportunity"
+                                        ? "opp"
+                                        : "watch"
+                                    }`}
+                                    aria-hidden="true"
+                                  />
+                                  <div className="story-tl__body">
+                                    <div className="story-tl__meta">
+                                      <span>{fmtDate(u.published)}</span>
+                                      {u.source_tag && (
+                                        <span>{u.source_tag}</span>
+                                      )}
+                                      {uIdx === 0 && (
+                                        <span className="story-tl__new">
+                                          Новое
+                                        </span>
+                                      )}
+                                    </div>
+                                    <a
+                                      className="story-tl__link"
+                                      href={`#/event/${u.id}`}
+                                    >
+                                      {unent(u.title)}
+                                    </a>
+                                  </div>
+                                  <span className="story-tl__score">
+                                    {u.relevance}
+                                  </span>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                        </div>
+                      )}
+
                       <div className="item__foot">
                         <div className="chips">
                           <ModelImportanceChip
@@ -1308,6 +1447,82 @@ export const RadarPage: React.FC = () => {
           ) : (
             <>
               <RiskGauge risk={feed.risk} />
+
+              <section className="w radar-setup">
+                <div className="w__head">
+                  <h3>Настройка радара</h3>
+                </div>
+                <div className="radar-setup__list">
+                  <button
+                    type="button"
+                    className="radar-setup__row"
+                    onClick={() =>
+                      openDrawer({
+                        kind: "profile_refine",
+                        title: "Уточнить профиль бизнеса",
+                        profileCompanyId: companyId,
+                      })
+                    }
+                  >
+                    <span className="radar-setup__ico">
+                      <SlidersHorizontal size={16} aria-hidden="true" />
+                    </span>
+                    <span className="radar-setup__txt">
+                      <b>Уточнить профиль бизнеса</b>
+                      <small>
+                        {c.has_user_overrides
+                          ? "Уточнено вами — скоринг пересчитан"
+                          : "Кредиты, импорт, Китай, статьи затрат"}
+                      </small>
+                    </span>
+                    <span
+                      className={`radar-setup__pill ${
+                        c.has_user_overrides ? "is-on" : ""
+                      }`}
+                    >
+                      {c.has_user_overrides ? "Уточнено" : "Настроить"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="radar-setup__row"
+                    onClick={() =>
+                      openDrawer({
+                        kind: "delivery",
+                        title: "Telegram и почта",
+                      })
+                    }
+                  >
+                    <span className="radar-setup__ico radar-setup__ico--tg">
+                      <Send size={15} aria-hidden="true" />
+                    </span>
+                    <span className="radar-setup__txt">
+                      <b>Telegram и почта</b>
+                      <small>
+                        {deliveryPrefs.telegramEnabled ||
+                        deliveryPrefs.emailEnabled
+                          ? `Утренняя сводка в ${deliveryPrefs.briefTime} (демо)`
+                          : "Утренняя сводка и срочные риски"}
+                      </small>
+                    </span>
+                    <span
+                      className={`radar-setup__pill ${
+                        deliveryPrefs.telegramEnabled ||
+                        deliveryPrefs.emailEnabled
+                          ? "is-on"
+                          : ""
+                      }`}
+                    >
+                      {deliveryPrefs.telegramEnabled ||
+                      deliveryPrefs.emailEnabled
+                        ? "Вкл"
+                        : "Демо"}
+                    </span>
+                  </button>
+                </div>
+              </section>
+
               <BankStoriesWidget ctx={ctx} />
             </>
           )}

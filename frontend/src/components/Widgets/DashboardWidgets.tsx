@@ -272,7 +272,7 @@ export const BankStoriesWidget: React.FC<{
     <section className="w">
       <div className="w__head">
         <h3>Позиция Альфа-Банка</h3>
-        <a href="#/search" aria-label="Вся аналитика">
+        <a href="#/forecasts" aria-label="Все прогнозы банка">
           ›
         </a>
       </div>
