@@ -533,19 +533,6 @@ export const PeriodBriefPanel: React.FC<{
             <h2>{unent(brief.headline)}</h2>
           </div>
           <span className="brief__side">
-            <span
-              className={`brief__mode ${brief.mode === "llm" ? "is-llm" : ""}`}
-              title={
-                brief.usage?.error ||
-                `Модель ${brief.usage?.model || "—"}, ${
-                  brief.usage?.elapsed_sec || 0
-                } с, ${brief.usage?.cost_rub || 0} ₽${
-                  brief.usage?.cached ? " (из кеша)" : ""
-                }`
-              }
-            >
-              {brief.mode === "llm" ? "AI-синтез" : "Правила, без LLM"}
-            </span>
             {onRadar && (
               <button
                 className="btn btn--ghost btn--small"
@@ -557,8 +544,6 @@ export const PeriodBriefPanel: React.FC<{
             )}
           </span>
         </div>
-
-        <AiDisclaimer compact />
 
         <p className="brief__overview">{unent(brief.overview)}</p>
 
@@ -683,11 +668,7 @@ export const PeriodBriefPanel: React.FC<{
 
         <div className="brief__foot">
           <span className="small muted">
-            Событий в окне: {brief.counts?.in_window || 0}, в сводку отобрано{" "}
-            {brief.counts?.considered || 0}.{" "}
-            {brief.dropped_unsupported
-              ? `Отброшено утверждений без источника: ${brief.dropped_unsupported}.`
-              : ""}
+            Проанализировано значимых событий: {brief.counts?.considered || 0}
           </span>
           <span
             className="no-print"
@@ -707,7 +688,7 @@ export const PeriodBriefPanel: React.FC<{
                 type="button"
                 onClick={onRebuild}
               >
-                Пересобрать
+                Обновить
               </button>
             )}
             <a
@@ -718,6 +699,9 @@ export const PeriodBriefPanel: React.FC<{
               Скачать PDF
             </a>
           </span>
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <AiDisclaimer compact />
         </div>
       </div>
     </div>

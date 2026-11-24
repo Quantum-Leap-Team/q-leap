@@ -289,6 +289,51 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
         self.assertEqual(grouped[0]["story"]["count"], 2)
         self.assertEqual(grouped[0]["story"]["updates"][0]["id"], "e2")
 
+    def test_taxonomy_upgrades_domains_cyber_compliance_fuel_and_countries(self):
+        from backend.src.core.events import classify
+        from backend.src.core.ranking import score_event
+        from backend.src.core.taxonomy import FACTOR_DOMAINS, FACTORS
+
+        # 1. Двухуровневая иерархия доменов
+        self.assertGreaterEqual(len(FACTOR_DOMAINS), 5)
+        for fid, meta in FACTORS.items():
+            self.assertIn(meta.get("domain"), FACTOR_DOMAINS, f"Фактор {fid} без корректного domain")
+
+        # 2. Кибератака/утечка — это cyber_risk (риск), а не digital (возможность!)
+        ev_cyber = classify("Массовая кибератака и утечка персональных данных грозит оборотным штрафом")
+        cyber_factors = [f["factor"] for f in ev_cyber["factors"]]
+        self.assertIn("cyber_risk", cyber_factors)
+        self.assertNotIn("digital", cyber_factors)
+
+        # 3. Комплаенс и маркировка «Честный ЗНАК»
+        ev_comp = classify("В России вводится обязательная маркировка товаров Честный ЗНАК для новой категории")
+        self.assertIn("compliance_legal", [f["factor"] for f in ev_comp["factors"]])
+
+        # 4. Дизельное топливо не задваивает oil_gas
+        ev_fuel = classify("Цены на дизельное топливо и бензин на бирже выросли на 9%")
+        fuel_factors = [f["factor"] for f in ev_fuel["factors"]]
+        self.assertIn("energy_fuel", fuel_factors)
+        self.assertNotIn("oil_gas", fuel_factors)
+
+        # 5. Динамическое сопоставление любой страны ВЭД (например, Турция)
+        ev_tr = classify("Банки Турции ужесточили проверки трансграничных платежей за импорт")
+        self.assertIn("Турция", ev_tr["countries"])
+        mock_ctx = {
+            "company": {
+                "id": "U_TR",
+                "okved_code": "46.90",
+                "okved": "Оптовая торговля",
+                "section": "G",
+                "fts_countries": ["Турция"],
+                "group": {"members": []},
+            },
+            "exposures": [],
+            "counterparties": {"suppliers": [], "customers": []},
+        }
+        sc = score_event(mock_ctx, ev_tr)
+        self.assertTrue(any(r["type"] == "country" for r in sc["reasons"]))
+        self.assertTrue(sc["specific"])
+
 
 if __name__ == "__main__":
     unittest.main()

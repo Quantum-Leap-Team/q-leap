@@ -31,6 +31,15 @@
   fx_regulation   +1 = валютное регулирование и контроль расчётов по ВЭД жёстче
   competition     +1 = конкуренция и антимонопольное давление сильнее (маркетплейсы, цены)
   digital         +1 = больше цифровизации, ИТ-льгот и импортозамещения ПО
+  cyber_risk      +1 = кибератаки, сбои ИТ-инфраструктуры, утечки ПДн и оборотные штрафы выше
+  compliance_legal +1 = требования маркировки («Честный ЗНАК»), 115-ФЗ, проверки и штрафы жёстче
+
+Иерархия доменов (5 верхних групп, по аналогии с RavenPack / Bloomberg):
+  finance               Финансы и долг
+  ved_fx                Валюта и ВЭД
+  demand_market         Спрос и рынки
+  costs_commodities     Издержки и сырьё
+  regulation_compliance Регуляторика и комплаенс
 
 Отраслевые веса — экспертная разметка команды по разделам ОКВЭД2
 (явно помечается в интерфейсе как «модель команды», а не как позиция банка).
@@ -38,34 +47,55 @@
 
 from __future__ import annotations
 
+FACTOR_DOMAINS: dict[str, dict[str, str]] = {
+    "finance": {"label": "Финансы и долг", "short": "Финансы"},
+    "ved_fx": {"label": "Валюта и ВЭД", "short": "ВЭД и валюта"},
+    "demand_market": {"label": "Спрос и рынки", "short": "Спрос и рынки"},
+    "costs_commodities": {"label": "Издержки и сырьё", "short": "Издержки и сырьё"},
+    "regulation_compliance": {"label": "Регуляторика и комплаенс", "short": "Регуляторика"},
+}
+
 FACTORS: dict[str, dict] = {
-    "key_rate": {"label": "Ключевая ставка и стоимость кредита", "short": "Ставка"},
-    "fx_rub": {"label": "Курс рубля к доллару/евро", "short": "Курс USD/EUR"},
-    "fx_cny": {"label": "Курс юаня и расчёты с Китаем", "short": "Юань"},
-    "import_costs": {"label": "Стоимость и доступность импорта", "short": "Импорт"},
-    "export_access": {"label": "Экспортная выручка и доступ к рынкам", "short": "Экспорт"},
-    "consumer_demand": {"label": "Потребительский спрос", "short": "Спрос"},
-    "inflation": {"label": "Инфляция и рост издержек", "short": "Инфляция"},
-    "labor": {"label": "Рынок труда и фонд оплаты труда", "short": "Кадры/ФОТ"},
-    "oil_gas": {"label": "Цены на нефть и газ", "short": "Нефть/газ"},
-    "metals": {"label": "Цены на металлы", "short": "Металлы"},
-    "agri": {"label": "Цены на агро- и продовольственное сырьё", "short": "Агро"},
-    "gold": {"label": "Цены на золото", "short": "Золото"},
-    "construction": {"label": "Строительство и ипотека", "short": "Стройка"},
-    "budget": {"label": "Госрасходы и госзаказ", "short": "Госрасходы"},
-    "tax_burden": {"label": "Налоговая нагрузка и пошлины", "short": "Налоги"},
-    "sanctions": {"label": "Санкции и внешние ограничения", "short": "Санкции"},
-    "bond_market": {"label": "Долговой рынок и доходности ОФЗ", "short": "Облигации"},
-    "fin_regulation": {"label": "Регулирование финансового рынка", "short": "Регулирование"},
-    "logistics": {"label": "Логистика и перевозки", "short": "Логистика"},
-    "economic_growth": {"label": "Темпы роста экономики", "short": "Рост ВВП"},
-    "pharma_regulation": {"label": "Регулирование лекарств и медизделий (цены, закупки)", "short": "Фарма-регулирование"},
-    "tariffs": {"label": "Тарифы естественных монополий (энергия, ЖКХ, железная дорога)", "short": "Тарифы"},
-    "energy_fuel": {"label": "Цены на топливо и электроэнергию", "short": "Топливо и энергия"},
-    "localization": {"label": "Локализация производства и импортозамещение", "short": "Локализация"},
-    "fx_regulation": {"label": "Валютное регулирование и расчёты по ВЭД", "short": "Валютный контроль"},
-    "competition": {"label": "Конкуренция и антимонопольное регулирование (маркетплейсы, цены)", "short": "Конкуренция"},
-    "digital": {"label": "Цифровизация, ИТ-льготы и импортозамещение ПО", "short": "ИТ и цифра"},
+    "key_rate": {"label": "Ключевая ставка и стоимость кредита", "short": "Ставка", "domain": "finance"},
+    "fx_rub": {"label": "Курс рубля к доллару/евро", "short": "Курс USD/EUR", "domain": "ved_fx"},
+    "fx_cny": {"label": "Курс юаня и расчёты с Китаем", "short": "Юань", "domain": "ved_fx"},
+    "import_costs": {"label": "Стоимость и доступность импорта", "short": "Импорт", "domain": "ved_fx"},
+    "export_access": {"label": "Экспортная выручка и доступ к рынкам", "short": "Экспорт", "domain": "ved_fx"},
+    "consumer_demand": {"label": "Потребительский спрос", "short": "Спрос", "domain": "demand_market"},
+    "inflation": {"label": "Инфляция и рост издержек", "short": "Инфляция", "domain": "finance"},
+    "labor": {"label": "Рынок труда и фонд оплаты труда", "short": "Кадры/ФОТ", "domain": "costs_commodities"},
+    "oil_gas": {"label": "Цены на нефть и газ", "short": "Нефть/газ", "domain": "costs_commodities"},
+    "metals": {"label": "Цены на металлы", "short": "Металлы", "domain": "costs_commodities"},
+    "agri": {"label": "Цены на агро- и продовольственное сырьё", "short": "Агро", "domain": "costs_commodities"},
+    "gold": {"label": "Цены на золото", "short": "Золото", "domain": "costs_commodities"},
+    "construction": {"label": "Строительство и ипотека", "short": "Стройка", "domain": "demand_market"},
+    "budget": {"label": "Госрасходы и госзаказ", "short": "Госрасходы", "domain": "demand_market"},
+    "tax_burden": {"label": "Налоговая нагрузка и пошлины", "short": "Налоги", "domain": "regulation_compliance"},
+    "sanctions": {"label": "Санкции и внешние ограничения", "short": "Санкции", "domain": "ved_fx"},
+    "bond_market": {"label": "Долговой рынок и доходности ОФЗ", "short": "Облигации", "domain": "finance"},
+    "fin_regulation": {"label": "Регулирование финансового рынка", "short": "Регулирование", "domain": "finance"},
+    "logistics": {"label": "Логистика и перевозки", "short": "Логистика", "domain": "costs_commodities"},
+    "economic_growth": {"label": "Темпы роста экономики", "short": "Рост ВВП", "domain": "demand_market"},
+    "pharma_regulation": {"label": "Регулирование лекарств и медизделий (цены, закупки)", "short": "Фарма-регулирование", "domain": "regulation_compliance"},
+    "tariffs": {"label": "Тарифы естественных монополий (энергия, ЖКХ, железная дорога)", "short": "Тарифы", "domain": "costs_commodities"},
+    "energy_fuel": {"label": "Цены на топливо и электроэнергию", "short": "Топливо и энергия", "domain": "costs_commodities"},
+    "localization": {"label": "Локализация производства и импортозамещение", "short": "Локализация", "domain": "regulation_compliance"},
+    "fx_regulation": {"label": "Валютное регулирование и расчёты по ВЭД", "short": "Валютный контроль", "domain": "ved_fx"},
+    "competition": {"label": "Конкуренция и антимонопольное регулирование (маркетплейсы, цены)", "short": "Конкуренция", "domain": "demand_market"},
+    "digital": {"label": "Цифровизация, ИТ-льготы и импортозамещение ПО", "short": "ИТ и цифра", "domain": "demand_market"},
+    "cyber_risk": {"label": "Киберриски, сбои ИТ и утечки данных", "short": "Киберриски", "domain": "regulation_compliance"},
+    "compliance_legal": {"label": "Комплаенс, маркировка «Честный ЗНАК» и штрафы", "short": "Комплаенс", "domain": "regulation_compliance"},
+}
+
+# Страны-партнёры ВЭД для динамического сопоставления новостей с географией компании (FTS_COUNTRY_NAME / профиль).
+TRADE_COUNTRIES: dict[str, str] = {
+    "Китай": r"(?:Кита[йяею]|(?-i:\bКНР\b)|китайск\w*|юан\w*|(?-i:\bCNY\b))",
+    "Турция": r"(?:Турци[ияюе]|турецк\w*|лир[аыуе])",
+    "Казахстан": r"(?:Казахстан\w*|казахск\w*|тенге)",
+    "Беларусь": r"(?:Беларус\w*|Белорусси\w*|белорусск\w*)",
+    "ОАЭ": r"(?:(?-i:\bОАЭ\b)|Эмират\w*|Дуба[йяе]|дирхам\w*)",
+    "Индия": r"(?:Инди[ияюе]|индийск\w*|рупи[йяию])",
+    "Европа": r"(?:Евросоюз\w*|(?-i:\bЕС\b)|европейск\w*\s+(?:поставк|импорт|экспорт|санкц|рынк|пошлин))",
 }
 
 BASIS_LABELS = {
@@ -122,19 +152,19 @@ SECTION_SENSITIVITY: dict[str, dict[str, tuple[float, int]]] = {
 }
 # Новые факторы: добавляются к разделам отдельно, чтобы не переписывать экспертную таблицу выше.
 SECTION_SENSITIVITY_EXTRA: dict[str, dict[str, tuple[float, int]]] = {
-    "A": {"energy_fuel": (0.5, -1), "tariffs": (0.3, -1)},
-    "B": {"fx_regulation": (0.5, -1), "energy_fuel": (0.3, +1)},
-    "C": {"energy_fuel": (0.5, -1), "tariffs": (0.4, -1), "localization": (0.5, +1), "fx_regulation": (0.4, -1)},
-    "D": {"tariffs": (0.8, +1), "energy_fuel": (0.6, +1)},
+    "A": {"energy_fuel": (0.5, -1), "tariffs": (0.3, -1), "compliance_legal": (0.3, -1)},
+    "B": {"fx_regulation": (0.5, -1), "energy_fuel": (0.3, +1), "cyber_risk": (0.3, -1)},
+    "C": {"energy_fuel": (0.5, -1), "tariffs": (0.4, -1), "localization": (0.5, +1), "fx_regulation": (0.4, -1), "compliance_legal": (0.4, -1)},
+    "D": {"tariffs": (0.8, +1), "energy_fuel": (0.6, +1), "cyber_risk": (0.4, -1)},
     "E": {"tariffs": (0.6, +1)},
-    "F": {"tariffs": (0.3, -1), "energy_fuel": (0.3, -1), "localization": (0.3, +1)},
-    "G": {"competition": (0.5, -1), "fx_regulation": (0.5, -1), "localization": (0.4, -1), "pharma_regulation": (0.2, -1)},
-    "H": {"energy_fuel": (0.7, -1), "tariffs": (0.5, -1), "fx_regulation": (0.3, -1)},
-    "I": {"energy_fuel": (0.2, -1), "tariffs": (0.3, -1), "competition": (0.3, -1)},
-    "J": {"digital": (0.9, +1), "localization": (0.5, +1), "competition": (0.3, -1)},
-    "K": {"digital": (0.3, +1), "fx_regulation": (0.3, -1)},
-    "M": {"digital": (0.3, +1)},
-    "Q": {"pharma_regulation": (0.6, -1), "localization": (0.3, +1)},
+    "F": {"tariffs": (0.3, -1), "energy_fuel": (0.3, -1), "localization": (0.3, +1), "compliance_legal": (0.3, -1)},
+    "G": {"competition": (0.5, -1), "fx_regulation": (0.5, -1), "localization": (0.4, -1), "pharma_regulation": (0.2, -1), "compliance_legal": (0.6, -1), "cyber_risk": (0.3, -1)},
+    "H": {"energy_fuel": (0.7, -1), "tariffs": (0.5, -1), "fx_regulation": (0.3, -1), "cyber_risk": (0.3, -1)},
+    "I": {"energy_fuel": (0.2, -1), "tariffs": (0.3, -1), "competition": (0.3, -1), "compliance_legal": (0.5, -1)},
+    "J": {"digital": (0.9, +1), "localization": (0.5, +1), "competition": (0.3, -1), "cyber_risk": (0.7, -1), "compliance_legal": (0.4, -1)},
+    "K": {"digital": (0.3, +1), "fx_regulation": (0.3, -1), "cyber_risk": (0.7, -1), "compliance_legal": (0.6, -1)},
+    "M": {"digital": (0.3, +1), "cyber_risk": (0.4, -1), "compliance_legal": (0.4, -1)},
+    "Q": {"pharma_regulation": (0.6, -1), "localization": (0.3, +1), "compliance_legal": (0.4, -1)},
 }
 
 # Уточнения по 2-значным кодам (перекрывают/дополняют раздел).
@@ -252,8 +282,9 @@ FACTOR_PATTERNS: list[tuple[str, str]] = [
     (r"потребит\w* спрос|потреблени|розничн\w* продаж|оборот\w* розничн|потребительск\w* активн", "consumer_demand"),
     (r"инфляц|рост цен|цены вырос|ценов\w* давлен|дефляц", "inflation"),
     (r"рын\w* труда|безработиц|зарплат|дефицит кадр|занятост|(?-i:\bФОТ\b)|(?-i:\bМРОТ\b)|мигрант|трудов\w* миграц", "labor"),
+    # Сырая нефть и газ отдельно от розничных/оптовых цен на топливо (energy_fuel), чтобы не задваивать дизель/бензин.
     (r"цен\w* на (?:нефть|газ)|нефт\w* (?:подешев|подорож|цен|котировк)|Brent|Urals|(?-i:\bОПЕК\b)|добыч\w* (?:нефти|газа)|экспорт\w* (?:нефти|газа)|нефтепереработ|нефтегаз|газ\w* (?:цен|экспорт|поставк)|"
-     r"топлив|бензин|дизел|нефтепродукт|демпфер|(?-i:\bСПГ\b)", "oil_gas"),
+     r"нефтепродукт|демпфер|(?-i:\bСПГ\b)", "oil_gas"),
     (STEEL + r"|металл|\bпрокат|никел|алюмини|\bмед[ьи]\b|\bруд[аы]\b|железн\w* руд", "metals"),
     (r"зерн|пшениц|урожа|сахар(?!н\w* диабет)|(?<!не)продовольств|агропром|удобрени|засух|неурожа|посевн", "agri"),
     (GOLD, "gold"),
@@ -283,8 +314,13 @@ FACTOR_PATTERNS: list[tuple[str, str]] = [
     (r"антимонопол|(?-i:\bФАС\b)|комисси\w* маркетплейс|маркетплейс|штраф\w* за (?:сговор|монопол)|"
      r"злоупотреблен\w* доминир|демпинг|ценов\w* сговор", "competition"),
     (r"цифровизац|\bИТ-|IT-компани|аккредитованн\w* ИТ|льгот\w* для ИТ|отечественн\w* (?:ПО|софт)|"
-     r"реестр\w* (?:российск\w* )?(?:ПО|программн)|искусственн\w* интеллект|кибератак|утечк\w* (?:персональн\w* )?данн|"
+     r"реестр\w* (?:российск\w* )?(?:ПО|программн)|искусственн\w* интеллект|"
      r"облачн\w* (?:сервис|технолог|платформ|хранилищ|инфраструктур|вычислен|решени|провайдер)", "digital"),  # не «облачно»
+    (r"кибератак|утечк\w* (?:персональн\w* )?данн|(?-i:\bDDoS\b)|вирус\w*-шифровальщ|взлом\w* (?:инфраструктур|систем|баз\w* данн|сервер)|"
+     r"оборотн\w* штраф\w* за утечк|информационн\w* безопасност|сбо[йяе]\w* (?:ИТ|инфраструктур|связи|сервис)", "cyber_risk"),
+    (r"Честн\w* [Зз]нак|маркировк\w* (?:товар|продукц|одежд|обув|вод|молок|пив|табак|косметик|шин|игруш|стройматериал)|"
+     r"115-ФЗ|блокировк\w* сч[её]т|Роспотребнадзор|внепланов\w* проверк|моратори\w* на проверк|"
+     r"субсидиарн\w* ответственност|банкротств\w* (?:компан|контрагент|застройщик|поставщик)|оборотн\w* штраф", "compliance_legal"),
 ]
 
 # Фокус ролей (мультипликаторы веса факторов) и приоритет вопросов.
@@ -292,31 +328,33 @@ ROLE_LENSES: dict[str, dict] = {
     "ceo": {
         "label": "Генеральный директор",
         "weights": {"consumer_demand": 1.3, "sanctions": 1.3, "economic_growth": 1.3,
-                    "import_costs": 1.2, "export_access": 1.2, "budget": 1.2, "labor": 1.1},
+                    "import_costs": 1.2, "export_access": 1.2, "budget": 1.2, "labor": 1.1,
+                    "cyber_risk": 1.2, "compliance_legal": 1.2},
         "focus": "стратегия, спрос, конкурентная позиция, цепочки поставок",
     },
     "owner": {
         "label": "Собственник бизнеса",
         "weights": {"economic_growth": 1.3, "sanctions": 1.3, "gold": 1.3, "bond_market": 1.2,
-                    "key_rate": 1.1},
+                    "key_rate": 1.1, "compliance_legal": 1.2, "cyber_risk": 1.1},
         "focus": "стоимость бизнеса, риски капиталу, альтернативная доходность",
     },
     "cfo": {
         "label": "Финансовый директор",
         "weights": {"key_rate": 1.4, "fx_rub": 1.3, "fx_cny": 1.3, "bond_market": 1.3,
-                    "inflation": 1.2, "tax_burden": 1.2},
+                    "inflation": 1.2, "tax_burden": 1.2, "compliance_legal": 1.1},
         "focus": "стоимость фондирования, валютные риски, маржа, долговая нагрузка",
     },
     "treasurer": {
         "label": "Руководитель казначейства",
         "weights": {"key_rate": 1.5, "fx_rub": 1.4, "fx_cny": 1.4, "bond_market": 1.4,
-                    "fin_regulation": 1.2},
+                    "fin_regulation": 1.2, "fx_regulation": 1.3},
         "focus": "ликвидность, размещение средств, хеджирование, платёжные цепочки",
     },
     "accountant": {
         "label": "Главный бухгалтер",
-        "weights": {"tax_burden": 1.6, "fin_regulation": 1.3, "budget": 1.1, "fx_rub": 1.1},
-        "focus": "налоги, отчётность, валютный контроль, изменения регулирования",
+        "weights": {"tax_burden": 1.6, "compliance_legal": 1.5, "fin_regulation": 1.3,
+                    "budget": 1.1, "fx_rub": 1.1, "fx_regulation": 1.3},
+        "focus": "налоги, отчётность, маркировка, комплаенс, валютный контроль",
     },
 }
 

@@ -1,6 +1,20 @@
 import React, { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowUp,
+  ArrowUpRight,
+  CalendarPlus,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  MessageSquare,
+  Plus,
+  ShieldCheck,
+  ThumbsDown,
+  ThumbsUp,
+} from "lucide-react";
 import { api } from "../api/client";
 import type {
   BankRequestRecord,
@@ -10,16 +24,14 @@ import type {
   TaskRecord,
 } from "../types/api";
 import {
-  cap,
-  CHANNEL,
   CONF,
   dedupeFacts,
   EV_TYPE_LABELS,
   fmtDate,
   fmtDay,
   IMPACT,
+  isoNow,
   OWNER,
-  plusDays,
   safeUrl,
   SEV,
   short,
@@ -28,6 +40,12 @@ import {
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import {
+  ChatLogEntry,
+  ChatThread,
+  loadChatThreads,
+  saveChatThreads,
+} from "../components/Modals/FloatingChatAndTour";
+import {
   AiDisclaimer,
   getRefInfo,
   ImpactTag,
@@ -35,6 +53,17 @@ import {
   OriginTag,
   ScoreBadge,
 } from "../components/Widgets/Badges";
+
+interface InlineQaEntry {
+  id: string;
+  question: string;
+  answer?: string;
+  origin?: string;
+  evidence?: string[];
+  error?: string;
+  loading?: boolean;
+  t: string;
+}
 
 const STAGES = [
   "Загружаю профиль компании, группу и контрагентов",
@@ -62,20 +91,46 @@ function buildRequestDraft(
     lines.push(`Хотим обсудить продукт «${product}» в связи с этим.`);
   } else if (product) {
     lines.push(`Хотим обсудить раздел «${product}».`);
-  } else if (kind === "manager") {
-    lines.push("Хотим обсудить, что из продуктов банка поможет.");
-  } else if (kind === "callback") {
-    lines.push("Перезвоните, пожалуйста, в удобное время.");
+  } else {
+    lines.push("Хотим обсудить, что из инструментов банка поможет.");
   }
   return lines.join(" ");
+}
+
+function formatExecutiveCopy(d: InsightReport, compLabel: string): string {
+  const lines: string[] = [];
+  lines.push(`📌 ${unent(d.headline)}`);
+  lines.push(`Компания: ${compLabel} (${d.role_label || "руководитель"})`);
+  if (d.what_happened?.summary) {
+    lines.push(`\nСуть: ${unent(d.what_happened.summary)}`);
+  }
+  const topWhy = d.why_it_matters?.[0]?.text;
+  if (topWhy) {
+    lines.push(`Почему важно: ${unent(topWhy)}`);
+  }
+  const topRisk = d.consequences?.risks?.[0]?.text;
+  const topOpp = d.consequences?.opportunities?.[0]?.text;
+  if (topRisk) lines.push(`Риск: ${unent(topRisk)}`);
+  else if (topOpp) lines.push(`Возможность: ${unent(topOpp)}`);
+  const topBank = d.bank_view?.items?.[0]?.text;
+  if (topBank) lines.push(`Позиция Альфа-Банка: ${unent(topBank)}`);
+  const acts = (d.actions || []).filter((a) => !a.product).slice(0, 2);
+  if (acts.length) {
+    lines.push(
+      `Действия:\n` + acts.map((a) => `• ${unent(a.text)}`).join("\n")
+    );
+  }
+  return lines.join("\n");
 }
 
 export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   mode,
 }) => {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
   const setCompanyId = useAppStore((s) => s.setCompanyId);
   const role = useAppStore((s) => s.role);
@@ -86,12 +141,20 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   const setTasksAndRequests = useAppStore((s) => s.setTasksAndRequests);
   const addPendingInsight = useAppStore((s) => s.addPendingInsight);
   const openDrawer = useAppStore((s) => s.openDrawer);
+  const closeChat = useAppStore((s) => s.closeChat);
   const showToast = useAppStore((s) => s.showToast);
 
   const [stageIdx, setStageIdx] = useState(0);
   const [report, setReport] = useState<InsightReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [reminded, setReminded] = useState(false);
+
+  // Inline Q&A chat state
+  const [qaItems, setQaItems] = useState<InlineQaEntry[]>([]);
+  const [qaInput, setQaInput] = useState("");
+  const [qaBusy, setQaBusy] = useState(false);
 
   // What-If interactive state
   const [wiDebt, setWiDebt] = useState<number>(0);
@@ -100,20 +163,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   const [wiFx, setWiFx] = useState<number>(10);
   const [wiCov, setWiCov] = useState<number>(60);
 
-  // Follow-up Q&A state
-  const [askInput, setAskInput] = useState("");
-  const [askHistory, setAskHistory] = useState<
-    Array<{
-      q: string;
-      a?: { answer: string; origin?: string; evidence?: string[] };
-      loading?: boolean;
-      error?: string;
-    }>
-  >([]);
   const [feedbackRating, setFeedbackRating] = useState<number | null>(null);
-  const [remindedIndices, setRemindedIndices] = useState<Set<number>>(
-    new Set()
-  );
 
   // Stage animation timer while loading
   useEffect(() => {
@@ -132,9 +182,12 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     setLoading(true);
     setError("");
     setReport(null);
-    setAskHistory([]);
     setFeedbackRating(null);
-    setRemindedIndices(new Set());
+    setCopied(false);
+    setReminded(false);
+    setQaItems([]);
+    setQaInput("");
+    setQaBusy(false);
 
     const run = async () => {
       try {
@@ -218,11 +271,16 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     if (!ctx?.company) return;
     const rev = ctx.company.revenue || 0;
     const mln = (v: number) => Math.round(v / 1e6);
-    const hasCredit = (ctx.company.products || []).some((p) =>
-      /кредит|лизинг|овердрафт/i.test(p)
-    );
-    setWiDebt(hasCredit ? mln(rev * 0.15) : 0);
-    setWiImp((ctx.company.fts_countries || []).length ? mln(rev * 0.2) : 0);
+    const flags = (ctx.company.profile_flags || {}) as Record<string, boolean>;
+    const hasCredit =
+      Boolean(flags.has_credit) ||
+      (ctx.company.products || []).some((p) =>
+        /кредит|лизинг|овердрафт/i.test(p)
+      );
+    const hasFts =
+      Boolean(flags.has_fts) || (ctx.company.fts_countries || []).length > 0;
+    setWiDebt(hasCredit ? Math.max(20, mln(rev * 0.15)) : 0);
+    setWiImp(hasFts ? Math.max(20, mln(rev * 0.2)) : 0);
   }, [ctx]);
 
   if (loading) {
@@ -230,7 +288,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     return (
       <div>
         <a className="back" href="#/radar">
-          ← К ленте
+          ← Бизнес-радар
         </a>
         {q && (
           <div className="panel qa">
@@ -248,7 +306,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           </div>
         )}
         <div className="working" aria-busy="true">
-          <h2>Агент готовит разбор для {companyId}</h2>
+          <h2>Готовлю разбор события</h2>
           <ol>
             {STAGES.map((s, k) => (
               <li
@@ -262,9 +320,8 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
             ))}
           </ol>
           <p className="small muted" style={{ marginTop: 14 }}>
-            Предварительный разбор будет готов через несколько секунд; затем AI
-            уточнит его и проверит выводы по источникам. Готовый разбор
-            сохраняется в истории.
+            Предварительный разбор откроется через несколько секунд, затем AI
+            уточнит формулировки и сверит выводы с источниками.
           </p>
         </div>
       </div>
@@ -285,6 +342,12 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
 
   const d = report;
   const ev = d.event;
+  const knownComp = me?.companies?.find((c) => c.id === d.company.id);
+  const compHumanName =
+    knownComp?.demo_label ||
+    ctx?.company?.demo_label ||
+    short(ctx?.company?.okved || d.company.id, 56);
+
   const actionsNoProduct = (d.actions || []).filter((a) => !a.product);
   const products = (d.actions || []).filter((a) => a.product);
   const evList = Object.entries(d.evidence || {}).filter(([, v]) => v.used);
@@ -292,8 +355,11 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     ev.title,
     d.what_happened?.summary,
   ]);
+  const risks = d.consequences?.risks || [];
+  const opportunities = d.consequences?.opportunities || [];
+  const hasBothConsequences = risks.length > 0 && opportunities.length > 0;
 
-  // Build deterministic citation number map across all claims in the report
+  // Deterministic citation numbers across all claims
   const citeMap: Record<string, number> = {};
   let citeSeq = 0;
   const registerCites = (ids?: string[]) => {
@@ -303,10 +369,8 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   };
   facts.forEach((f) => registerCites(f.evidence));
   (d.why_it_matters || []).forEach((x) => registerCites(x.evidence));
-  (d.consequences?.risks || []).forEach((x) => registerCites(x.evidence));
-  (d.consequences?.opportunities || []).forEach((x) =>
-    registerCites(x.evidence)
-  );
+  risks.forEach((x) => registerCites(x.evidence));
+  opportunities.forEach((x) => registerCites(x.evidence));
   actionsNoProduct.forEach((a) => registerCites(a.evidence));
   (d.bank_view?.items || []).forEach((b) => registerCites(b.evidence));
   evList.forEach(([eid]) => {
@@ -314,43 +378,41 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   });
 
   const renderClaimList = (items: InsightClaim[], fallbackOrigin: string) => {
-    if (!items || !items.length) {
-      return <p className="muted small">Нет данных.</p>;
-    }
+    if (!items || !items.length) return null;
     return (
-      <ul className="claims">
+      <ul className="ins-claims">
         {items.map((x, idx) => (
-          <li key={idx} className="claim">
-            {(x.origin || fallbackOrigin) !== fallbackOrigin && (
-              <OriginTag origin={x.origin} />
-            )}
-            <div>
-              <div className="claim__text">
-                {unent(x.text)}
-                <InlineCitations
-                  ids={x.evidence}
-                  claimText={x.text}
-                  evidenceMap={d.evidence}
-                  citeNumberMap={citeMap}
-                />
-              </div>
-              {x.mechanism && (
-                <div className="claim__sub">
-                  Механизм: {unent(x.mechanism)}
-                  {x.horizon ? `. Горизонт: ${unent(x.horizon)}` : ""}
-                </div>
+          <li key={idx} className="ins-claim">
+            <div className="ins-claim__text">
+              {(x.origin || fallbackOrigin) !== fallbackOrigin && (
+                <>
+                  <OriginTag origin={x.origin} />{" "}
+                </>
               )}
+              {unent(x.text)}
+              <InlineCitations
+                ids={x.evidence}
+                claimText={x.text}
+                evidenceMap={d.evidence}
+                citeNumberMap={citeMap}
+              />
             </div>
+            {x.mechanism && (
+              <div className="ins-claim__mech">
+                {unent(x.mechanism)}
+                {x.horizon ? ` (${unent(x.horizon)})` : ""}
+              </div>
+            )}
           </li>
         ))}
       </ul>
     );
   };
 
-  // Impact Map reasons
-  const factorReasons = (d.relevance?.reasons || [])
-    .filter((r) => r.type === "factor")
-    .slice(0, 3);
+  // Compact channel tags (replaces redundant full-width Impact Map table)
+  const channelPills = (d.relevance?.reasons || [])
+    .filter((r) => r.label)
+    .slice(0, 4);
 
   // What-If check
   const factorSet = new Set(
@@ -365,9 +427,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     factorSet.has("import_costs");
 
   const rev = ctx?.company?.revenue || 0;
-  const hasCredit = (ctx?.company?.products || []).some((p) =>
-    /кредит|лизинг|овердрафт/i.test(p)
-  );
   const rateCost = showRate ? (wiDebt * wiRate) / 100 : 0;
   const fxCost = showFx ? (wiImp * wiFx) / 100 : 0;
   const totalWiCost = rateCost + fxCost;
@@ -376,12 +435,11 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
       maximumFractionDigits: 1,
     })} млн ₽`;
   const wiShare = rev
-    ? `, ${(((totalWiCost * 1e6) / rev) * 100).toLocaleString("ru-RU", {
-        maximumFractionDigits: 2,
-      })}% выручки`
+    ? ` (${(((totalWiCost * 1e6) / rev) * 100).toLocaleString("ru-RU", {
+        maximumFractionDigits: 1,
+      })}% выручки)`
     : "";
 
-  // Tasks & requests already done for this event
   const eventTasks = tasks.filter(
     (t) => t.company_id === d.company.id && t.event_id === d.event_id
   );
@@ -413,10 +471,8 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
       queryClient.invalidateQueries({ queryKey: ["tasks-requests"] });
       showToast(
         r.duplicate
-          ? "Это действие уже в «Моих действиях»"
-          : `Добавлено в «Мои действия»${
-              r.task.owner ? `: ${r.task.owner}` : ""
-            }, до ${fmtDay(r.task.due)}`,
+          ? "Уже в «Моих действиях»"
+          : `Добавлено в задачи до ${fmtDay(r.task.due)}`,
         false,
         { label: "Открыть", href: "#/actions" }
       );
@@ -425,47 +481,82 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     }
   };
 
-  const handleAddReminder = async (
-    a: InsightReport["actions"][0],
-    idx: number
-  ) => {
+  const handleFeedback = async (rating: 1 | -1) => {
+    setFeedbackRating(rating);
     try {
-      const r = await api<{
-        reminder: { due: string };
-        duplicate?: boolean;
-      }>("/api/v2/reminders", {
+      await api("/api/v2/feedback", {
         method: "POST",
         body: {
-          company_id: d.company.id,
-          title: a.text,
-          due: plusDays(a.priority === "high" ? 7 : 14),
-          note: short(d.headline || "", 180),
-          event_id: d.event_id,
           insight_id: d.id,
-          priority: a.priority || "",
+          company_id: d.company_id,
+          event_id: ev.id,
+          rating,
+          role: d.role,
         },
       });
-      setRemindedIndices((prev) => new Set(prev).add(idx));
-      const when = fmtDay(r.reminder.due);
       showToast(
-        r.duplicate
-          ? `Уже в календаре на ${when}`
-          : `Напоминание на ${when} добавлено в календарь`,
-        false,
-        { label: "Открыть", href: "#/calendar" }
+        rating === 1
+          ? "Спасибо! Похожие разборы получат выше приоритет"
+          : "Учли оценку — скоринг похожих тем скорректирован"
       );
-    } catch (e) {
-      showToast(`Не удалось добавить: ${(e as Error).message}`, true);
+    } catch {
+      // ignore
     }
   };
 
-  const handleAskFollowUp = async (question: string) => {
-    const q = question.trim();
-    if (!q) return;
-    setAskInput("");
-    setAskHistory((prev) => [...prev, { q, loading: true }]);
+  const handleCopyBrief = async () => {
+    const text = formatExecutiveCopy(d, compHumanName);
     try {
-      const a = await api<{
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      showToast("Краткое резюме скопировано в буфер обмена");
+      setTimeout(() => setCopied(false), 2400);
+    } catch {
+      showToast("Не удалось скопировать текст", true);
+    }
+  };
+
+  const handleRemindCalendar = async () => {
+    if (reminded) return;
+    try {
+      const r = await api<{ duplicate?: boolean }>("/api/v2/reminders", {
+        method: "POST",
+        body: {
+          company_id: d.company.id,
+          title: unent(d.headline || ev.title),
+          note: short(unent(d.what_happened?.summary || ""), 260),
+          event_id: d.event_id,
+          insight_id: d.id,
+          priority: d.severity === "high" ? "high" : "medium",
+        },
+      });
+      setReminded(true);
+      queryClient.invalidateQueries({ queryKey: ["calendar"] });
+      showToast(
+        r.duplicate
+          ? "Напоминание уже есть в Календаре"
+          : "Напоминание добавлено в Деловой календарь",
+        false,
+        { label: "В календарь", href: "#/calendar" }
+      );
+    } catch (e) {
+      showToast(`Не удалось добавить напоминание: ${(e as Error).message}`, true);
+    }
+  };
+
+  const handleAskInline = async (presetQuestion?: string) => {
+    const q = (presetQuestion ?? qaInput).trim();
+    if (!q || qaBusy) return;
+    if (!presetQuestion) setQaInput("");
+    const entryId = `qa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const now = isoNow();
+    setQaItems((prev) => [
+      ...prev,
+      { id: entryId, question: q, loading: true, t: now },
+    ]);
+    setQaBusy(true);
+    try {
+      const res = await api<{
         answer: string;
         origin?: string;
         evidence?: string[];
@@ -473,203 +564,144 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
         method: "POST",
         body: { question: q },
       });
-      setAskHistory((prev) =>
-        prev.map((item, idx) =>
-          idx === prev.length - 1 ? { q, a } : item
-        )
-      );
-    } catch (e) {
-      setAskHistory((prev) =>
-        prev.map((item, idx) =>
-          idx === prev.length - 1
-            ? { q, error: (e as Error).message }
+      registerCites(res.evidence);
+      setQaItems((prev) =>
+        prev.map((item) =>
+          item.id === entryId
+            ? {
+                ...item,
+                answer: res.answer,
+                origin: res.origin || "ai",
+                evidence: res.evidence || [],
+                loading: false,
+              }
             : item
         )
       );
-    }
-  };
-
-  const renderArticleNote = () => {
-    const a = d.article || {};
-    let txt = "";
-    if (a.method === "llm") {
-      txt = `Выжимка полного текста статьи, сделанная LLM; цифры в фактах сверены с текстом${
-        a.dropped_facts
-          ? `, отброшено неподтверждённых фактов: ${a.dropped_facts}`
-          : ""
-      }.`;
-    } else if (a.full_text_loaded || a.from_cache) {
-      txt = "Ключевые предложения из полного текста статьи.";
-    } else if (a.fetch_error) {
-      txt = `Полный текст недоступен (${a.fetch_error}) — разбор по заголовку и лиду.`;
-    } else if (d.event.kind === "market") {
-      txt = "Событие сформировано из официальных рыночных данных.";
-    }
-    return txt ? (
-      <p className="small muted" style={{ margin: "0 0 12px" }}>
-        {txt}
-      </p>
-    ) : null;
-  };
-
-  const renderCounterpartyGraph = () => {
-    if (!ctx) return <p className="muted small">Нет данных о связях.</p>;
-    const hits = new Set((d.counterparty_impact || []).map((h) => h.id));
-    const sup = (ctx.counterparties?.suppliers || []).slice(0, 4);
-    const cus = (ctx.counterparties?.customers || []).slice(0, 4);
-    const grp = (ctx.company?.group?.members || []).slice(0, 3);
-    if (!sup.length && !cus.length && !grp.length) {
-      return (
-        <p className="muted small">У компании нет известных связей в данных.</p>
-      );
-    }
-    const W = 320;
-    const H = 266;
-    const cx = 160;
-    const cy = 105;
-    const nodes: Array<{
-      id: string;
-      okved?: string;
-      section_name?: string;
-      x: number;
-      y: number;
-      rel: string;
-    }> = [];
-    const place = (
-      arr: typeof sup,
-      x: number,
-      rel: string
-    ) =>
-      arr.forEach((n, i) =>
-        nodes.push({
-          ...n,
-          x,
-          y: 30 + (i + 0.5) * (150 / Math.max(arr.length, 1)),
-          rel,
-        })
-      );
-    place(sup, 46, "Поставщик");
-    place(cus, W - 46, "Покупатель");
-    grp.forEach((n, i) =>
-      nodes.push({ ...n, x: cx - 70 + i * 70, y: 215, rel: "Группа" })
-    );
-
-    return (
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label="Граф контрагентов компании"
-      >
-        <text x={46} y={14} textAnchor="middle" fontSize={10} fill="var(--ink-3)">
-          поставщики
-        </text>
-        <text
-          x={W - 46}
-          y={14}
-          textAnchor="middle"
-          fontSize={10}
-          fill="var(--ink-3)"
-        >
-          покупатели
-        </text>
-        {nodes.map((n, i) => (
-          <line
-            key={`l-${i}`}
-            x1={cx}
-            y1={cy}
-            x2={n.x}
-            y2={n.y}
-            stroke={hits.has(n.id) ? "var(--risk)" : "var(--line)"}
-            strokeWidth={hits.has(n.id) ? 2.5 : 1.5}
-          />
-        ))}
-        <circle cx={cx} cy={cy} r={30} fill="var(--inv)" />
-        <text
-          x={cx}
-          y={cy + 4}
-          textAnchor="middle"
-          fontSize={11}
-          fontWeight={700}
-          fill="#fff"
-        >
-          {ctx.company.id}
-        </text>
-        {nodes.map((n, i) => (
-          <g
-            key={`n-${i}`}
-            style={{ cursor: "pointer" }}
-            role="button"
-            tabIndex={0}
-            aria-label={`${n.rel} ${n.id}: открыть карточку уязвимости`}
-            onClick={() =>
-              openDrawer({
-                kind: "counterparty",
-                title: `${n.rel} ${n.id}`,
-                counterparty: { companyId: ctx.company.id, cpId: n.id, label: n.rel },
-              })
-            }
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                openDrawer({
-                  kind: "counterparty",
-                  title: `${n.rel} ${n.id}`,
-                  counterparty: { companyId: ctx.company.id, cpId: n.id, label: n.rel },
-                });
+    } catch (e) {
+      setQaItems((prev) =>
+        prev.map((item) =>
+          item.id === entryId
+            ? {
+                ...item,
+                error: (e as Error).message || "Не удалось получить ответ",
+                loading: false,
               }
-            }}
-          >
-            <title>
-              {n.rel} {n.id}: {n.okved || "нет данных"} (нажмите для деталей)
-            </title>
-            <circle
-              cx={n.x}
-              cy={n.y}
-              r={17}
-              fill={hits.has(n.id) ? "var(--risk-wash)" : "var(--bg)"}
-              stroke={hits.has(n.id) ? "var(--risk)" : "var(--line)"}
-              strokeWidth={1.5}
-            />
-            <text
-              x={n.x}
-              y={n.y + 4}
-              textAnchor="middle"
-              fontSize={9.5}
-              fill="var(--ink-2)"
-            >
-              {n.id.replace("U_", "")}
-            </text>
-            <text
-              x={n.x}
-              y={n.y + 30}
-              textAnchor="middle"
-              fontSize={9}
-              fill="var(--ink-3)"
-            >
-              {short(n.section_name || "нет данных", 14)}
-            </text>
-          </g>
-        ))}
-        {grp.length > 0 && (
-          <text
-            x={cx}
-            y={262}
-            textAnchor="middle"
-            fontSize={9}
-            fill="var(--ink-3)"
-          >
-            компании вашей группы
-          </text>
-        )}
-      </svg>
-    );
+            : item
+        )
+      );
+    } finally {
+      setQaBusy(false);
+    }
   };
+
+  const handleOpenInChats = () => {
+    const now = isoNow();
+    const threadId = `ins_thread_${d.id}`;
+    const existingThreads = loadChatThreads();
+    const existing = existingThreads.find((t) => t.id === threadId);
+
+    const contextAnswer = [
+      `Разбор события: «${unent(d.headline || ev.title)}» (${compHumanName}).`,
+      d.what_happened?.summary ? unent(d.what_happened.summary) : "",
+      d.why_it_matters?.[0]?.text
+        ? `Значение для бизнеса: ${unent(d.why_it_matters[0].text)}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    const baseEntries: ChatLogEntry[] = [
+      {
+        role: "ai",
+        r: {
+          answer: contextAnswer,
+          sources: ev.link
+            ? [
+                {
+                  n: 1,
+                  title: unent(ev.title),
+                  quote: short(unent(d.what_happened?.summary || ""), 180),
+                  source: ev.source_tag || "СМИ",
+                  date: ev.published ? fmtDate(ev.published) : "",
+                  event_id: ev.id,
+                  link: ev.link,
+                },
+              ]
+            : [],
+        },
+        t: existing?.createdAt || now,
+      },
+    ];
+
+    for (const qa of qaItems) {
+      if (qa.loading) continue;
+      baseEntries.push({
+        role: "user",
+        text: qa.question,
+        t: qa.t,
+      });
+      if (qa.answer) {
+        baseEntries.push({
+          role: "ai",
+          r: { answer: unent(qa.answer), sources: [] },
+          t: qa.t,
+        });
+      } else if (qa.error) {
+        baseEntries.push({
+          role: "ai",
+          error: qa.error,
+          t: qa.t,
+        });
+      }
+    }
+
+    const nextThread: ChatThread = {
+      id: threadId,
+      companyId: d.company.id,
+      folderId: existing?.folderId || "",
+      title: `Разбор: ${short(unent(d.headline || ev.title), 44)}`,
+      customTitle: true,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+      entries:
+        existing && existing.entries.length > baseEntries.length
+          ? existing.entries
+          : baseEntries,
+    };
+
+    const rest = existingThreads.filter((t) => t.id !== threadId);
+    saveChatThreads([nextThread, ...rest]);
+    closeChat();
+    navigate("/chat");
+  };
+
+  // Counterparties list for clean sidebar display
+  const cpHits = new Set((d.counterparty_impact || []).map((h) => h.id));
+  const allCounterparties = [
+    ...(ctx?.counterparties?.suppliers || []).slice(0, 4).map((n) => ({
+      ...n,
+      rel: "Поставщик",
+      hit: cpHits.has(n.id),
+    })),
+    ...(ctx?.counterparties?.customers || []).slice(0, 4).map((n) => ({
+      ...n,
+      rel: "Покупатель",
+      hit: cpHits.has(n.id),
+    })),
+    ...(ctx?.company?.group?.members || []).slice(0, 3).map((n) => ({
+      ...n,
+      rel: "Компания группы",
+      hit: cpHits.has(n.id),
+    })),
+  ].sort((a, b) => Number(b.hit) - Number(a.hit));
 
   return (
-    <div>
-      <div className="report-bar">
+    <div className="ins-page">
+      {/* Чистая навигация назад */}
+      <div className="ins-topbar no-print">
         <a className="back" href="#/radar">
-          ← К ленте
+          ← Бизнес-радар
         </a>
       </div>
 
@@ -677,241 +709,723 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
         <div className="banner" id="draftBanner" role="status">
           <span className="spinner" />
           <div>
-            <b>Предварительный разбор на правилах.</b> AI уточняет формулировки
-            и проверяет выводы по источникам, обычно 20–40 секунд. Страница
-            обновится сама.
+            <b>Предварительный разбор готов.</b> AI углубляет формулировки и
+            сверяет выводы с источниками в фоне — страница обновится сама.
           </div>
         </div>
       )}
 
-      <section className="ins-hero">
-        <div className="ins-hero__event">
+      {/* Шапка документа (Executive Summary) */}
+      <header className="ins-doc-head">
+        <div className="ins-doc-head__eyebrow">
+          <span className="ins-doc-head__comp">
+            {compHumanName}
+            <span className="muted"> ({d.company.id})</span>
+          </span>
+          {d.role_label && <span>{d.role_label}</span>}
           <span>
             {ev.is_synthetic
-              ? "Синтетическое событие для демонстрации"
-              : ev.source_tag || ""},
-{fmtDate(ev.published)}
+              ? "Демо-сценарий"
+              : ev.source_tag || "Источник СМИ"}
+            {ev.published ? `, ${fmtDate(ev.published)}` : ""}
           </span>
-          {ev.is_synthetic && <span className="demo-tag">Демо</span>}
-          <span>
-            Для: {d.company.id}, {d.role_label}
-          </span>
+          {ev.link && (
+            <a
+              className="ins-doc-head__ext"
+              href={safeUrl(ev.link)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Первоисточник <ExternalLink size={12} aria-hidden="true" />
+            </a>
+          )}
         </div>
 
-        <h1>{unent(d.headline)}</h1>
+        <h1 className="ins-doc-head__title">{unent(d.headline)}</h1>
 
-        <div className="ins-hero__badges">
+        <div className="ins-kpis-row">
           <ImpactTag impact={d.impact} />
-          <span className="ins-hero__meta">
-            {cap(SEV[d.severity] || "")}, Горизонт:{" "}
-            {String(d.horizon || "").replace(/\s*\(.*\)\s*$/, "")},{" "}
-            <span title={(d.confidence?.reasons || []).join("\n")}>
-              Уверенность:{" "}
-              {(CONF[d.confidence?.level] || "Средняя").toLowerCase()}
+          {d.severity && (
+            <span className="ins-meta-pill">
+              Значимость: {(SEV[d.severity] || d.severity).toLowerCase()}
             </span>
+          )}
+          {d.horizon && (
+            <span className="ins-meta-pill">
+              Горизонт: {String(d.horizon).replace(/\s*\(.*\)\s*$/, "")}
+            </span>
+          )}
+          <span
+            className="ins-meta-pill ins-meta-pill--trust"
+            title={(d.confidence?.reasons || []).join("\n")}
+          >
+            <ShieldCheck size={13} aria-hidden="true" />
+            Надёжность:{" "}
+            {(CONF[d.confidence?.level] || "Средняя").toLowerCase()} (
+            {evList.length}{" "}
+            {evList.length === 1
+              ? "источник"
+              : evList.length < 5
+              ? "источника"
+              : "источников"}
+            )
           </span>
         </div>
 
-        {ev.link ? (
-          <a
-            className="origin-link"
-            href={safeUrl(ev.link)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Читать оригинал новости: {ev.source_tag || "источник"} ↗
-          </a>
-        ) : (
-          <div className="small muted" style={{ marginTop: 10 }}>
-            {ev.is_synthetic
-              ? "Демонстрационное событие: первоисточника нет."
-              : "Ссылка на оригинал недоступна."}
-          </div>
+        {d.what_happened?.summary && (
+          <p className="ins-doc-head__lead">{unent(d.what_happened.summary)}</p>
         )}
 
-        <div className="ins-hero__actions">
+        {/* Заметная панель действий внутри шапки документа */}
+        <div className="ins-doc-head__toolbar no-print">
           <a
-            className="btn"
+            className="btn ins-doc-btn ins-doc-btn--primary"
+            id="reportBtn"
             href={`/api/v2/insights/${encodeURIComponent(d.id)}/pdf`}
             download
           >
-            ⬇ Скачать PDF
+            <Download size={16} aria-hidden="true" />
+            <span>Скачать отчёт PDF</span>
           </a>
-          <a className="btn btn--ghost" href="#/history">
-            История отчётов
-          </a>
-        </div>
-      </section>
 
-      <AiDisclaimer showLegend />
-
-      <div className="ins-grid">
-        <div>
-          {/* Карта влияния */}
-          {factorReasons.length > 0 && (
-            <section className="q imap">
-              <div className="q__head">
-                <h2>Карта влияния</h2>
-                <span className="q__src">
-                  событие → фактор → признак компании → эффект
-                </span>
-              </div>
-              <div className="imap__wrap">
-                <div className="imap__node imap__node--event">
-                  <small>Событие</small>
-                  {short(ev.title, 110)}
-                </div>
-                <span className="imap__arr" aria-hidden="true">
-                  →
-                </span>
-                <div className="imap__grid">
-                  {factorReasons.map((r, idx) => {
-                    const t = String(r.text || "");
-                    const colonIdx = t.indexOf(":");
-                    const featText = short(
-                      colonIdx > 0 ? t.slice(colonIdx + 1).trim() : t,
-                      90
-                    );
-                    const effLabel =
-                      (r.impact && IMPACT[r.impact]) ||
-                      (r.impact === "uncertain"
-                        ? "Направление уточняется"
-                        : "Под наблюдением");
-                    const effCls = ["risk", "opportunity", "mixed"].includes(
-                      r.impact || ""
-                    )
-                      ? r.impact
-                      : "watch";
-
-                    return (
-                      <div key={idx} className="imap__row">
-                        <div className="imap__node">
-                          <small>Фактор</small>
-                          {r.label}
-                          {r.event_signal &&
-                            r.event_signal !== "направление не определено" && (
-                              <small>{r.event_signal}</small>
-                            )}
-                        </div>
-                        <span className="imap__arr" aria-hidden="true">
-                          →
-                        </span>
-                        <div className="imap__node">
-                          <small>
-                            {(r.channel_kind && CHANNEL[r.channel_kind]) ||
-                              "Признак компании"}
-                          </small>
-                          {featText}
-                        </div>
-                        <span className="imap__arr" aria-hidden="true">
-                          →
-                        </span>
-                        <div className={`imap__node imap__node--${effCls}`}>
-                          <small>Эффект</small>
-                          {effLabel}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </section>
-          )}
-
-          {/* 1. Что произошло */}
-          <section className="q">
-            <div className="q__head">
-              <span className="q__num">1</span>
-              <h2>Что произошло</h2>
-            </div>
-            <p style={{ margin: "0 0 6px" }}>{unent(d.what_happened?.summary)}</p>
-            {(facts.length > 0 ||
-              (d.what_happened?.unknowns || []).length > 0) && (
-              <details className="fold">
-                <summary>
-                  {facts.length
-                    ? `Подробности из статьи (${facts.length})`
-                    : "Что неизвестно"}
-                </summary>
-                {renderArticleNote()}
-                {facts.length > 0 && renderClaimList(facts, "fact")}
-                {(d.what_happened?.unknowns || []).length > 0 && (
-                  <div className="note">
-                    Не известно из источника:{" "}
-                    {d.what_happened.unknowns.map(unent).join("; ")}
-                  </div>
-                )}
-              </details>
+          <button
+            type="button"
+            className="ins-doc-btn"
+            onClick={handleCopyBrief}
+          >
+            {copied ? (
+              <Check size={16} aria-hidden="true" />
+            ) : (
+              <Copy size={16} aria-hidden="true" />
             )}
-          </section>
+            <span>
+              {copied ? "Резюме скопировано" : "Скопировать резюме"}
+            </span>
+          </button>
 
-          {/* 2. Почему это важно */}
-          <section className="q">
-            <div className="q__head">
-              <span className="q__num">2</span>
-              <h2>Почему это важно для {d.company.id}</h2>
-              <span className="q__src">Вывод AI по данным компании</span>
+          <button
+            type="button"
+            className={`ins-doc-btn ${reminded ? "is-done" : ""}`}
+            onClick={handleRemindCalendar}
+            disabled={reminded}
+          >
+            {reminded ? (
+              <Check size={16} aria-hidden="true" />
+            ) : (
+              <CalendarPlus size={16} aria-hidden="true" />
+            )}
+            <span>
+              {reminded ? "Добавлено в календарь" : "Напомнить в календаре"}
+            </span>
+          </button>
+        </div>
+
+        {(facts.length > 0 ||
+          (d.what_happened?.unknowns || []).length > 0) && (
+          <details className="ins-subtle-fold">
+            <summary>
+              {facts.length
+                ? `Факты из первоисточника (${facts.length})`
+                : "Ограничения данных"}
+            </summary>
+            <div className="ins-subtle-fold__body">
+              {facts.length > 0 && renderClaimList(facts, "fact")}
+              {(d.what_happened?.unknowns || []).length > 0 && (
+                <div className="ins-caveat">
+                  <b>Требует уточнения:</b>{" "}
+                  {d.what_happened.unknowns.map(unent).join("; ")}
+                </div>
+              )}
             </div>
+          </details>
+        )}
+      </header>
+
+      {/* Основная сетка: Документ + Правая панель контекста */}
+      <div className="ins-grid">
+        <div className="ins-main">
+          {/* Блок 1: Связь с вашим бизнесом */}
+          <section className="ins-sec">
+            <div className="ins-sec__head">
+              <h2>Почему это касается вашего бизнеса</h2>
+            </div>
+
+            {channelPills.length > 0 && (
+              <div className="ins-channels">
+                {channelPills.map((r, idx) => (
+                  <span key={idx} className="ins-channel-chip">
+                    <b>{r.label}</b>
+                    {r.event_signal &&
+                      r.event_signal !== "направление не определено" && (
+                        <span> — {r.event_signal}</span>
+                      )}
+                  </span>
+                ))}
+              </div>
+            )}
+
             {renderClaimList(d.why_it_matters || [], "ai")}
           </section>
 
-          {/* 3. Какие последствия возможны */}
-          <section className="q">
-            <div className="q__head">
-              <span className="q__num">3</span>
-              <h2>Какие последствия возможны</h2>
-              <span className="q__src">Вывод AI, проверен по источникам</span>
-            </div>
-            <div className="cols">
-              <div>
-                <h3 className="col-title">
-                  <span className="dot dot--risk" />
-                  Риски
-                </h3>
-                {renderClaimList(d.consequences?.risks || [], "ai")}
+          {/* Блок 2: Последствия и сценарии */}
+          {(risks.length > 0 ||
+            opportunities.length > 0 ||
+            (d.scenarios || []).length > 0) && (
+            <section className="ins-sec">
+              <div className="ins-sec__head">
+                <h2>Влияние на бизнес и сценарии</h2>
               </div>
-              <div>
-                <h3 className="col-title">
-                  <span className="dot dot--opportunity" />
-                  Возможности
-                </h3>
-                {renderClaimList(d.consequences?.opportunities || [], "ai")}
+
+              <div
+                className={
+                  hasBothConsequences ? "ins-conseq ins-conseq--two" : "ins-conseq"
+                }
+              >
+                {risks.length > 0 && (
+                  <div className="ins-conseq__col">
+                    <h3 className="col-title">
+                      <span className="dot dot--risk" />
+                      Риски
+                    </h3>
+                    {renderClaimList(risks, "ai")}
+                  </div>
+                )}
+
+                {opportunities.length > 0 && (
+                  <div className="ins-conseq__col">
+                    <h3 className="col-title">
+                      <span className="dot dot--opportunity" />
+                      Возможности
+                    </h3>
+                    {renderClaimList(opportunities, "ai")}
+                  </div>
+                )}
               </div>
-            </div>
-            {(d.scenarios || []).length > 0 && (
-              <details className="fold">
-                <summary>Сценарии развития ({d.scenarios.length})</summary>
-                <div className="scen">
+
+              {(d.scenarios || []).length > 0 && (
+                <div className="ins-scenarios">
                   {d.scenarios.map((s, idx) => (
-                    <div key={idx}>
-                      <b>{unent(s.name)}</b>
-                      {unent(s.trigger || "")}
+                    <div key={idx} className="ins-scen-card">
+                      <div className="ins-scen-card__name">{unent(s.name)}</div>
+                      {s.trigger && (
+                        <div className="ins-scen-card__trig">
+                          {unent(s.trigger)}
+                        </div>
+                      )}
                       {s.effect && (
-                        <div className="muted" style={{ marginTop: 4 }}>
+                        <div className="ins-scen-card__eff">
                           {unent(s.effect)}
                         </div>
                       )}
                     </div>
                   ))}
                 </div>
+              )}
+            </section>
+          )}
+
+          {/* Блок 3: Позиция Альфа-Банка */}
+          {((d.bank_view?.items || []).length > 0 ||
+            d.bank_view?.note ||
+            (d.historical_precedents || []).length > 0) && (
+            <section className="ins-sec ins-sec--bank">
+              <div className="ins-sec__head">
+                <h2>Оценка аналитиков Альфа-Банка</h2>
+                <span className="ins-sec__badge">ЦМИ Альфа-Банка</span>
+              </div>
+
+              {(d.bank_view?.items || []).map((b, idx) => {
+                const src = (b.evidence || [])
+                  .map((eid) => d.evidence?.[eid])
+                  .find((e) => e && e.type === "bank_research");
+                return (
+                  <blockquote key={idx} className="bank-quote">
+                    <div>
+                      {unent(b.text)}
+                      <InlineCitations
+                        ids={b.evidence}
+                        claimText={b.text}
+                        evidenceMap={d.evidence}
+                        citeNumberMap={citeMap}
+                      />
+                    </div>
+                    <footer className="bank-quote__src">
+                      {src
+                        ? `${unent(src.title)}, ${src.date}${
+                            src.stale ? " (архивный выпуск)" : ""
+                          }`
+                        : "Центр макроэкономического анализа Альфа-Банка"}
+                    </footer>
+                  </blockquote>
+                );
+              })}
+
+              {d.bank_view?.note && (
+                <div className="ins-caveat">{unent(d.bank_view.note)}</div>
+              )}
+
+              {(d.historical_precedents || []).length > 0 && (
+                <div className="ins-prec">
+                  <div className="ins-prec__title">
+                    Исторический ориентир из архива ЦМИ
+                  </div>
+                  <div className="ins-prec__list">
+                    {(d.historical_precedents || []).map((hp) => (
+                      <div key={hp.id} className="ins-prec__item">
+                        <div className="ins-prec__top">
+                          <b>{unent(hp.title)}</b>
+                          {hp.date && (
+                            <span className="small muted">{hp.date}</span>
+                          )}
+                        </div>
+                        <p>{unent(hp.excerpt)}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Блок 4: Рекомендуемые шаги и решение банка */}
+          <section className="ins-sec">
+            <div className="ins-sec__head">
+              <h2>Рекомендуемые действия</h2>
+            </div>
+
+            {actionsNoProduct.length > 0 ? (
+              <div className="ins-actions">
+                {actionsNoProduct.map((a, idx) => {
+                  const alreadyInTasks = tasks.some(
+                    (t) =>
+                      t.company_id === d.company.id &&
+                      t.text === a.text &&
+                      t.status !== "done"
+                  );
+                  return (
+                    <div key={idx} className="ins-act-row">
+                      <div className="ins-act-row__body">
+                        <div className="ins-act-row__txt">
+                          {unent(a.text)}
+                          <InlineCitations
+                            ids={a.evidence}
+                            claimText={a.text}
+                            evidenceMap={d.evidence}
+                            citeNumberMap={citeMap}
+                          />
+                        </div>
+                        <div className="ins-act-row__meta">
+                          {a.owner_role && (
+                            <span className="owner">
+                              {OWNER[a.owner_role] || a.owner_role}
+                            </span>
+                          )}
+                          {a.priority === "high" && (
+                            <span className="ins-prio-tag">Приоритетно</span>
+                          )}
+                          {a.applicability_note && (
+                            <span className="small muted">
+                              {unent(a.applicability_note)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        className={`btn btn--small ${
+                          alreadyInTasks ? "btn--ghost" : "btn--ghost"
+                        } ins-act-row__btn`}
+                        type="button"
+                        disabled={alreadyInTasks}
+                        onClick={() => handleAddAction(a)}
+                      >
+                        {alreadyInTasks ? (
+                          <>
+                            <Check size={14} aria-hidden="true" />
+                            <span>В задачах</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus size={14} aria-hidden="true" />
+                            <span>В задачи</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="muted small">Специальных действий не требуется.</p>
+            )}
+
+            {products.length > 0 ? (
+              <div className="ins-products">
+                {products.map((a, idx) => (
+                  <div key={idx} className="product">
+                    <div>
+                      <div className="product__label">Инструмент Альфа-Банка</div>
+                      <div className="product__name">{unent(a.product)}</div>
+                    </div>
+                    <button
+                      className="btn btn--small"
+                      type="button"
+                      onClick={() =>
+                        openDrawer({
+                          kind: "bank_request",
+                          title: `Оставить заявку: ${a.product}`,
+                          bankRequest: {
+                            kind: "application",
+                            product: a.product,
+                            companyId: d.company.id,
+                            eventId: d.event_id,
+                            headline: d.headline,
+                            defaultMessage: buildRequestDraft(
+                              "application",
+                              a.product || "",
+                              d
+                            ),
+                          },
+                        })
+                      }
+                    >
+                      Оставить заявку
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="ins-mgr-bar no-print">
+                <span className="small muted">
+                  Нужна консультация по влиянию события на ковенанты, лимиты или
+                  расчёты?
+                </span>
+                <button
+                  className="btn btn--ghost btn--small"
+                  type="button"
+                  onClick={() =>
+                    openDrawer({
+                      kind: "bank_request",
+                      title: "Обсудить с менеджером",
+                      bankRequest: {
+                        kind: "manager",
+                        companyId: d.company.id,
+                        eventId: d.event_id,
+                        headline: d.headline,
+                        defaultMessage: buildRequestDraft("manager", "", d),
+                      },
+                    })
+                  }
+                >
+                  Обсудить с менеджером
+                </button>
+              </div>
+            )}
+
+            {(eventTasks.length > 0 || eventReqs.length > 0) && (
+              <div id="evDone" className="evdone-box">
+                <div className="panel__title">Взято в работу по этому событию</div>
+                <ul className="evdone">
+                  {eventTasks.map((t) => (
+                    <li key={`t-${t.id}`} className={`evdone--${t.status}`}>
+                      {t.status === "done" ? "✓" : "○"} {unent(t.text)}{" "}
+                      <span className="small muted">
+                        ({t.status === "done" ? "готово" : "в работе"}
+                        {t.due && t.status !== "done"
+                          ? `, до ${fmtDay(t.due)}`
+                          : ""}
+                        )
+                      </span>
+                    </li>
+                  ))}
+                  {eventReqs.map((x) => (
+                    <li key={`r-${x.id}`}>
+                      ✉ {x.title}
+                      {x.product ? `: ${x.product}` : ""}{" "}
+                      <span className="small muted">
+                        ({x.ticket}, {x.status_label})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {(d.open_questions || []).length > 0 && (
+              <details className="ins-subtle-fold">
+                <summary>
+                  Вопросы для внутренней проверки ({d.open_questions.length})
+                </summary>
+                <ul className="ins-oq-list">
+                  {d.open_questions.map((q, idx) => (
+                    <li key={idx}>{unent(q)}</li>
+                  ))}
+                </ul>
               </details>
             )}
           </section>
 
-          {/* «Что если» калькулятор */}
-          {(showRate || showFx) && (
-            <section className="q whatif">
-              <div className="q__head">
-                <h2>Что если</h2>
-                <span className="q__src">
-                  калькулятор ваших допущений, не прогноз
+          {/* Заметный блок оценки полезности после прочтения разбора */}
+          <div className="ins-feedback-card no-print">
+            <div className="ins-feedback-card__copy">
+              <b>Был ли этот разбор полезен для вас?</b>
+              <span>
+                Оценка обучает персональный скоринг ленты для компании «
+                {compHumanName}»
+              </span>
+            </div>
+            <div
+              className="ins-feedback-card__btns"
+              role="group"
+              aria-label="Оценить полезность разбора"
+            >
+              <button
+                type="button"
+                className={`ins-fb-btn ${
+                  feedbackRating === 1 ? "is-good" : ""
+                }`}
+                onClick={() => handleFeedback(1)}
+              >
+                <ThumbsUp size={15} aria-hidden="true" />
+                <span>Полезно</span>
+              </button>
+              <button
+                type="button"
+                className={`ins-fb-btn ${
+                  feedbackRating === -1 ? "is-bad" : ""
+                }`}
+                onClick={() => handleFeedback(-1)}
+              >
+                <ThumbsDown size={15} aria-hidden="true" />
+                <span>Не про мой бизнес</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Полноценный встроенный чат по событию + переход в раздел «Чаты» */}
+          <section className="ins-qa-card no-print">
+            <div className="ins-qa-card__head">
+              <div className="ins-qa-card__title">
+                <span className="ins-qa-card__ava" aria-hidden="true">
+                  <MessageSquare size={16} />
                 </span>
+                <div>
+                  <h3>Чат с AI-ассистентом по этому событию</h3>
+                  <p>
+                    Ответы опираются на первоисточник, профиль компании и
+                    аналитику Альфа-Банка
+                  </p>
+                </div>
               </div>
-              <div className="whatif__grid">
+              <button
+                type="button"
+                className="ins-qa-goto"
+                onClick={handleOpenInChats}
+              >
+                <span>Открыть в «Чатах»</span>
+                <ArrowUpRight size={15} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="ins-qa-chips">
+              {[
+                "Объясни проще в 3 пунктах",
+                "Что это значит для собственника?",
+                "Какие контрагенты затронуты?",
+                "Какой прогноз у Альфа-Банка?",
+              ].map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  className="ins-ask-chip"
+                  disabled={qaBusy}
+                  onClick={() => handleAskInline(prompt)}
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+
+            {qaItems.length > 0 && (
+              <div className="ins-qa-log" aria-live="polite">
+                {qaItems.map((entry) => (
+                  <React.Fragment key={entry.id}>
+                    <div className="ins-qa-msg ins-qa-msg--user">
+                      {entry.question}
+                    </div>
+                    {entry.loading ? (
+                      <div className="ins-qa-msg ins-qa-msg--ai ins-qa-msg--busy">
+                        <span className="spinner" />
+                        <span>
+                          Сверяю ответ с источниками разбора и аналитикой ЦМИ…
+                        </span>
+                      </div>
+                    ) : entry.error ? (
+                      <div className="ins-qa-msg ins-qa-msg--ai ins-qa-msg--err">
+                        {entry.error}
+                      </div>
+                    ) : (
+                      <div className="ins-qa-msg ins-qa-msg--ai">
+                        {entry.origin && (
+                          <div className="ins-qa-msg__origin">
+                            <OriginTag origin={entry.origin} />
+                          </div>
+                        )}
+                        <div className="ins-qa-msg__body">
+                          {unent(entry.answer || "")}
+                          <InlineCitations
+                            ids={entry.evidence}
+                            claimText={entry.answer || ""}
+                            evidenceMap={d.evidence}
+                            citeNumberMap={citeMap}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </React.Fragment>
+                ))}
+              </div>
+            )}
+
+            <form
+              className="ins-qa-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleAskInline();
+              }}
+            >
+              <input
+                type="text"
+                className="ins-qa-input"
+                placeholder="Задайте вопрос по этому разбору, цифрам или рискам…"
+                value={qaInput}
+                onChange={(e) => setQaInput(e.target.value)}
+                disabled={qaBusy}
+                maxLength={500}
+              />
+              <button
+                type="submit"
+                className="btn ins-qa-send"
+                disabled={qaBusy || !qaInput.trim()}
+              >
+                <ArrowUp size={16} aria-hidden="true" />
+                <span>Спросить</span>
+              </button>
+            </form>
+          </section>
+
+          {/* Тихий подвал: дисклеймер + технический паспорт проверки для жюри */}
+          <footer className="ins-foot">
+            <AiDisclaimer compact />
+            <details className="ins-audit-fold no-print">
+              <summary>
+                Паспорт проверки и трасса AI-агента (
+                {d.mode === "llm" ? "AI + критик" : "детерминированные правила"})
+              </summary>
+              <div className="ins-audit-fold__body">
+                {(d.confidence?.reasons || []).length > 0 && (
+                  <p className="small muted" style={{ marginBottom: 8 }}>
+                    Основание оценки надёжности:{" "}
+                    {(d.confidence?.reasons || []).map(unent).join("; ")}.
+                  </p>
+                )}
+                <ol className="timeline">
+                  {(d.trace || []).map((t, idx) => {
+                    if (t.type === "tool") {
+                      return (
+                        <li key={idx} className="t-tool">
+                          Инструмент <b>{t.tool}</b>
+                          {t.status !== "ok" ? ` — ${t.status}` : ""}, {t.ms} мс
+                        </li>
+                      );
+                    }
+                    const warn =
+                      t.level === "warn" ||
+                      (t.issues && t.issues.length > 0) ||
+                      t.step === "adapt";
+                    return (
+                      <li key={idx} className={warn ? "t-warn" : "t-step"}>
+                        <div className="timeline__title">{t.title}</div>
+                        {t.issues && t.issues.length > 0 && (
+                          <div className="timeline__det">
+                            {t.issues.map((iss, j) => (
+                              <div key={j}>{iss.message}</div>
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+                <div className="small muted" style={{ marginTop: 8 }}>
+                  Вызовов LLM: {d.usage?.llm_calls?.length || 0}, время расчёта:{" "}
+                  {d.usage?.elapsed_sec || 0} с.
+                </div>
+              </div>
+            </details>
+          </footer>
+        </div>
+
+        {/* Правая контекстная колонка (Perplexity / AlphaSense style) */}
+        <aside className="ins-side">
+          {/* 1. Источники разбора на уровне глаз */}
+          {evList.length > 0 && (
+            <div className="panel ins-sources-card">
+              <div className="panel__title">
+                Источники разбора ({evList.length})
+              </div>
+              <ul className="ins-src-list">
+                {evList
+                  .slice()
+                  .sort(
+                    (a, b) => (citeMap[a[0]] || 999) - (citeMap[b[0]] || 999)
+                  )
+                  .map(([eid, v]) => {
+                    const rInfo = getRefInfo(eid, d.evidence);
+                    return (
+                      <li key={eid}>
+                        <button
+                          type="button"
+                          className="ins-src-item"
+                          onClick={() =>
+                            openDrawer({
+                              kind: "evidence",
+                              title: unent(v.title),
+                              evidenceId: eid,
+                              evidence: v,
+                            })
+                          }
+                        >
+                          {citeMap[eid] && (
+                            <sup className={`cite cite--${rInfo.cls}`}>
+                              {citeMap[eid]}
+                            </sup>
+                          )}
+                          <span className="ins-src-item__body">
+                            <span className="ins-src-item__title">
+                              {short(unent(v.title), 72)}
+                            </span>
+                            <span className="ins-src-item__meta">
+                              {EV_TYPE_LABELS[v.type] || v.type}
+                              {v.date ? `, ${v.date}` : ""}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+              </ul>
+            </div>
+          )}
+
+          {/* 2. Компактный калькулятор эффекта в ₽ («Что если») */}
+          {(showRate || showFx) && (
+            <div className="panel ins-wi-card">
+              <div className="panel__title">Оценка эффекта в ₽ (Что если)</div>
+              <div className="ins-wi-fields">
                 {showRate && (
                   <>
-                    <label>
-                      Долг с плавающей ставкой, млн ₽
+                    <label className="ins-wi-lbl">
+                      <span>Долг с плавающей ставкой, млн ₽</span>
                       <input
                         className="alfa-input"
                         type="number"
@@ -923,12 +1437,14 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                         }
                       />
                     </label>
-                    <label>
-                      Изменение ставки, п.п.{" "}
-                      <b>
-                        {wiRate > 0 ? "+" : ""}
-                        {wiRate}
-                      </b>
+                    <label className="ins-wi-lbl">
+                      <span>
+                        Сдвиг ставки:{" "}
+                        <b>
+                          {wiRate > 0 ? "+" : ""}
+                          {wiRate} п.п.
+                        </b>
+                      </span>
                       <input
                         type="range"
                         min={-3}
@@ -944,8 +1460,8 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                 )}
                 {showFx && (
                   <>
-                    <label>
-                      Импортные закупки в год, млн ₽
+                    <label className="ins-wi-lbl">
+                      <span>Валютные закупки в год, млн ₽</span>
                       <input
                         className="alfa-input"
                         type="number"
@@ -957,12 +1473,14 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                         }
                       />
                     </label>
-                    <label>
-                      Изменение курса, %{" "}
-                      <b>
-                        {wiFx > 0 ? "+" : ""}
-                        {wiFx}%
-                      </b>
+                    <label className="ins-wi-lbl">
+                      <span>
+                        Сдвиг курса:{" "}
+                        <b>
+                          {wiFx > 0 ? "+" : ""}
+                          {wiFx}%
+                        </b>
+                      </span>
                       <input
                         type="range"
                         min={-20}
@@ -976,8 +1494,10 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                     </label>
                   </>
                 )}
-                <label className="wi-cov">
-                  Доля хеджирования (Альфа-Банк), % <b>{wiCov}%</b>
+                <label className="ins-wi-lbl">
+                  <span>
+                    Доля защиты (хедж): <b>{wiCov}%</b>
+                  </span>
                   <input
                     type="range"
                     min={0}
@@ -988,114 +1508,55 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                   />
                 </label>
               </div>
-              <div className="whatif__out">
-                {showRate && (
-                  <div>
-                    <span>Проценты по долгу</span>
-                    <b>{fmtWiRub(rateCost)}</b>
-                  </div>
-                )}
-                {showFx && (
-                  <div>
-                    <span>Себестоимость импорта</span>
-                    <b>{fmtWiRub(fxCost)}</b>
-                  </div>
-                )}
-                <div className="whatif__total">
-                  <span>Без защиты (итого для прибыли)</span>
-                  <b>
+
+              <div className="ins-wi-res">
+                <div className="ins-wi-res__row">
+                  <span>Без защиты (год)</span>
+                  <b className={totalWiCost > 0 ? "wi-bar__bad" : ""}>
                     {fmtWiRub(totalWiCost)}
                     {wiShare}
                   </b>
                 </div>
-              </div>
-              {(() => {
-                const cov = wiCov / 100;
-                const prod =
-                  showRate && showFx
-                    ? "Комплексное хеджирование ставки (IRS) и курса (форвард)"
-                    : showRate
-                    ? "Процентный своп (IRS) / кэп по ставке"
-                    : "Валютный форвард / опцион Альфа-Банка";
-                const fmtAbs = (m: number) =>
-                  `${Math.abs(m).toLocaleString("ru-RU", {
-                    maximumFractionDigits: 1,
-                  })} млн ₽`;
-                if (totalWiCost > 0.05 && cov > 0) {
-                  const grossProtected = totalWiCost * cov;
-                  const hedgeFee = Math.round(grossProtected * 0.12 * 10) / 10;
-                  const netSaved = Math.max(0, grossProtected - hedgeFee);
-                  const residual = Math.max(0, totalWiCost - netSaved);
-                  const resPct = Math.max(
-                    6,
-                    Math.round((residual / totalWiCost) * 100)
-                  );
-                  const parts: string[] = [];
-                  if (showRate && wiDebt > 0)
-                    parts.push(
-                      `долг ${wiDebt} млн ₽ при сдвиге ставки ${
-                        wiRate > 0 ? "+" : ""
-                      }${wiRate} п.п.`
-                    );
-                  if (showFx && wiImp > 0)
-                    parts.push(
-                      `импорт ${wiImp} млн ₽ при сдвиге курса ${
-                        wiFx > 0 ? "+" : ""
-                      }${wiFx}%`
-                    );
-                  const summary = `По расчёту симулятора (${parts.join(
-                    ", "
-                  )}): открытый риск без действий ≈ ${fmtAbs(
-                    totalWiCost
-                  )}/год. При хеджировании ${wiCov}% через «${prod}» защищённый денежный поток ≈ ${fmtAbs(
-                    netSaved
-                  )}/год. Просим подготовить индикативные условия.`;
-                  return (
-                    <div className="wi-compare">
-                      <div className="wi-bars">
-                        <div className="wi-bar">
-                          <div className="wi-bar__head">
-                            <span>Бездействовать (открытый риск)</span>
-                            <b className="wi-bar__bad">−{fmtAbs(totalWiCost)}</b>
-                          </div>
-                          <div className="wi-bar__track">
-                            <span
-                              className="wi-bar__fill wi-bar__fill--bad"
-                              style={{ width: "100%" }}
-                            />
-                          </div>
+                {(() => {
+                  const cov = wiCov / 100;
+                  const prod =
+                    showRate && showFx
+                      ? "Хеджирование ставки (IRS) и курса (форвард)"
+                      : showRate
+                      ? "Процентный своп (IRS) / кэп по ставке"
+                      : "Валютный форвард / опцион Альфа-Банка";
+                  const fmtAbs = (m: number) =>
+                    `${Math.abs(m).toLocaleString("ru-RU", {
+                      maximumFractionDigits: 1,
+                    })} млн ₽`;
+                  if (totalWiCost > 0.05 && cov > 0) {
+                    const grossProtected = totalWiCost * cov;
+                    const hedgeFee =
+                      Math.round(grossProtected * 0.12 * 10) / 10;
+                    const netSaved = Math.max(0, grossProtected - hedgeFee);
+                    const residual = Math.max(0, totalWiCost - netSaved);
+                    const summary = `По расчёту в разборе: открытый риск ≈ ${fmtAbs(
+                      totalWiCost
+                    )}/год. При хеджировании ${wiCov}% через «${prod}» защищённый поток ≈ ${fmtAbs(
+                      netSaved
+                    )}/год. Просим индикативные условия.`;
+                    return (
+                      <>
+                        <div className="ins-wi-res__row">
+                          <span>С защитой ({wiCov}%)</span>
+                          <b className="wi-bar__ok">−{fmtAbs(residual)}</b>
                         </div>
-                        <div className="wi-bar">
-                          <div className="wi-bar__head">
-                            <span>
-                              С защитой «{prod}» ({wiCov}%)
-                            </span>
-                            <b className="wi-bar__ok">−{fmtAbs(residual)}</b>
-                          </div>
-                          <div className="wi-bar__track">
-                            <span
-                              className="wi-bar__fill wi-bar__fill--ok"
-                              style={{ width: `${resPct}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                      <div className="wi-cta">
-                        <div className="wi-save">
-                          <span>Защищённый денежный поток</span>
-                          <b>+{fmtAbs(netSaved)} / год</b>
-                          <small>
-                            с учётом индикативной стоимости защиты ≈{" "}
-                            {fmtAbs(hedgeFee)}
-                          </small>
+                        <div className="ins-wi-res__saved">
+                          Защищённый поток: <b>+{fmtAbs(netSaved)} / год</b>
                         </div>
                         <button
                           className="btn btn--small"
+                          style={{ width: "100%", marginTop: 8 }}
                           type="button"
                           onClick={() =>
                             openDrawer({
                               kind: "bank_request",
-                              title: `Оставить заявку: ${prod}`,
+                              title: `Заявка: ${prod}`,
                               bankRequest: {
                                 kind: "application",
                                 product: prod,
@@ -1107,585 +1568,81 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                             })
                           }
                         >
-                          Зафиксировать условия
+                          Запросить условия защиты
                         </button>
-                      </div>
-                    </div>
-                  );
-                }
-                return (
-                  <div className="small muted wi-neutral">
-                    {totalWiCost <= 0
-                      ? "При благоприятном или нулевом сдвиге защитный инструмент не требуется."
-                      : "Увеличьте долю хеджирования выше 0%, чтобы сравнить открытый риск с защитой Альфа-Банка."}
-                  </div>
-                );
-              })()}
-              <p className="small muted">
-                Начальные значения — грубая оценка от выручки компании
-                {hasCredit ? " (есть кредитные продукты)" : ""}; подставьте свои
-                цифры. Эффект за 12 месяцев до налогов, не является офертой.
-              </p>
-            </section>
+                      </>
+                    );
+                  }
+                  return null;
+                })()}
+              </div>
+            </div>
           )}
 
-          {/* 4. Что можно сделать */}
-          <section className="q">
-            <div className="q__head">
-              <span className="q__num">4</span>
-              <h2>Что можно сделать</h2>
-              <span className="q__src">Рекомендации AI</span>
-            </div>
-
-            {actionsNoProduct.length > 0 ? (
-              actionsNoProduct.map((a, idx) => {
-                const alreadyInTasks = tasks.some(
-                  (t) =>
-                    t.company_id === d.company.id &&
-                    t.text === a.text &&
-                    t.status !== "done"
-                );
-                const alreadyReminded = remindedIndices.has(idx);
-                return (
-                  <div key={idx} className="action">
-                    <div>
-                      {(a.origin || "ai") !== "ai" && (
-                        <>
-                          <OriginTag origin={a.origin} />{" "}
-                        </>
-                      )}
-                      {unent(a.text)}
-                      <InlineCitations
-                        ids={a.evidence}
-                        claimText={a.text}
-                        evidenceMap={d.evidence}
-                        citeNumberMap={citeMap}
-                      />
-                      {a.applicability_note && (
-                        <div className="small muted" style={{ marginTop: 4 }}>
-                          {unent(a.applicability_note)}
+          {/* 3. Связи и контрагенты — только если реально есть в данных */}
+          {allCounterparties.length > 0 && (
+            <div className="panel">
+              <div className="panel__title">Контрагенты и группа</div>
+              <ul className="ins-cp-list">
+                {allCounterparties.slice(0, 6).map((cp) => (
+                  <li key={`${cp.rel}-${cp.id}`}>
+                    <button
+                      type="button"
+                      className={`ins-cp-item ${cp.hit ? "is-hit" : ""}`}
+                      onClick={() =>
+                        openDrawer({
+                          kind: "counterparty",
+                          title: `${cp.rel} ${cp.id}`,
+                          counterparty: {
+                            companyId: d.company.id,
+                            cpId: cp.id,
+                            label: cp.rel,
+                          },
+                        })
+                      }
+                    >
+                      <div>
+                        <div className="ins-cp-item__top">
+                          <b>{cp.section_name || cp.okved || cp.id}</b>
+                          {cp.hit && (
+                            <span className="ins-cp-hit">Затронут</span>
+                          )}
                         </div>
-                      )}
-                      <div className="action__btns">
-                        <button
-                          className="btn btn--text small"
-                          type="button"
-                          data-act={idx}
-                          disabled={alreadyInTasks}
-                          onClick={() => handleAddAction(a)}
-                        >
-                          {alreadyInTasks
-                            ? "✓ В моих действиях"
-                            : "＋ В мои действия"}
-                        </button>
-                        <button
-                          className="btn btn--text small"
-                          type="button"
-                          disabled={alreadyReminded}
-                          onClick={() => handleAddReminder(a, idx)}
-                        >
-                          {alreadyReminded ? "✓ В календаре" : "📅 Напомнить"}
-                        </button>
-                      </div>
-                    </div>
-                    <span className="owner">
-                      {(a.owner_role && OWNER[a.owner_role]) ||
-                        a.owner_role ||
-                        ""}
-                      {a.priority === "high" ? ", в первую очередь" : ""}
-                    </span>
-                  </div>
-                );
-              })
-            ) : (
-              <p className="muted small">Нет действий.</p>
-            )}
-
-            {products.map((a, idx) => (
-              <div key={idx} className="product">
-                <div>
-                  <div className="product__label">Предложение Альфа-Банка</div>
-                  <div>{unent(a.product)}</div>
-                </div>
-                <button
-                  className="btn btn--small"
-                  type="button"
-                  onClick={() =>
-                    openDrawer({
-                      kind: "bank_request",
-                      title: `Оставить заявку: ${a.product}`,
-                      bankRequest: {
-                        kind: "application",
-                        product: a.product,
-                        companyId: d.company.id,
-                        eventId: d.event_id,
-                        headline: d.headline,
-                        defaultMessage: buildRequestDraft(
-                          "application",
-                          a.product || "",
-                          d
-                        ),
-                      },
-                    })
-                  }
-                >
-                  Оставить заявку
-                </button>
-              </div>
-            ))}
-
-            <div className="req-row">
-              <button
-                className="btn btn--ghost btn--small"
-                type="button"
-                onClick={() =>
-                  openDrawer({
-                    kind: "bank_request",
-                    title: "Обсудить с менеджером",
-                    bankRequest: {
-                      kind: "manager",
-                      companyId: d.company.id,
-                      eventId: d.event_id,
-                      headline: d.headline,
-                      defaultMessage: buildRequestDraft("manager", "", d),
-                    },
-                  })
-                }
-              >
-                Обсудить с менеджером
-              </button>
-              <button
-                className="btn btn--ghost btn--small"
-                type="button"
-                onClick={() =>
-                  openDrawer({
-                    kind: "bank_request",
-                    title: "Заказать обратный звонок",
-                    bankRequest: {
-                      kind: "callback",
-                      companyId: d.company.id,
-                      eventId: d.event_id,
-                      headline: d.headline,
-                      defaultMessage: buildRequestDraft("callback", "", d),
-                    },
-                  })
-                }
-              >
-                Заказать обратный звонок
-              </button>
-            </div>
-
-            {(eventTasks.length > 0 || eventReqs.length > 0) && (
-              <div id="evDone" className="evdone-box">
-                <div className="panel__title">Что уже сделано по событию</div>
-                <ul className="evdone">
-                  {eventTasks.map((t) => (
-                    <li key={`t-${t.id}`} className={`evdone--${t.status}`}>
-                      {t.status === "done" ? "✓" : "○"} {unent(t.text)}{" "}
-                      <span className="small muted">
-                       ,{" "}
-                        {t.status === "done"
-                          ? "готово"
-                          : t.status === "doing"
-                          ? "в работе"
-                          : "сделать"}
-                        {t.owner ? `, ${t.owner}` : ""}
-                        {t.due && t.status !== "done"
-                          ? `, до ${fmtDay(t.due)}`
-                          : ""}
-                      </span>
-                    </li>
-                  ))}
-                  {eventReqs.map((x) => (
-                    <li key={`r-${x.id}`}>
-                      ✉ {x.title}
-                      {x.product ? `, ${x.product}` : ""}{" "}
-                      <span className="small muted">
-                       , {x.ticket}, {x.status_label}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <a className="small" href="#/actions">
-                  Все действия →
-                </a>
-              </div>
-            )}
-
-            {(d.open_questions || []).length > 0 && (
-              <details className="fold">
-                <summary>Что стоит уточнить ({d.open_questions.length})</summary>
-                <ul>
-                  {d.open_questions.map((q, idx) => (
-                    <li key={idx}>{unent(q)}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </section>
-
-          {/* 5. Как это оценивает Альфа-Банк */}
-          <section className="q">
-            <div className="q__head">
-              <span className="q__num">5</span>
-              <h2>Как это оценивает Альфа-Банк</h2>
-            </div>
-            {(d.bank_view?.items || []).map((b, idx) => {
-              const src = (b.evidence || [])
-                .map((eid) => d.evidence?.[eid])
-                .find((e) => e && e.type === "bank_research");
-              return (
-                <div key={idx} className="bank-quote">
-                  {unent(b.text)}
-                  <InlineCitations
-                    ids={b.evidence}
-                    claimText={b.text}
-                    evidenceMap={d.evidence}
-                    citeNumberMap={citeMap}
-                  />
-                  <div className="bank-quote__src">
-                    {src
-                      ? `${unent(src.title)}, ${src.date}${
-                          src.stale ? " — отчёт устарел" : ""
-                        }`
-                      : "Центр макроэкономического анализа"}
-                  </div>
-                </div>
-              );
-            })}
-            {d.bank_view?.note && (
-              <div className="note note--warn">{unent(d.bank_view.note)}</div>
-            )}
-            {(d.historical_precedents || []).length > 0 && (
-              <div className="hist-prec">
-                <div className="panel__title">
-                  Исторические прецеденты (архив ЦМИ)
-                </div>
-                <div className="hist-prec__list">
-                  {(d.historical_precedents || []).map((hp) => (
-                    <div key={hp.id} className="hist-prec__item">
-                      <div className="hist-prec__top">
-                        <b>{unent(hp.title)}</b>
-                        <span className="small muted">
-                          {hp.date || ""}
-                          {hp.stale ? ", архив" : ""}
-                        </span>
-                      </div>
-                      <p>{unent(hp.excerpt)}</p>
-                      {(hp.factors || []).length > 0 && (
-                        <div className="hist-prec__tags">
-                          {hp.factors.map((f) => (
-                            <span key={f} className="chip">
-                              {f}
-                            </span>
-                          ))}
+                        <div className="small muted">
+                          {cp.rel}, {cp.id}
                         </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* Источники и доказательства */}
-          <section className="q">
-            <details className="fold fold--plain">
-              <summary>
-                <b>Источники и доказательства</b> ({evList.length})
-              </summary>
-              <ul className="evidence">
-                {evList
-                  .slice()
-                  .sort(
-                    (a, b) =>
-                      (citeMap[a[0]] || 999) - (citeMap[b[0]] || 999)
-                  )
-                  .map(([eid, v]) => {
-                    const rInfo = getRefInfo(eid, d.evidence);
-                    return (
-                      <li key={eid}>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openDrawer({
-                              kind: "evidence",
-                              title: unent(v.title),
-                              evidenceId: eid,
-                              evidence: v,
-                            })
-                          }
-                        >
-                          <span className="evidence__id">
-                            {citeMap[eid] && (
-                              <sup className={`cite cite--${rInfo.cls}`}>
-                                {citeMap[eid]}
-                              </sup>
-                            )}
-                            <span className="evidence__id-text">
-                              {rInfo.label}
-                            </span>
-                          </span>
-                          <span>
-                            <span className="evidence__title">
-                              {unent(v.title)}
-                            </span>
-                            <br />
-                            <span className="evidence__meta">
-                              {v.cross_source
-                                ? `Тот же сюжет: ${v.source || ""}`
-                                : EV_TYPE_LABELS[v.type] || v.type}
-                              {v.date ? `, ${v.date}` : ""}
-                              {v.stale ? ", устарел" : ""}
-                              {v.synthetic ? ", демо" : ""}
-                            </span>
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-              </ul>
-              <div className="legend">
-                Номер у утверждения — ссылка на источник: наведите, чтобы
-                увидеть цитату, нажмите, чтобы открыть.
-              </div>
-            </details>
-          </section>
-
-          {/* Уточнить */}
-          <section className="q ask">
-            <div className="q__head">
-              <h2>Уточнить</h2>
-            </div>
-            <div className="ask__sugg">
-              {[
-                "Объясни проще",
-                "Что это значит для собственника?",
-                "Какие контрагенты затронуты?",
-                "Что банк ожидает по этой теме?",
-                "Покажи первоисточники",
-              ].map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => handleAskFollowUp(s)}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-
-            {askHistory.length > 0 && (
-              <div className="ask__log">
-                {askHistory.map((item, idx) => (
-                  <React.Fragment key={idx}>
-                    <div className="ask__q">{item.q}</div>
-                    {item.loading ? (
-                      <div className="ask__a">Ищу ответ в источниках…</div>
-                    ) : item.error ? (
-                      <div className="ask__a">{item.error}</div>
-                    ) : item.a ? (
-                      <div className="ask__a">
-                        <OriginTag origin={item.a.origin} />
-                        <br />
-                        {unent(item.a.answer)}
-                        <InlineCitations
-                          ids={item.a.evidence}
-                          claimText={item.a.answer}
-                          evidenceMap={d.evidence}
-                          citeNumberMap={citeMap}
-                        />
                       </div>
-                    ) : null}
-                  </React.Fragment>
-                ))}
-              </div>
-            )}
-
-            <form
-              className="ask__form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleAskFollowUp(askInput);
-              }}
-            >
-              <input
-                maxLength={500}
-                placeholder="Задайте вопрос по этому событию"
-                aria-label="Вопрос"
-                value={askInput}
-                onChange={(e) => setAskInput(e.target.value)}
-              />
-              <button className="btn" type="submit">
-                Спросить
-              </button>
-            </form>
-
-            <div className="fb">
-              Разбор полезен?{" "}
-              <button
-                type="button"
-                className={feedbackRating === 1 ? "is-on" : ""}
-                onClick={async () => {
-                  setFeedbackRating(1);
-                  await api("/api/v2/feedback", {
-                    method: "POST",
-                    body: {
-                      insight_id: d.id,
-                      company_id: d.company_id,
-                      event_id: ev.id,
-                      rating: 1,
-                      role: d.role,
-                    },
-                  });
-                  showToast("Спасибо, оценка сохранена");
-                }}
-              >
-                Да
-              </button>
-              <button
-                type="button"
-                className={feedbackRating === -1 ? "is-on" : ""}
-                onClick={async () => {
-                  setFeedbackRating(-1);
-                  await api("/api/v2/feedback", {
-                    method: "POST",
-                    body: {
-                      insight_id: d.id,
-                      company_id: d.company_id,
-                      event_id: ev.id,
-                      rating: -1,
-                      role: d.role,
-                    },
-                  });
-                  showToast("Спасибо, оценка сохранена");
-                }}
-              >
-                Нет
-              </button>
-            </div>
-          </section>
-        </div>
-
-        {/* Правая колонка разбора */}
-        <aside className="ins-side">
-          <div className="panel">
-            <div className="panel__title">Уверенность в выводе</div>
-            <div className="conf">
-              <span className="conf__level">
-                {CONF[d.confidence?.level] || "Средняя"}
-              </span>
-              <span className="muted">
-                {Math.round((d.confidence?.score || 0.7) * 100)}/100
-              </span>
-            </div>
-            <div className="small muted">
-              {d.mode === "llm"
-                ? "Подготовлено AI, проверено критиком"
-                : "Подготовлено аналитиком на правилах"}
-            </div>
-            <details className="fold">
-              <summary>На чём держится оценка</summary>
-              <ul>
-                {(d.confidence?.reasons || []).map((r, idx) => (
-                  <li key={idx}>{unent(r)}</li>
+                    </button>
+                  </li>
                 ))}
               </ul>
-            </details>
-          </div>
-
-          <div className="panel graph">
-            <div className="panel__title">Цепочка контрагентов</div>
-            {renderCounterpartyGraph()}
-            <div className="small muted">
-              Красным выделены контрагенты и компании группы, чья отрасль
-              затронута этим событием.{" "}
-              {ctx
-                ? `Источник связей: ${
-                    ctx.counterparties?.graph_source === "top3"
-                      ? "топ-контрагенты из профиля"
-                      : "платёжные данные"
-                  }.`
-                : ""}
             </div>
-          </div>
+          )}
 
-          <div className="panel">
-            <details className="fold fold--plain">
-              <summary>
-                <b>Как агент пришёл к выводу</b>
-              </summary>
-              <ol className="timeline">
-                {(d.trace || []).map((t, idx) => {
-                  if (t.type === "tool") {
-                    return (
-                      <li key={idx} className="t-tool">
-                        Инструмент <b>{t.tool}</b>
-                        {t.status !== "ok" ? ` — ${t.status}` : ""}, {t.ms} мс
-                      </li>
-                    );
-                  }
-                  const warn =
-                    t.level === "warn" ||
-                    (t.issues && t.issues.length > 0) ||
-                    t.step === "adapt";
-                  return (
-                    <li key={idx} className={warn ? "t-warn" : "t-step"}>
-                      <div className="timeline__title">{t.title}</div>
-                      {t.plan && (
-                        <ol className="timeline__det">
-                          {t.plan.map((p, j) => (
-                            <li key={j}>{p}</li>
-                          ))}
-                        </ol>
-                      )}
-                      {t.queries && (
-                        <div className="timeline__det">
-                          Запросы:{" "}
-                          {t.queries.map((q) => short(q, 60)).join("; ")}
-                        </div>
-                      )}
-                      {t.issues && t.issues.length > 0 && (
-                        <div className="timeline__det">
-                          {t.issues.map((iss, j) => (
-                            <div key={j}>{iss.message}</div>
-                          ))}
-                        </div>
-                      )}
-                      {t.counts && (
-                        <div className="timeline__det">
-                          {Object.entries(t.counts)
-                            .map(([k, v]) => `${EV_TYPE_LABELS[k] || k}: ${v}`)
-                            .join(", ")}
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
-              <div className="small muted">
-                LLM-вызовов: {d.usage?.llm_calls?.length || 0}, стоимость{" "}
-                {d.usage?.cost_rub || 0} ₽, время {d.usage?.elapsed_sec || 0} с.
-              </div>
-            </details>
-          </div>
-
+          {/* 4. Связанные события */}
           {(d.related_events || []).length > 0 && (
             <div className="panel">
-              <div className="panel__title">Связанные события</div>
-              {d.related_events.map((r) => (
-                <p key={r.id} style={{ margin: "0 0 10px" }}>
-                  <a href={`#/event/${r.id}`}>{unent(r.title)}</a>
-                  <br />
-                  <span className="small muted">
-                    Общие факторы:{" "}
-                    {(r.common_factors || [])
-                      .map((f) => factors[f]?.short || factors[f]?.label || f)
-                      .join(", ")},
-{IMPACT[r.impact] || ""}
-                  </span>
-                </p>
-              ))}
+              <div className="panel__title">Похожие события</div>
+              <div className="ins-rel-list">
+                {d.related_events.slice(0, 4).map((r) => (
+                  <a
+                    key={r.id}
+                    className="ins-rel-item"
+                    href={`#/event/${r.id}`}
+                  >
+                    <span>{short(unent(r.title), 84)}</span>
+                    <small className="muted">
+                      {(r.common_factors || [])
+                        .slice(0, 2)
+                        .map((f) => factors[f]?.short || f)
+                        .join(", ")}
+                      {r.impact && IMPACT[r.impact]
+                        ? `, ${IMPACT[r.impact]}`
+                        : ""}
+                    </small>
+                  </a>
+                ))}
+              </div>
             </div>
           )}
         </aside>

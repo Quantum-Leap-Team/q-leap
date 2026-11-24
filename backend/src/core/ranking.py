@@ -124,6 +124,25 @@ def score_event(
         contribs.append({"type": "region", "label": "Регион", "value": 0.3, "impact": "uncertain",
                          "text": f"Упоминается ваш регион: {comp['region']}", "evidence": ["REGION"]})
 
+    # Динамическое сопоставление стран ВЭД компании (Китай, Турция, Казахстан, ОАЭ, Беларусь, Индия, Европа…)
+    ev_countries = event.get("countries") or []
+    comp_countries = comp.get("fts_countries") or []
+    if ev_countries and comp_countries:
+        comp_low = [str(c).lower() for c in comp_countries]
+        matched_countries = [
+            ec for ec in ev_countries
+            if any(ec.lower() in cl or cl in ec.lower() for cl in comp_low)
+        ]
+        if matched_countries:
+            contribs.append({
+                "type": "country",
+                "label": "Страны ВЭД",
+                "value": 0.45,
+                "impact": "uncertain",
+                "text": f"Затронута страна ВЭД компании: {', '.join(matched_countries[:3])}",
+                "evidence": ["FTS_COUNTRY_NAME"],
+            })
+
     z_min, pct_min, v_min, v_max = SEM_PARAMS.get((semantic or {}).get("mode"), SEM_PARAMS["lexical"])
     if semantic and semantic["z"] >= z_min and semantic["pct"] >= pct_min:
         value = v_min + (v_max - v_min) * min(1.0, (semantic["z"] - z_min) / 1.5)
@@ -148,7 +167,7 @@ def score_event(
     importance_factor = 0.5 + 0.5 * importance
     # Специфичность: событие про вашу отрасль/контрагентов важнее общего макрофона,
     # который одинаково касается всех — так лента у разных компаний действительно разная.
-    specific = any(c["type"] in ("subsector", "sector", "counterparty", "group", "region") for c in contribs)
+    specific = any(c["type"] in ("subsector", "sector", "counterparty", "group", "region", "country") for c in contribs)
     specificity = 1.2 if specific else 0.8
 
     # Учёт обратной связи компании (лайки/дизлайки разборов и скрытия «не про мой бизнес»)
