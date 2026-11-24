@@ -34,192 +34,6 @@ const SIZE_LABELS: Record<string, string> = {
   small: "малый",
 };
 
-export const CompanyStrip: React.FC<{ activeMode: "company" | "all" }> = ({
-  activeMode,
-}) => {
-  const navigate = useNavigate();
-  const me = useAppStore((s) => s.me);
-  const companyId = useAppStore((s) => s.companyId);
-  const setCompanyId = useAppStore((s) => s.setCompanyId);
-  const period = useAppStore((s) => s.period);
-  const demo = useAppStore((s) => s.demo);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-
-  const { data: pf } = useQuery({
-    queryKey: ["portfolio-strip", period, demo],
-    enabled: Boolean(me),
-    queryFn: () =>
-      api<PortfolioResponse>(
-        `/api/v2/portfolio?period=${
-          period === "hour" ? "day" : period
-        }&demo=${demo}&limit=60`
-      ),
-  });
-
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("click", handleClick);
-    document.addEventListener("keydown", handleKey);
-    return () => {
-      document.removeEventListener("click", handleClick);
-      document.removeEventListener("keydown", handleKey);
-    };
-  }, []);
-
-  if (!me) return null;
-
-  const active = activeMode === "all" ? "all" : companyId;
-  const comps: UserCompanyBrief[] = [...me.companies];
-  if (active !== "all" && !comps.some((c) => c.id === active)) {
-    comps.push({ id: active, demo_label: `${active} · демо` });
-  }
-
-  const stat = (id: string) => pf?.companies?.find((c) => c.id === id);
-  const getName = (c: UserCompanyBrief) => c.demo_label || c.okved || c.id;
-  const fmtRisks = (n: number) =>
-    n ? `${n} ${plural(n, "риск", "риска", "рисков")}` : "рисков нет";
-
-  const cur = comps.find((c) => c.id === active);
-  const st = cur ? stat(cur.id) : undefined;
-
-  return (
-    <div id="strip" className="strip">
-      <div className="cpick">
-        <span className="cpick__label">Компания</span>
-        <div className="cpick__wrap" ref={wrapRef}>
-          <button
-            className="cpick__btn"
-            id="cpickBtn"
-            type="button"
-            aria-haspopup="listbox"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(!menuOpen)}
-          >
-            {cur ? (
-              <>
-                {st && <span className={`dot dot--${st.risk.level}`} />}
-                <b>{getName(cur)}</b>
-                <span className="cpick__sub">
-                  {cur.id}
-                  {st
-                    ? ` · ${(RISK_LVL[st.risk.level]?.[0] || "").toLowerCase()} · ${fmtRisks(
-                        st.risks
-                      )}`
-                    : ""}
-                </span>
-              </>
-            ) : (
-              <>
-                <b>Все мои компании</b>
-                <span className="cpick__sub">
-                  сводная лента · {comps.length}
-                </span>
-              </>
-            )}
-            <span className="cpick__chev" aria-hidden="true">
-              ▾
-            </span>
-          </button>
-
-          {menuOpen && (
-            <div
-              className="cpick__menu"
-              id="cpickMenu"
-              role="listbox"
-              aria-label="Компании"
-            >
-              <button
-                type="button"
-                className={`cpick__item ${active === "all" ? "is-on" : ""}`}
-                role="option"
-                aria-selected={active === "all"}
-                onClick={() => {
-                  setMenuOpen(false);
-                  navigate("/portfolio");
-                }}
-              >
-                <span className="cpick__ico">
-                  <LayoutGrid size={15} aria-hidden="true" />
-                </span>
-                <span>
-                  <b>Все мои компании</b>
-                  <small>
-                    Сводная лента: событие один раз — влияние на каждую компанию
-                  </small>
-                </span>
-              </button>
-              <div className="cpick__sep">Мои компании · {comps.length}</div>
-              {comps.map((c) => {
-                const x = stat(c.id);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className={`cpick__item ${active === c.id ? "is-on" : ""}`}
-                    role="option"
-                    aria-selected={active === c.id}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setCompanyId(c.id);
-                      navigate("/radar");
-                    }}
-                  >
-                    <span className="cpick__ico">
-                      {x && <span className={`dot dot--${x.risk.level}`} />}
-                    </span>
-                    <span>
-                      <b>{getName(c)}</b>
-                      <small>
-                        {c.id}
-                        {x
-                          ? ` · ${(
-                              RISK_LVL[x.risk.level]?.[0] || ""
-                            ).toLowerCase()}`
-                          : ""}
-                      </small>
-                    </span>
-                    {x && (
-                      <span
-                        className={`cpick__n ${
-                          x.risks ? "" : "cpick__n--zero"
-                        }`}
-                      >
-                        {fmtRisks(x.risks)}
-                      </span>
-                    )}
-                    {active === c.id && (
-                      <span className="cpick__ok" aria-hidden="true">
-                        ✓
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-        {active !== "all" && (
-          <button
-            className="btn btn--ghost btn--small cpick__all"
-            type="button"
-            onClick={() => navigate("/portfolio")}
-          >
-            Все компании
-          </button>
-        )}
-      </div>
-    </div>
-  );
-};
-
 export const AppLayout: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -229,6 +43,8 @@ export const AppLayout: React.FC = () => {
   const roles = useAppStore((s) => s.roles);
   const companyId = useAppStore((s) => s.companyId);
   const setCompanyId = useAppStore((s) => s.setCompanyId);
+  const period = useAppStore((s) => s.period);
+  const demo = useAppStore((s) => s.demo);
   const scope = useAppStore((s) => s.scope);
   const setScope = useAppStore((s) => s.setScope);
   const theme = useAppStore((s) => s.theme);
@@ -240,6 +56,17 @@ export const AppLayout: React.FC = () => {
   const radarHighCount = useAppStore((s) => s.radarHighCount);
   const openDrawer = useAppStore((s) => s.openDrawer);
   const startTour = useAppStore((s) => s.startTour);
+
+  const { data: pf } = useQuery({
+    queryKey: ["portfolio-strip", period, demo],
+    enabled: Boolean(me),
+    queryFn: () =>
+      api<PortfolioResponse>(
+        `/api/v2/portfolio?period=${
+          period === "hour" ? "day" : period
+        }&demo=${demo}&limit=60`
+      ),
+  });
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -368,17 +195,24 @@ export const AppLayout: React.FC = () => {
   }, [location.pathname, readNote]);
 
   const myIds = new Set((me?.companies || []).map((c) => c.id));
+  const statById = (id: string) => pf?.companies?.find((c) => c.id === id);
+  const fmtRisks = (n: number) =>
+    n ? `${n} ${plural(n, "риск", "риска", "рисков")}` : "рисков нет";
+
   const curKnown = knownCompanies[companyId];
+  const curStat = companyId ? statById(companyId) : undefined;
   const curLabel = curKnown?.demo_label || curKnown?.okved || "";
+  const curDisplayName = curLabel ? short(curLabel, 32) : companyId;
   const curSub =
     [
-      curKnown?.region,
+      companyId,
+      curStat ? fmtRisks(curStat.risks) : "",
       (curKnown?.group_size || 0) > 1
         ? `группа ${curKnown?.group_revenue_fmt}`
-        : "",
+        : curKnown?.region || "",
     ]
       .filter(Boolean)
-      .join(" · ") || "Мои компании";
+      .join(", ") || "Мои компании";
   const curAva =
     (curLabel || companyId)
       .replace(/[^A-Za-zА-Яа-яЁё]/g, "")
@@ -392,17 +226,16 @@ export const AppLayout: React.FC = () => {
   ).length;
   const pendingCount = Object.keys(pendingInsights).length;
 
-  const isRadarPage = location.pathname === "/radar";
   const isPortfolioPage = location.pathname === "/portfolio";
 
   const fmtCompanyMeta = (x: UserCompanyBrief) =>
-    `${short(x.demo_label || x.okved || "?", 60)} · ${
+    `${short(x.demo_label || x.okved || "?", 60)}, ${
       SIZE_LABELS[x.size_band || ""] || x.size_band || ""
-    } · ${x.region || ""}${
+    }${x.region ? `, ${x.region}` : ""}${
       (x.group_size || 0) > 1
         ? x.is_group_head
-          ? ` · головная, группа ${x.group_size}`
-          : ` · дочерняя, группа ${x.group_revenue_fmt}`
+          ? `, головная, группа ${x.group_size}`
+          : `, дочерняя, группа ${x.group_revenue_fmt}`
         : ""
     }`;
 
@@ -678,7 +511,7 @@ export const AppLayout: React.FC = () => {
             )}
           </button>
 
-          {/* Company Picker */}
+          {/* Единый переключатель компании (и холдинга) */}
           <div className="company" id="companyPanel" ref={pickerRef}>
             <button
               className="company__btn"
@@ -687,18 +520,48 @@ export const AppLayout: React.FC = () => {
               aria-expanded={pickerOpen}
               onClick={() => setPickerOpen(!pickerOpen)}
             >
-              <span className="company__ava" id="companyAva" aria-hidden="true">
-                {curAva}
-              </span>
-              <span className="company__txt">
-                <span className="company__name" id="companyCur">
-                  {companyId}
-                  {curLabel ? ` · ${short(curLabel, 30)}` : ""}
-                </span>
-                <span className="company__sub" id="companyRole">
-                  {curSub}
-                </span>
-              </span>
+              {isPortfolioPage ? (
+                <>
+                  <span
+                    className="company__ava company__ava--all"
+                    aria-hidden="true"
+                  >
+                    <LayoutGrid size={14} />
+                  </span>
+                  <span className="company__txt">
+                    <span className="company__name" id="companyCur">
+                      Все компании
+                    </span>
+                    <span className="company__sub" id="companyRole">
+                      Холдинг ({me?.companies?.length || 0})
+                    </span>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span
+                    className="company__ava"
+                    id="companyAva"
+                    aria-hidden="true"
+                  >
+                    {curAva}
+                  </span>
+                  <span className="company__txt">
+                    <span className="company__name" id="companyCur">
+                      {curStat && (
+                        <span
+                          className={`dot dot--${curStat.risk.level} company__dot`}
+                          title={RISK_LVL[curStat.risk.level]?.[0] || ""}
+                        />
+                      )}
+                      {curDisplayName}
+                    </span>
+                    <span className="company__sub" id="companyRole">
+                      {curSub}
+                    </span>
+                  </span>
+                </>
+              )}
               <span className="company__chev" aria-hidden="true">
                 ▾
               </span>
@@ -710,8 +573,8 @@ export const AppLayout: React.FC = () => {
                   Мои компании{" "}
                   <span className="small muted" id="companyCount">
                     {scope !== "all"
-                      ? `· ${me?.companies?.length || 0}`
-                      : "· демо-режим"}
+                      ? `(${me?.companies?.length || 0})`
+                      : "(демо-режим)"}
                   </span>
                 </div>
 
@@ -757,35 +620,58 @@ export const AppLayout: React.FC = () => {
                   {scope !== "all" ? (
                     <>
                       <a
-                        className="company-item company-item--all"
+                        className={`company-item company-item--all ${
+                          isPortfolioPage ? "company-item--active" : ""
+                        }`}
                         href="#/portfolio"
                         onClick={() => setPickerOpen(false)}
                       >
                         <LayoutGrid size={15} aria-hidden="true" /> Все мои
-                        компании · {me?.companies?.length || 0}
+                        компании (холдинг, {me?.companies?.length || 0})
                       </a>
-                      {(me?.companies || []).map((x) => (
-                        <div
-                          key={x.id}
-                          className={`company-item ${
-                            x.id === companyId && !isPortfolioPage
-                              ? "company-item--active"
-                              : ""
-                          }`}
-                          role="option"
-                          tabIndex={0}
-                          onClick={() => {
-                            setCompanyId(x.id);
-                            setPickerOpen(false);
-                            if (isPortfolioPage) navigate("/radar");
-                          }}
-                        >
-                          <div className="company-item__id">{x.id}</div>
-                          <div className="company-item__meta">
-                            {fmtCompanyMeta(x)}
+                      {(me?.companies || []).map((x) => {
+                        const st = statById(x.id);
+                        return (
+                          <div
+                            key={x.id}
+                            className={`company-item ${
+                              x.id === companyId && !isPortfolioPage
+                                ? "company-item--active"
+                                : ""
+                            }`}
+                            role="option"
+                            tabIndex={0}
+                            onClick={() => {
+                              setCompanyId(x.id);
+                              setPickerOpen(false);
+                              if (isPortfolioPage) navigate("/radar");
+                            }}
+                          >
+                            <div className="company-item__top">
+                              <span className="company-item__id">
+                                {st && (
+                                  <span
+                                    className={`dot dot--${st.risk.level}`}
+                                  />
+                                )}
+                                {short(x.demo_label || x.okved || x.id, 38)}
+                              </span>
+                              {st && (
+                                <span
+                                  className={`company-item__risk ${
+                                    st.risks ? "" : "is-zero"
+                                  }`}
+                                >
+                                  {fmtRisks(st.risks)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="company-item__meta">
+                              {x.id}, {fmtCompanyMeta(x)}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </>
                   ) : (
                     <>
@@ -848,7 +734,7 @@ export const AppLayout: React.FC = () => {
           <button
             type="button"
             className="user-pill"
-            title={`${me?.user?.name || ""} · ${
+            title={`${me?.user?.name || ""}, ${
               roles[role] || me?.role_label || ""
             }. Нажмите, чтобы сменить пользователя`}
             onClick={() =>
@@ -867,10 +753,6 @@ export const AppLayout: React.FC = () => {
             </span>
           </button>
         </header>
-
-        {(isRadarPage || isPortfolioPage) && (
-          <CompanyStrip activeMode={isPortfolioPage ? "all" : "company"} />
-        )}
 
         <main id="view" className="app" tabIndex={-1}>
           <Outlet />

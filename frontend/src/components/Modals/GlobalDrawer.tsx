@@ -125,7 +125,7 @@ const ScenarioDrawerContent: React.FC = () => {
               {session.arrived} из {session.total}
             </b>{" "}
             новостей поступило
-            {session.running ? " · идёт обработка…" : " · сценарий завершён"}
+            {session.running ? ", идёт обработка…" : ", сценарий завершён"}
           </p>
           <ol className="sc-list">
             {session.items.map((it, i) => {
@@ -240,7 +240,7 @@ const CounterpartyDrawerContent: React.FC<{
   return (
     <div className="cp-drawer">
       <div className="small muted">
-        Связь с {data.company_id} · {data.relation}
+        Связь с {data.company_id}, {data.relation}
       </div>
       <h2 id="drawerTitle">{data.id}</h2>
       <div className="cp-meta">
@@ -272,7 +272,7 @@ const CounterpartyDrawerContent: React.FC<{
           <div className="chips">
             {data.exposed_factors.map((f) => (
               <span key={f.factor} className="chip" title={f.label}>
-                {f.short} · {Math.round(f.weight * 100)}%
+                {f.short}, {Math.round(f.weight * 100)}%
               </span>
             ))}
           </div>
@@ -292,9 +292,9 @@ const CounterpartyDrawerContent: React.FC<{
                 </a>
                 <div className="small muted">
                   {ev.source_tag || "Источник"}
-                  {ev.published ? ` · ${fmtDate(ev.published)}` : ""}
+                  {ev.published ? `, ${fmtDate(ev.published)}` : ""}
                   {ev.common_factors.length > 0
-                    ? ` · ${ev.common_factors.join(", ")}`
+                    ? `, ${ev.common_factors.join(", ")}`
                     : ""}
                 </div>
               </li>
@@ -362,7 +362,7 @@ export const GlobalDrawer: React.FC = () => {
     return (
       <div>
         <div className="small muted">
-          {drawer.evidenceId} · {EV_TYPE_LABELS[v.type] || v.type}
+          {drawer.evidenceId}, {EV_TYPE_LABELS[v.type] || v.type}
           {v.date ? `, ${v.date}` : ""}
         </div>
         <h2 id="drawerTitle">{unent(v.title)}</h2>
@@ -468,7 +468,7 @@ export const GlobalDrawer: React.FC = () => {
       <div className="small muted">Пользователь интернет-банка</div>
       <h2 id="drawerTitle">{me?.user?.name}</h2>
       <p>
-        Роль: <b>{roles[role] || me?.role_label}</b> · компаний:{" "}
+        Роль: <b>{roles[role] || me?.role_label}</b>, компаний:{" "}
         {me?.companies?.length || 0}
       </p>
       <p className="small muted">{me?.auth}</p>
@@ -494,7 +494,7 @@ export const GlobalDrawer: React.FC = () => {
       <div>
         <div className="small muted">Бизнес-радар</div>
         <h2 id="drawerTitle">
-          {ci.companyId} · {short(ci.okved, 80)}
+          {ci.companyId}, {short(ci.okved, 80)}
         </h2>
         <ul className="facts-list facts-list--one">
           {ci.facts.map(([k, v]) => (
@@ -516,7 +516,7 @@ export const GlobalDrawer: React.FC = () => {
         </p>
         <p className="small muted">
           {ci.sources.length
-            ? ci.sources.map((x) => `${x.name} ${x.count}`).join(" · ")
+            ? ci.sources.map((x) => `${x.name} ${x.count}`).join(", ")
             : "нет данных"}
         </p>
         <p className="small muted">
@@ -629,7 +629,7 @@ export const GlobalDrawer: React.FC = () => {
                           : n === 0
                           ? "срок сегодня"
                           : `через ${n} ${plural(n, "день", "дня", "дней")}`}
-                        {x.owner ? ` · ${x.owner}` : ""}
+                        {x.owner ? `, ${x.owner}` : ""}
                       </div>
                     </div>
                   </li>
@@ -745,13 +745,13 @@ export const GlobalDrawer: React.FC = () => {
             <dt>Компания</dt>
             <dd>
               {br.companyId}
-              {comp?.demo_label ? ` · ${comp.demo_label}` : ""} ·{" "}
+              {comp?.demo_label ? `, ${comp.demo_label}` : ""},{" "}
               {roles[role] || ""}
             </dd>
             <dt>Обращение</dt>
             <dd>
               {REQ_KIND_LABELS[br.kind] || br.kind}
-              {br.product ? ` · ${br.product}` : ""}
+              {br.product ? `, ${br.product}` : ""}
             </dd>
             {br.headline && (
               <>

@@ -174,7 +174,7 @@ export function getRefInfo(
   if (t === "bank_research")
     return {
       label: monthYear(v?.date)
-        ? `Отчёт банка · ${monthYear(v?.date)}`
+        ? `Отчёт банка, ${monthYear(v?.date)}`
         : "Отчёт банка",
       cls: "bank",
       tip: title,

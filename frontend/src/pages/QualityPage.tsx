@@ -179,8 +179,8 @@ export const QualityPage: React.FC = () => {
       {p && (
         <>
           <div className="panel__title">
-            Продуктовые метрики · {p.days}{" "}
-            {plural(p.days, "день", "дня", "дней")} · событий в журнале:{" "}
+            Продуктовые метрики, {p.days}{" "}
+            {plural(p.days, "день", "дня", "дней")}, событий в журнале:{" "}
             {p.events}
           </div>
           <div className="kpis kpis--product">
@@ -348,8 +348,8 @@ export const QualityPage: React.FC = () => {
           <>
             <p className="small muted">
               {m.judges.insights}{" "}
-              {plural(m.judges.insights, "разбор", "разбора", "разборов")} ·{" "}
-              {m.judges.generated_at} · {m.judges.cost_rub} ₽. Оценки 1–5.
+              {plural(m.judges.insights, "разбор", "разбора", "разборов")},{" "}
+              {m.judges.generated_at}, {m.judges.cost_rub} ₽. Оценки 1–5.
             </p>
             <table className="t">
               <thead>

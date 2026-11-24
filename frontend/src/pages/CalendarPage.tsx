@@ -297,8 +297,8 @@ export const CalendarPage: React.FC = () => {
                                 weekday: "long",
                                 day: "numeric",
                                 month: "long",
-                              })}{" "}
-                              · {calWhen(hoveredDay)}
+                              })},
+{calWhen(hoveredDay)}
                             </span>
                           </div>
                           <b>{unent(x.title)}</b>
@@ -357,7 +357,7 @@ export const CalendarPage: React.FC = () => {
                             <span
                               className={`small ${x.late ? "bad" : "muted"}`}
                             >
-                              {x.late ? "срок прошёл · " : ""}
+                              {x.late ? "срок прошёл, " : ""}
                               {calWhen(x.date)}
                             </span>
                             {x.demo && <span className="demo-tag">Демо</span>}

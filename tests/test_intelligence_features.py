@@ -12,7 +12,7 @@ helpers.setup_env()
 from backend.src.agent.insight_agent import InsightAgent
 from backend.src.agent.tools import REGISTRY, find_historical_precedents
 from backend.src.api.main import app
-from backend.src.api.routes.v2 import companies as api_companies, reports as api_reports
+from backend.src.api.routes.v2 import assistant as api_assistant, companies as api_companies, reports as api_reports
 from backend.src.core.companies import build_context, counterparty_detail, sector_benchmark
 from backend.src.core.feed import portfolio_matrix
 from backend.src.core.news_service import all_events
@@ -166,6 +166,16 @@ class HistorySearchAndFiltersTests(unittest.TestCase):
             # Company filter
             c2_res = helpers.run(api_reports.history(company_id=uid2, limit=50))
             self.assertEqual([x["id"] for x in c2_res["items"]], ["ins_3"])
+
+    def test_assist_works_without_bound_company(self):
+        res = helpers.run(
+            api_assistant.assist(
+                api_assistant.AssistIn(company_id=None, question="Что банк ожидает по курсу рубля?")
+            )
+        )
+        self.assertIsNone(res["company_id"])
+        self.assertIn("answer", res)
+        self.assertGreater(len(res["sources"]), 0)
 
 
 class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):

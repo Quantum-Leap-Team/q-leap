@@ -16,7 +16,7 @@ router = APIRouter()
 
 
 class AssistIn(BaseModel):
-    company_id: str
+    company_id: Optional[str] = None
     question: str = Field(..., min_length=5, max_length=400)
     role: Optional[str] = None
     period: str = "month"
@@ -24,10 +24,12 @@ class AssistIn(BaseModel):
 
 @router.post("/assist")
 async def assist(body: AssistIn):
-    check_company(body.company_id)
+    cid = (body.company_id or "").strip() or None
+    if cid:
+        check_company(cid)
     if body.period not in PERIODS:
         raise HTTPException(422, "period: hour | day | week | month")
     try:
-        return await in_thread(assist_answer, body.company_id, body.question, role=norm_role(body.role), period=body.period)
+        return await in_thread(assist_answer, cid, body.question, role=norm_role(body.role), period=body.period)
     except Exception as exc:
         raise HTTPException(500, f"Не удалось ответить на вопрос: {exc}")

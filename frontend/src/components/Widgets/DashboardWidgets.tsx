@@ -198,7 +198,7 @@ export const MoneyAtStakeWidget: React.FC<{
               <b>{k}</b>
               <small>
                 {a}
-                {n ? ` · рисков в ленте: ${n}` : ""}
+                {n ? `, рисков в ленте: ${n}` : ""}
               </small>
             </div>
             <span className="money__v">−{mln(Math.abs(v))} млн ₽</span>
@@ -286,7 +286,7 @@ export const BankStoriesWidget: React.FC<{
               openDrawer({
                 kind: "story",
                 title: unent(x.title),
-                eyebrow: `Альфа-Банк, Центр макроэкономических исследований · ${monthYear(
+                eyebrow: `Альфа-Банк, Центр макроэкономических исследований, ${monthYear(
                   x.date
                 )}`,
                 story: {
@@ -304,7 +304,7 @@ export const BankStoriesWidget: React.FC<{
                 {short(x.title, 70)}
               </span>
             </span>
-            <span className="story__date">ЦМИ · {monthYear(x.date)}</span>
+            <span className="story__date">ЦМИ, {monthYear(x.date)}</span>
           </button>
         ))}
       </div>
@@ -416,7 +416,7 @@ export const PeriodBriefPanel: React.FC<{
       <div className="brief-mini">
         <span className="dot dot--low" />
         <span>
-          <b>Сводка за {PERIOD_GEN[brief.period]} готова</b> ·{" "}
+          <b>Сводка за {PERIOD_GEN[brief.period]} готова</b>,{" "}
           {short(brief.headline, 90)}
         </span>
         <button
@@ -470,7 +470,7 @@ export const PeriodBriefPanel: React.FC<{
               key={id}
               className="cite cite--bank"
               tabIndex={0}
-              title={`Отчёт банка · ${monthYear(b.date)}: ${short(
+              title={`Отчёт банка, ${monthYear(b.date)}: ${short(
                 b.title,
                 70
               )}\n«${short(b.quote, 240)}»`}
@@ -527,7 +527,7 @@ export const PeriodBriefPanel: React.FC<{
         <div className="brief__head">
           <div>
             <div className="brief__kicker">
-              Сводка за {PERIOD_GEN[brief.period]} · {w(brief.window?.from)} —{" "}
+              Сводка за {PERIOD_GEN[brief.period]}, {w(brief.window?.from)} —{" "}
               {w(brief.window?.to)}
             </div>
             <h2>{unent(brief.headline)}</h2>
@@ -622,8 +622,8 @@ export const PeriodBriefPanel: React.FC<{
               "событие",
               "события",
               "событий"
-            )}
-            , {Object.keys(brief.bank || {}).length}{" "}
+            )},
+{Object.keys(brief.bank || {}).length}{" "}
             {plural(
               Object.keys(brief.bank || {}).length,
               "отчёт",
@@ -648,8 +648,8 @@ export const PeriodBriefPanel: React.FC<{
                     {e.synthetic ? ", демо" : ""}
                     {e.link && (
                       <>
-                        {" "}
-                        ·{" "}
+                        
+                       ,{" "}
                         <a
                           href={safeUrl(e.link)}
                           target="_blank"
@@ -746,7 +746,7 @@ export const SectorBenchmarkWidget: React.FC<{ companyId: string }> = ({
     <div className="panel bm-widget">
       <div className="panel__title">Отраслевой ориентир</div>
       <div className="small muted" style={{ marginBottom: 8 }}>
-        {b.section_name} · {b.peer_count.toLocaleString("ru-RU")}{" "}
+        {b.section_name}, {b.peer_count.toLocaleString("ru-RU")}{" "}
         {plural(b.peer_count, "компания", "компании", "компаний")} (
         {b.size_band})
       </div>
@@ -762,7 +762,7 @@ export const SectorBenchmarkWidget: React.FC<{ companyId: string }> = ({
           />
         </div>
         <div className="small muted">
-          Компания: {b.company_revenue_fmt} · медиана: {b.median_revenue_fmt}
+          Компания: {b.company_revenue_fmt}, медиана: {b.median_revenue_fmt}
         </div>
       </div>
 

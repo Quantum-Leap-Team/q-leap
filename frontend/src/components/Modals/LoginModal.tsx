@@ -91,7 +91,7 @@ export const LoginModal: React.FC<{ onSuccess: () => void }> = ({
                 <span>
                   <b>{u.name}</b>
                   <small>
-                    {u.role_label} · {u.companies.slice(0, 3).join(", ")}
+                    {u.role_label}, {u.companies.slice(0, 3).join(", ")}
                     {u.companies.length > 3
                       ? ` и ещё ${u.companies.length - 3}`
                       : ""}

@@ -105,7 +105,7 @@ export const HomePage: React.FC = () => {
           <div className="hero__kicker">
             Выручка компании
             {c.group?.size > 1
-              ? ` · в группе ${c.group.size} ${plural(
+              ? `, в группе ${c.group.size} ${plural(
                   c.group.size,
                   "юрлицо",
                   "юрлица",
@@ -126,7 +126,7 @@ export const HomePage: React.FC = () => {
               <div>
                 <b>{p.incoming_fmt}</b>
                 <small>
-                  Поступления · {p.unique_payers}{" "}
+                  Поступления, {p.unique_payers}{" "}
                   {plural(
                     p.unique_payers,
                     "плательщик",
@@ -140,7 +140,7 @@ export const HomePage: React.FC = () => {
               <div>
                 <b>{p.outgoing_fmt}</b>
                 <small>
-                  Платежи · {p.unique_beneficiaries}{" "}
+                  Платежи, {p.unique_beneficiaries}{" "}
                   {plural(
                     p.unique_beneficiaries,
                     "получатель",
@@ -208,8 +208,8 @@ export const HomePage: React.FC = () => {
                     <span>
                       {x.event.is_synthetic
                         ? "Демо"
-                        : x.event.source_tag || ""}{" "}
-                      · {fmtDate(x.event.published)}
+                        : x.event.source_tag || ""},
+{fmtDate(x.event.published)}
                     </span>
                     <span>
                       <ImpactTag impact={x.impact} />

@@ -1,21 +1,15 @@
 import React, { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type {
-  BankRequestRecord,
-  FeedResponse,
-  TaskRecord,
-} from "../types/api";
+import type { BankRequestRecord, TaskRecord } from "../types/api";
 import {
   daysTo,
   fmtDay,
-  IMPACT,
   OWNER,
   plural,
   plusDays,
   short,
   unent,
-  whyLine,
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 
@@ -36,10 +30,6 @@ export const ActionsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
-  const role = useAppStore((s) => s.role);
-  const roles = useAppStore((s) => s.roles);
-  const period = useAppStore((s) => s.period);
-  const demo = useAppStore((s) => s.demo);
   const tasks = useAppStore((s) => s.tasks);
   const requests = useAppStore((s) => s.requests);
   const setTasksAndRequests = useAppStore((s) => s.setTasksAndRequests);
@@ -126,7 +116,6 @@ export const ActionsPage: React.FC = () => {
   const reqs = requests.filter(
     (x) => !actCompany || x.company_id === actCompany
   );
-  const openTasks = xs.filter((x) => x.status !== "done");
   const owners = Array.from(
     new Set([
       ...Object.values(OWNER),
@@ -140,92 +129,6 @@ export const ActionsPage: React.FC = () => {
     x.status !== "done" &&
     Boolean(x.due && daysTo(x.due) >= 0 && daysTo(x.due) <= 3);
 
-  const handlePrintExecutiveReport = async () => {
-    const feed = await api<FeedResponse>(
-      `/api/v2/feed?company_id=${encodeURIComponent(
-        companyId
-      )}&role=${role}&limit=80&demo=${demo}&period=${period}`
-    ).catch(() => null);
-    const top = feed
-      ? feed.items.filter((x) => !x.event.is_synthetic || demo).slice(0, 3)
-      : [];
-    const waiting = requests.filter((x) => x.status === "accepted");
-    const w = window.open("", "_blank");
-    if (!w) {
-      showToast(
-        "Браузер заблокировал окно печати — разрешите всплывающие окна",
-        true
-      );
-      return;
-    }
-    w.document.write(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Бизнес-радар: главное для руководителя</title>
-      <style>body{font:14px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#0b1f35;max-width:760px;margin:32px auto;padding:0 24px}
-      h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px;border-bottom:1px solid #e1e5ea;padding-bottom:4px}
-      .m{color:#6b7684;font-size:12px}li{margin:0 0 8px}.late{color:#d4232d}</style></head><body>
-      <h1>Бизнес-радар: главное для руководителя</h1>
-      <div class="m">Компания ${companyId} · взгляд: ${
-      roles[role] || ""
-    } · ${new Date().toLocaleDateString("ru-RU")}</div>
-      ${
-        feed
-          ? `<h2>Индикатор риска</h2><p>${
-              feed.risk
-                ? `${feed.risk.index} из 100${
-                    feed.risk.percentile != null
-                      ? ` — выше, чем у ${feed.risk.percentile}% крупных компаний`
-                      : ""
-                  }`
-                : "—"
-            }</p>`
-          : ""
-      }
-      <h2>Три главных события</h2><ol>${
-        top
-          .map(
-            (x) =>
-              `<li><b>${unent(x.event.title)}</b><br><span class="m">${
-                IMPACT[x.impact] || ""
-              } · значимость ${x.relevance} · ${whyLine(x)}</span></li>`
-          )
-          .join("") || "<li>Событий нет</li>"
-      }</ol>
-      <h2>Действия в работе · ${openTasks.length}</h2>${
-      openTasks.length
-        ? `<ul>${openTasks
-            .map(
-              (t) =>
-                `<li>${unent(t.text)}<br><span class="m">${t.company_id}${
-                  t.owner ? ` · ${t.owner}` : ""
-                }${
-                  t.due
-                    ? ` · <span class="${
-                        isLate(t) ? "late" : ""
-                      }">до ${fmtDay(t.due)}${
-                        isLate(t) ? ", срок прошёл" : ""
-                      }</span>`
-                    : ""
-                }</span></li>`
-            )
-            .join("")}</ul>`
-        : "<p>Открытых действий нет.</p>"
-    }
-      ${
-        waiting.length
-          ? `<h2>Ждут ответа банка · ${waiting.length}</h2><ul>${waiting
-              .map(
-                (x) =>
-                  `<li>${x.ticket} · ${x.title}${
-                    x.product ? ` · ${x.product}` : ""
-                  }</li>`
-              )
-              .join("")}</ul>`
-          : ""
-      }
-      <p class="m" style="margin-top:28px">Подготовлено сервисом «Бизнес-радар» Альфа-Бизнес. Выводы AI — со ссылками на источники в разборах; не является инвестиционной рекомендацией.</p>
-      <script>window.onload=()=>window.print()</script></body></html>`);
-    w.document.close();
-  };
-
   return (
     <div>
       <div className="page-head">
@@ -236,48 +139,6 @@ export const ActionsPage: React.FC = () => {
             сроком, и обращения в банк. Видны всем пользователям компании.
             Добавляются кнопкой «＋ В мои действия» в разборе события.
           </p>
-        </div>
-        <div className="page-head__btns">
-          {openTasks.some((x) => x.due) && (
-            <button
-              className="btn btn--ghost"
-              type="button"
-              onClick={async () => {
-                const missing = openTasks.filter((x) => !x.due);
-                if (!missing.length) {
-                  showToast("Все сроки уже в календаре", false, {
-                    label: "Открыть",
-                    href: "#/calendar",
-                  });
-                  return;
-                }
-                const due = plusDays(7);
-                for (const x of missing) {
-                  await patchTask(x.id, { due });
-                }
-                showToast(
-                  `${missing.length} ${plural(
-                    missing.length,
-                    "срок",
-                    "срока",
-                    "сроков"
-                  )} добавлено в календарь`,
-                  false,
-                  { label: "Открыть", href: "#/calendar" }
-                );
-              }}
-            >
-              📅 Все сроки в календарь
-            </button>
-          )}
-          <button
-            className="btn btn--ghost"
-            id="reportBtn"
-            type="button"
-            onClick={handlePrintExecutiveReport}
-          >
-            Отчёт для руководителя
-          </button>
         </div>
       </div>
 
@@ -528,7 +389,7 @@ export const ActionsPage: React.FC = () => {
 
       <section className="panel reqs" style={{ marginTop: 18 }}>
         <div className="panel__title">
-          Мои обращения в банк · {reqs.length}
+          Мои обращения в банк ({reqs.length})
         </div>
         {reqs.length > 0 ? (
           <ul className="reqs__list">
@@ -537,16 +398,16 @@ export const ActionsPage: React.FC = () => {
                 <div>
                   <b>
                     {x.title}
-                    {x.product ? ` · ${x.product}` : ""}
+                    {x.product ? `, ${x.product}` : ""}
                   </b>
                   <div className="small muted">
-                    {x.ticket} ·{" "}
+                    {x.ticket},{" "}
                     {new Date(x.created_at).toLocaleDateString("ru-RU", {
                       day: "numeric",
                       month: "short",
-                    })}{" "}
-                    · {x.company_id}
-                    {x.event_title ? ` · ${short(x.event_title, 70)}` : ""}
+                    })},
+{x.company_id}
+                    {x.event_title ? `, ${short(x.event_title, 70)}` : ""}
                   </div>
                 </div>
                 <span className={`pill pill--${REQ_CLS[x.status] || "watch"}`}>
