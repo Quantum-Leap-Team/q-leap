@@ -113,7 +113,6 @@ def _feed(url, tag, trust, title=None, category="business", home=None, **kw):
             "home": home, **kw}
 
 
-_GEO_OFF = "закрыт для зарубежных IP; на сервере в РФ — QLEAP_ENABLED_FEEDS"
 _VED = "https://www.vedomosti.ru"
 _KOM = "https://www.kommersant.ru"
 RSS_FEEDS = {
@@ -130,19 +129,27 @@ RSS_FEEDS = {
                      "regulator", "http://kremlin.ru", strict=True),
     "regulation": _feed("https://regulation.gov.ru/api/public/rss", "Проекты НПА", "official",
                         "Проекты НПА (regulation.gov.ru)", "regulator", "https://regulation.gov.ru", strict=True, npa=True),
+    # Прямые домены части ведомств закрыты для зарубежных IP (403/503/DNS/SSL НУЦ Минцифры);
+    # в РФ сработает прямой RSS, а при недоступности — официальная ведомственная лента government.ru.
     "minfin_news": _feed("https://minfin.gov.ru/common/rss/", "Минфин", "official", category="regulator",
-                         home="https://minfin.gov.ru", alt=["https://minfin.gov.ru/ru/press-center/?rss=Y"], enabled=False,
-                         off_reason=_GEO_OFF),
+                         home="https://minfin.gov.ru",
+                         alt=["https://minfin.gov.ru/ru/press-center/?rss=Y",
+                              "http://government.ru/department/69/events/rss/"]),
     "economy": _feed("https://www.economy.gov.ru/material/news/rss/", "Минэкономразвития", "official",
-                     category="regulator", home="https://www.economy.gov.ru", enabled=False, off_reason=_GEO_OFF),
+                     category="regulator", home="https://www.economy.gov.ru",
+                     alt=["http://government.ru/department/79/events/rss/"]),
     "minpromtorg": _feed("https://minpromtorg.gov.ru/press-centre/news/rss/", "Минпромторг", "official",
-                         category="regulator", home="https://minpromtorg.gov.ru", enabled=False, off_reason=_GEO_OFF),
-    "mcx": _feed("https://mcx.gov.ru/press-service/news/rss/", "Минсельхоз", "official", category="regulator",
-                 home="https://mcx.gov.ru", enabled=False, off_reason="адрес RSS не найден (404)"),
+                         category="regulator", home="https://minpromtorg.gov.ru",
+                         alt=["http://government.ru/department/54/events/rss/"]),
+    # На mcx.gov.ru нет открытого RSS (/press-service/news/rss/ — 404, /bitrix/ запрещён в robots.txt);
+    # берём официальную ленту Минсельхоза на портале Правительства РФ.
+    "mcx": _feed("http://government.ru/department/59/events/rss/", "Минсельхоз", "official", category="regulator",
+                 home="https://mcx.gov.ru"),
     "fas": _feed("https://fas.gov.ru/news.rss", "ФАС", "official", category="regulator", home="https://fas.gov.ru",
-                 enabled=False, off_reason=_GEO_OFF),
+                 alt=["http://government.ru/department/89/events/rss/"]),
     "rosstat": _feed("https://rosstat.gov.ru/folder/313/rss", "Росстат", "official", category="statistics",
-                     home="https://rosstat.gov.ru", enabled=False, off_reason=_GEO_OFF),
+                     home="https://rosstat.gov.ru",
+                     alt=["http://government.ru/department/456/events/rss/"]),
     # ---- Информагентства ----
     "interfax": _feed("https://www.interfax.ru/rss.asp", "Интерфакс", "agency", home="https://www.interfax.ru"),
     "tass": _feed("https://tass.ru/rss/v2.xml", "ТАСС", "agency", home="https://tass.ru"),
@@ -196,10 +203,8 @@ RSS_FEEDS = {
                                   off_reason="англоязычный"),
 }
 
-# enabled=False — источник не ответил при проверке 24.10.2026 (403/503/таймаут/SSL; часть госсайтов
-# недоступна из-за пределов РФ или требует сертификат НУЦ Минцифры). Эти же сайты не подключены и в других
-# решениях кейса: регуляторные новости приходят через ЦБ, Правительство, Интерфакс, ТАСС и Парламентскую газету. scripts/check_sources.py
-# проверяет и их; включить обратно — QLEAP_ENABLED_FEEDS=economy,rosstat,...
+# enabled=False — источники, отключённые по умолчанию (сейчас англоязычные ленты для ВЭД).
+# scripts/check_sources.py проверяет и их; включить/отключить — QLEAP_ENABLED_FEEDS / QLEAP_DISABLED_FEEDS.
 DISABLED_FEEDS = set(filter(None, os.environ.get("QLEAP_DISABLED_FEEDS", "").split(",")))
 ENABLED_FEEDS = set(filter(None, os.environ.get("QLEAP_ENABLED_FEEDS", "").split(",")))
 
