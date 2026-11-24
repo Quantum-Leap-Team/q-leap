@@ -111,6 +111,13 @@ async def add_reminder(company_id: str, title: str, *, due: str = "", note: str 
         return _dict(item), False
 
 
+async def delete_reminder(reminder_id: int, companies: Optional[set[str]]) -> bool:
+    """Удалить напоминание из календаря. Удалять можно только для своих компаний."""
+    async with session() as s:
+        res = await s.execute(delete(Reminder).where(Reminder.id == reminder_id, _visible(Reminder, companies)))
+        return res.rowcount > 0
+
+
 # ---------------------------------------------------------------- обращения в банк
 def _request_view(r: dict) -> dict:
     return {**r, "ticket": f"AB-{r['id']:06d}", "title": REQUEST_KINDS.get(r["kind"], r["kind"]),

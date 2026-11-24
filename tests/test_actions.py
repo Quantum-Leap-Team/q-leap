@@ -54,6 +54,13 @@ class ActionsTests(unittest.IsolatedAsyncioTestCase):
         hit = next(x for x in cal["items"] if x["kind"] == "remind" and x["title"] == "Проверить прайс-листы")
         self.assertEqual(hit["date"], due)
         self.assertEqual(hit["event_id"], "e1")
+        self.assertEqual(hit["reminder_id"], row["id"])
+        # удаление: чужая компания не может, своя — может; из календаря пропадает
+        self.assertFalse(await acts.delete_reminder(row["id"], {"U_99"}))
+        self.assertTrue(await acts.delete_reminder(row["id"], {uid}))
+        self.assertFalse(await acts.delete_reminder(row["id"], {uid}))
+        cal = await api_bank.calendar(uid, days=90, demo=True)
+        self.assertFalse([x for x in cal["items"] if x["kind"] == "remind" and x["title"] == "Проверить прайс-листы"])
 
     async def test_request_ticket_and_status(self):
         r = await acts.add_request("U_1", "callback", comment="Перезвоните")

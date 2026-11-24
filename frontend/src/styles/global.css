@@ -9186,6 +9186,42 @@ img, svg, canvas { max-width: 100%; }
   font-weight: 600;
 }
 
+.cal-item__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.cal-item__del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink-3);
+  cursor: pointer;
+  flex: none;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.cp__top .cal-item__del {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  margin-left: auto;
+}
+
+.cal-item__del:hover {
+  color: var(--red);
+  border-color: var(--red);
+  background: var(--red-tint);
+}
+
 .cal-item__go {
   display: inline-flex;
   align-items: center;
