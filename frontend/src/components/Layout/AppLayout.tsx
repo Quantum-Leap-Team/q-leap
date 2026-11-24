@@ -8,13 +8,11 @@ import {
   Clock,
   Home,
   LayoutGrid,
-  Mail,
   MessageSquare,
   Moon,
   Play,
   Radar,
   Radio,
-  Search,
   Sun,
   TrendingUp,
   X,
@@ -297,19 +295,6 @@ export const AppLayout: React.FC = () => {
           </NavLink>
 
           <NavLink
-            to="/digest"
-            data-route="digest"
-            className={({ isActive }) =>
-              `side-nav__item ${isActive ? "side-nav__item--active" : ""}`
-            }
-          >
-            <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 6h16v12H4zM4 7l8 6 8-6" />
-            </svg>
-            <span>Дайджест</span>
-          </NavLink>
-
-          <NavLink
             to="/forecasts"
             data-route="forecasts"
             className={({ isActive }) =>
@@ -374,19 +359,6 @@ export const AppLayout: React.FC = () => {
               <path d="M4 5h16v11H9l-5 4z" />
             </svg>
             <span>Чаты</span>
-          </NavLink>
-
-          <NavLink
-            to="/search"
-            data-route="search"
-            className={({ isActive }) =>
-              `side-nav__item ${isActive ? "side-nav__item--active" : ""}`
-            }
-          >
-            <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Zm5-2 5 5" />
-            </svg>
-            <span>Поиск и вопросы</span>
           </NavLink>
 
           <NavLink
@@ -834,10 +806,8 @@ export const AppLayout: React.FC = () => {
           className={`mobile-nav__item ${
             mobileMenuOpen ||
             [
-              "/digest",
               "/forecasts",
               "/calendar",
-              "/search",
               "/history",
               "/sources",
               "/quality",
@@ -904,15 +874,6 @@ export const AppLayout: React.FC = () => {
 
             <div className="mobile-sheet__grid">
               <NavLink
-                to="/digest"
-                className={({ isActive }) =>
-                  `mobile-sheet__tile ${isActive ? "is-active" : ""}`
-                }
-              >
-                <Mail size={19} aria-hidden="true" />
-                <span>Дайджест</span>
-              </NavLink>
-              <NavLink
                 to="/forecasts"
                 className={({ isActive }) =>
                   `mobile-sheet__tile ${isActive ? "is-active" : ""}`
@@ -929,15 +890,6 @@ export const AppLayout: React.FC = () => {
               >
                 <Calendar size={19} aria-hidden="true" />
                 <span>Календарь</span>
-              </NavLink>
-              <NavLink
-                to="/search"
-                className={({ isActive }) =>
-                  `mobile-sheet__tile ${isActive ? "is-active" : ""}`
-                }
-              >
-                <Search size={19} aria-hidden="true" />
-                <span>Поиск и вопросы</span>
               </NavLink>
               <NavLink
                 to="/history"

@@ -6,10 +6,11 @@ import time
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from ....core.companies import counterparty_detail, search_companies, sector_benchmark
-from ....core.context import build_context
-from ....core.feed import portfolio_feed, portfolio_matrix
+from ....core.context import build_context, get_profile_overrides, save_profile_overrides
+from ....core.feed import invalidate_portfolio_cache, portfolio_feed, portfolio_matrix
 from ....core.periods import DEFAULT_PERIOD, normalize as norm_period
 from ....core.taxonomy import FACTORS
 from ....core.users import DEMO_ROLE, norm_role
@@ -81,6 +82,39 @@ async def portfolio_risk_matrix(
 async def company_context(uid: str, role: Optional[str] = None):
     check_company(uid)
     return await in_thread(build_context, uid, role=norm_role(role))
+
+
+class ProfileOverridesIn(BaseModel):
+    has_credit: Optional[bool] = None
+    floating_rate: Optional[bool] = None
+    has_fts: Optional[bool] = None
+    has_china_fts: Optional[bool] = None
+    has_deposits: Optional[bool] = None
+    import_share_pct: Optional[int] = Field(None, ge=0, le=100)
+    key_costs: list[str] = Field(default_factory=list)
+    note: str = Field("", max_length=300)
+
+
+@router.get("/companies/{uid}/profile-overrides")
+async def read_profile_overrides(uid: str):
+    """Текущие пользовательские уточнения профиля компании."""
+    check_company(uid)
+    return {"company_id": uid, "overrides": await in_thread(get_profile_overrides, uid)}
+
+
+@router.put("/companies/{uid}/profile-overrides")
+async def write_profile_overrides(uid: str, body: ProfileOverridesIn):
+    """Сохраняет уточнения профиля компании («Уточнить профиль бизнеса») и пересчитывает флаги/экспозиции."""
+    check_company(uid)
+    saved = await in_thread(save_profile_overrides, uid, body.model_dump(exclude_none=True))
+    invalidate_portfolio_cache()
+    ctx = await in_thread(build_context, uid)
+    return {
+        "company_id": uid,
+        "overrides": saved,
+        "profile_flags": ctx["company"]["profile_flags"],
+        "exposures_count": len(ctx["exposures"]),
+    }
 
 
 @router.get("/companies/{uid}/benchmark")

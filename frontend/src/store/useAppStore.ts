@@ -26,10 +26,45 @@ export interface HiddenStoreData {
   factors: Record<string, number>;
 }
 
+export interface DeliveryPrefs {
+  telegramEnabled: boolean;
+  telegramHandle: string;
+  emailEnabled: boolean;
+  emailAddress: string;
+  briefTime: "08:00" | "08:30" | "09:00";
+  briefSchedule: "weekdays" | "monday";
+  urgentRisks: boolean;
+  counterpartyAlerts: boolean;
+  macroShockAlerts: boolean;
+}
+
+export const DEFAULT_DELIVERY_PREFS: DeliveryPrefs = {
+  telegramEnabled: true,
+  telegramHandle: "@ivanov_cfo",
+  emailEnabled: false,
+  emailAddress: "cfo@company.ru",
+  briefTime: "08:30",
+  briefSchedule: "weekdays",
+  urgentRisks: true,
+  counterpartyAlerts: true,
+  macroShockAlerts: true,
+};
+
 export interface DrawerState {
   title: string;
   eyebrow?: string;
-  kind: "evidence" | "story" | "user" | "company_info" | "notifications" | "bank_request" | "scenario" | "counterparty";
+  kind:
+    | "evidence"
+    | "story"
+    | "user"
+    | "company_info"
+    | "notifications"
+    | "bank_request"
+    | "scenario"
+    | "counterparty"
+    | "profile_refine"
+    | "delivery";
+  profileCompanyId?: string;
   counterparty?: {
     companyId: string;
     cpId: string;
@@ -189,6 +224,10 @@ interface AppState {
   checkNewRisks: (feed: FeedResponse) => void;
   setRadarHighCount: (n: number) => void;
 
+  // Notifications & Delivery (Telegram/Email mock)
+  deliveryPrefs: DeliveryPrefs;
+  setDeliveryPrefs: (patch: Partial<DeliveryPrefs>) => void;
+
   // Background insights
   addPendingInsight: (id: string, title: string) => void;
   removePendingInsight: (id: string) => void;
@@ -319,6 +358,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   pfFilter: "all",
 
   notes: loadJSON<NotificationNote[]>("qleap.notes", []),
+  deliveryPrefs: {
+    ...DEFAULT_DELIVERY_PREFS,
+    ...loadJSON<Partial<DeliveryPrefs>>("qleap.delivery", {}),
+  },
   pendingInsights: loadJSON<Record<string, { title: string; t: number }>>(
     "qleap.pending",
     {}
@@ -624,6 +667,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     saveJSON(key, [...seen].slice(-300));
     const highCount = feed.items.filter((x) => x.relevance >= 60).length;
     set({ radarHighCount: highCount });
+  },
+
+  setDeliveryPrefs: (patch) => {
+    const next = { ...get().deliveryPrefs, ...patch };
+    saveJSON("qleap.delivery", next);
+    set({ deliveryPrefs: next });
   },
 
   setRadarHighCount: (radarHighCount) => set({ radarHighCount }),

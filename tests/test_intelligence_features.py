@@ -205,9 +205,89 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
         self.assertIn("/api/v2/portfolio/matrix", schema["paths"])
         self.assertIn("/api/v2/companies/{uid}/benchmark", schema["paths"])
         self.assertIn("/api/v2/companies/{uid}/counterparty/{cp_id}", schema["paths"])
+        self.assertIn("/api/v2/companies/{uid}/profile-overrides", schema["paths"])
         hist_params = {p["name"] for p in schema["paths"]["/api/v2/history"]["get"].get("parameters", [])}
         for param in ("q", "kind", "impact", "mode", "days", "company_id"):
             self.assertIn(param, hist_params)
+
+    def test_profile_overrides_update_context_and_flags(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from backend.src.core import context as core_context
+
+        uid = demo_users()[0]["companies"][0]["id"]
+        with tempfile.TemporaryDirectory() as d:
+            tmp_file = Path(d) / "overrides.json"
+            core_context.reset_overrides_cache()
+            with mock.patch.object(core_context, "OVERRIDES_FILE", tmp_file):
+                core_context.save_profile_overrides(uid, {
+                    "has_credit": True,
+                    "floating_rate": True,
+                    "has_fts": True,
+                    "has_china_fts": True,
+                    "import_share_pct": 45,
+                    "key_costs": ["logistics", "energy_fuel"],
+                })
+                ctx = core_context.build_context(uid)
+                flags = ctx["company"]["profile_flags"]
+                self.assertTrue(ctx["company"]["has_user_overrides"])
+                self.assertTrue(flags["has_credit"])
+                self.assertTrue(flags["floating_rate"])
+                self.assertTrue(flags["has_fts"])
+                self.assertTrue(flags["has_china_fts"])
+                exp_factors = {e["factor"] for e in ctx["exposures"]}
+                self.assertIn("fx_cny", exp_factors)
+                self.assertIn("logistics", exp_factors)
+                core_context.save_profile_overrides(uid, {})
+                ctx_clean = core_context.build_context(uid)
+                self.assertFalse(ctx_clean["company"]["has_user_overrides"])
+            core_context.reset_overrides_cache()
+
+    def test_living_stories_group_unfolding_events(self):
+        from backend.src.core.feed import _attach_living_stories
+
+        items = [
+            {
+                "relevance": 78,
+                "impact": "risk",
+                "event": {
+                    "id": "e1",
+                    "title": "ЦБ РФ сохранил ключевую ставку на уровне 16%",
+                    "published": "2026-11-22T10:00:00",
+                    "source_tag": "ЦБ РФ",
+                    "factors": [{"factor": "key_rate", "label": "Ставка"}],
+                },
+            },
+            {
+                "relevance": 64,
+                "impact": "risk",
+                "event": {
+                    "id": "e2",
+                    "title": "Банк России допустил повышение ключевой ставки в декабре",
+                    "published": "2026-11-23T14:00:00",
+                    "source_tag": "РБК",
+                    "factors": [{"factor": "key_rate", "label": "Ставка"}],
+                },
+            },
+            {
+                "relevance": 55,
+                "impact": "opportunity",
+                "event": {
+                    "id": "e3",
+                    "title": "Цены на нефть Brent поднялись выше 82 долларов",
+                    "published": "2026-11-23T12:00:00",
+                    "source_tag": "Интерфакс",
+                    "factors": [{"factor": "oil_gas", "label": "Нефть/газ"}],
+                },
+            },
+        ]
+        grouped, merged = _attach_living_stories(items)
+        self.assertEqual(merged, 1)
+        self.assertEqual(len(grouped), 2)
+        self.assertIn("story", grouped[0])
+        self.assertEqual(grouped[0]["story"]["count"], 2)
+        self.assertEqual(grouped[0]["story"]["updates"][0]["id"], "e2")
 
 
 if __name__ == "__main__":

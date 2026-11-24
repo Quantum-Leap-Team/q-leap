@@ -70,6 +70,17 @@ export interface CompanyGroupMember {
   section_name?: string;
 }
 
+export interface ProfileOverrides {
+  has_credit?: boolean;
+  floating_rate?: boolean;
+  has_fts?: boolean;
+  has_china_fts?: boolean;
+  has_deposits?: boolean;
+  import_share_pct?: number;
+  key_costs?: string[];
+  note?: string;
+}
+
 export interface CompanyDetail {
   id: string;
   demo_label?: string;
@@ -81,6 +92,9 @@ export interface CompanyDetail {
   revenue_fmt: string;
   fts_countries: string[];
   products: string[];
+  user_overrides?: ProfileOverrides;
+  has_user_overrides?: boolean;
+  profile_flags?: Record<string, unknown>;
   group: {
     size: number;
     revenue_fmt: string;
@@ -164,6 +178,23 @@ export interface ModelImportance {
   evidence: Array<{ quote: string }>;
 }
 
+export interface StoryUpdate {
+  id: string;
+  title: string;
+  published?: string | null;
+  source_tag?: string | null;
+  relevance: number;
+  impact: string;
+}
+
+export interface LivingStory {
+  topic: string;
+  count: number;
+  latest_at?: string | null;
+  delta: string;
+  updates: StoryUpdate[];
+}
+
 export interface ScoredEventItem {
   event: EventCard;
   relevance: number;
@@ -171,6 +202,7 @@ export interface ScoredEventItem {
   why?: string;
   reasons?: RelevanceReason[];
   model_importance?: ModelImportance | null;
+  story?: LivingStory | null;
   saved_at?: string;
   _lowered?: string;
 }
