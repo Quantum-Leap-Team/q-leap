@@ -31,6 +31,29 @@ import { useAppStore } from "../store/useAppStore";
 
 const CAL_WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const CAL_SYNC_KEY = "qleap.calendar.sync.v1";
+const CAL_HIDDEN_KEY = "qleap.calendar.hidden.v1";
+
+function loadHiddenMap(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(CAL_HIDDEN_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveHiddenMap(map: Record<string, string[]>): void {
+  try {
+    localStorage.setItem(CAL_HIDDEN_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+function calItemKey(x: CalendarEventItem): string {
+  return `${x.kind}:${x.date}:${x.event_id || x.title}`;
+}
 
 type ProviderId = "google" | "outlook" | "apple" | "yandex";
 type CalKindKey = "cbr" | "norm" | "task" | "remind";
@@ -218,6 +241,7 @@ export const CalendarPage: React.FC = () => {
   const [syncPrefs, setSyncPrefs] = useState<CalendarSyncPrefs>(loadSyncPrefs);
   const [syncConfigOpen, setSyncConfigOpen] = useState(false);
   const [copiedFeed, setCopiedFeed] = useState(false);
+  const [hiddenMap, setHiddenMap] = useState<Record<string, string[]>>(loadHiddenMap);
 
   const qc = useQueryClient();
   const { data: c, isLoading } = useQuery({
@@ -242,6 +266,62 @@ export const CalendarPage: React.FC = () => {
     } catch (e) {
       showToast(`Не удалось удалить: ${(e as Error).message}`, true);
     }
+  };
+
+  const removeTaskFromCalendar = async (taskId: number) => {
+    try {
+      await api(`/api/v2/tasks/${taskId}`, {
+        method: "PATCH",
+        body: { due: "" },
+      });
+      showToast("Убрано из календаря (задача осталась в «Моих действиях»)");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["calendar"] }),
+        qc.invalidateQueries({ queryKey: ["calendar-widget"] }),
+        qc.invalidateQueries({ queryKey: ["tasks-requests"] }),
+      ]);
+    } catch (e) {
+      showToast(`Не удалось убрать из календаря: ${(e as Error).message}`, true);
+    }
+  };
+
+  const hideCalendarItem = (item: CalendarEventItem) => {
+    const cid = companyId || "_global";
+    const key = calItemKey(item);
+    const cur = hiddenMap[cid] || [];
+    if (cur.includes(key)) return;
+    const next = { ...hiddenMap, [cid]: [...cur, key] };
+    setHiddenMap(next);
+    saveHiddenMap(next);
+    showToast("Событие убрано из календаря");
+  };
+
+  const restoreHiddenItems = () => {
+    const cid = companyId || "_global";
+    if (!(hiddenMap[cid] || []).length) return;
+    const next = { ...hiddenMap, [cid]: [] };
+    setHiddenMap(next);
+    saveHiddenMap(next);
+    showToast("Скрытые события возвращены в календарь");
+  };
+
+  const handleRemoveEvent = (item: CalendarEventItem) => {
+    if (item.kind === "remind" && item.reminder_id) {
+      void deleteReminder(item.reminder_id);
+      return;
+    }
+    if (item.kind === "task" && item.task_id) {
+      void removeTaskFromCalendar(item.task_id);
+      return;
+    }
+    hideCalendarItem(item);
+  };
+
+  const removeEventTitle = (item: CalendarEventItem) => {
+    if (item.kind === "remind") return "Удалить напоминание из календаря";
+    if (item.kind === "task")
+      return "Убрать из календаря (задача останется в «Моих действиях»)";
+    return "Убрать событие из календаря";
   };
 
   const compBrief = me?.companies?.find((comp) => comp.id === companyId);
@@ -293,9 +373,22 @@ export const CalendarPage: React.FC = () => {
     }
   };
 
+  const hiddenKeys = useMemo(
+    () => new Set(hiddenMap[companyId || "_global"] || []),
+    [hiddenMap, companyId]
+  );
+
+  const visibleItems = useMemo(() => {
+    if (!c) return [];
+    if (!hiddenKeys.size) return c.items;
+    return c.items.filter((x) => !hiddenKeys.has(calItemKey(x)));
+  }, [c, hiddenKeys]);
+
+  const hiddenCount = c ? c.items.length - visibleItems.length : 0;
+
   const handleExportIcs = () => {
     if (!c) return;
-    const toExport = c.items.filter(
+    const toExport = visibleItems.filter(
       (item) => syncPrefs.layers[item.kind as CalKindKey] ?? true
     );
     if (!toExport.length) {
@@ -323,10 +416,9 @@ export const CalendarPage: React.FC = () => {
   };
 
   const filteredItems = useMemo(() => {
-    if (!c) return [];
-    if (kindFilter === "all") return c.items;
-    return c.items.filter((x) => x.kind === kindFilter);
-  }, [c, kindFilter]);
+    if (kindFilter === "all") return visibleItems;
+    return visibleItems.filter((x) => x.kind === kindFilter);
+  }, [visibleItems, kindFilter]);
 
   if (isLoading || !c) {
     return (
@@ -363,7 +455,7 @@ export const CalendarPage: React.FC = () => {
 
   const counts = Object.keys(CAL_KIND).map(
     (k) =>
-      [k, c.items.filter((x) => x.kind === k).length] as [string, number]
+      [k, visibleItems.filter((x) => x.kind === k).length] as [string, number]
   );
 
   const nextUpcoming = filteredItems.find((x) => x.date >= c.today);
@@ -709,7 +801,7 @@ export const CalendarPage: React.FC = () => {
                 onClick={() => setKindFilter("all")}
               >
                 <span>Все</span>
-                <b>{c.items.length}</b>
+                <b>{visibleItems.length}</b>
               </button>
               {counts.map(([k, n]) => (
                 <button
@@ -808,19 +900,15 @@ export const CalendarPage: React.FC = () => {
                               {ev.demo && (
                                 <span className="demo-tag">Демо</span>
                               )}
-                              {ev.kind === "remind" && ev.reminder_id ? (
-                                <button
-                                  type="button"
-                                  className="cal-item__del"
-                                  title="Удалить напоминание"
-                                  aria-label="Удалить напоминание"
-                                  onClick={() =>
-                                    deleteReminder(ev.reminder_id!)
-                                  }
-                                >
-                                  <Trash2 size={13} aria-hidden="true" />
-                                </button>
-                              ) : null}
+                              <button
+                                type="button"
+                                className="cal-item__del"
+                                title={removeEventTitle(ev)}
+                                aria-label={removeEventTitle(ev)}
+                                onClick={() => handleRemoveEvent(ev)}
+                              >
+                                <Trash2 size={13} aria-hidden="true" />
+                              </button>
                             </div>
                             <b>{unent(ev.title)}</b>
                             {ev.note && <p>{short(unent(ev.note), 240)}</p>}
@@ -851,15 +939,26 @@ export const CalendarPage: React.FC = () => {
               <div className="panel__title" style={{ marginBottom: 0 }}>
                 {selectedDay ? "События выбранного дня" : "Расписание по датам"}
               </div>
-              {selectedDay && (
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--small"
-                  onClick={() => setSelectedDay(null)}
-                >
-                  Все даты ({filteredItems.length})
-                </button>
-              )}
+              <div className="cal-item__actions">
+                {hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--small"
+                    onClick={restoreHiddenItems}
+                  >
+                    Вернуть скрытые ({hiddenCount})
+                  </button>
+                )}
+                {selectedDay && (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--small"
+                    onClick={() => setSelectedDay(null)}
+                  >
+                    Все даты ({filteredItems.length})
+                  </button>
+                )}
+              </div>
             </div>
 
             {groupedByMonth.length > 0 ? (
@@ -902,19 +1001,6 @@ export const CalendarPage: React.FC = () => {
                                 {calWhen(x.date)}
                               </span>
                               {x.demo && <span className="demo-tag">Демо</span>}
-                              {x.kind === "remind" && x.reminder_id ? (
-                                <button
-                                  type="button"
-                                  className="cal-item__del"
-                                  title="Удалить напоминание"
-                                  aria-label="Удалить напоминание"
-                                  onClick={() =>
-                                    deleteReminder(x.reminder_id!)
-                                  }
-                                >
-                                  <Trash2 size={13} aria-hidden="true" />
-                                </button>
-                              ) : null}
                             </div>
                             {href ? (
                               <a className="cal-item__t" href={`#${href}`}>
@@ -929,18 +1015,29 @@ export const CalendarPage: React.FC = () => {
                               </div>
                             )}
                           </div>
-                          {href && (
-                            <a
-                              className="cal-item__go"
-                              href={`#${href}`}
-                              aria-label="Открыть"
+                          <div className="cal-item__actions">
+                            {href && (
+                              <a
+                                className="cal-item__go"
+                                href={`#${href}`}
+                                aria-label="Открыть"
+                              >
+                                <span>
+                                  {x.kind === "task" ? "Задачи" : "Разбор"}
+                                </span>
+                                <ArrowUpRight size={14} aria-hidden="true" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              className="cal-item__del"
+                              title={removeEventTitle(x)}
+                              aria-label={removeEventTitle(x)}
+                              onClick={() => handleRemoveEvent(x)}
                             >
-                              <span>
-                                {x.kind === "task" ? "Задачи" : "Разбор"}
-                              </span>
-                              <ArrowUpRight size={14} aria-hidden="true" />
-                            </a>
-                          )}
+                              <Trash2 size={14} aria-hidden="true" />
+                            </button>
+                          </div>
                         </li>
                       );
                     })}
