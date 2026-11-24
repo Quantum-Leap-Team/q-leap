@@ -40,11 +40,15 @@ _OVR_CACHE: Optional[OrderedDict[str, dict]] = None
 KEY_COST_TO_FACTOR: dict[str, tuple[str, str]] = {
     "logistics": ("logistics", "Логистика и перевозки"),
     "metals": ("metals", "Сырьё и металлы"),
-    "energy_fuel": ("energy_fuel", "Топливо и электроэнергия"),
-    "labor": ("labor", "Кадры и ФОТ"),
-    "tax_burden": ("tax_burden", "Налоги и регуляторика"),
-    "import_costs": ("import_costs", "Импортное оборудование / комплектующие"),
+    "energy_fuel": ("energy_fuel", "Топливо и энергия"),
+    "labor": ("labor", "Зарплаты и кадры"),
+    "tax_burden": ("tax_burden", "Налоги и сборы"),
+    "import_costs": ("import_costs", "Импортное оборудование"),
+    "compliance_legal": ("compliance_legal", "Маркировка и комплаенс"),
+    "cyber_risk": ("cyber_risk", "Кибербезопасность и ИТ"),
 }
+ALLOWED_TRADE_MODES = frozenset({"domestic", "import", "export", "both"})
+ALLOWED_CURRENCIES = frozenset({"usd_eur", "cny", "other_fx"})
 
 
 def _load_overrides_map() -> OrderedDict[str, dict]:
@@ -81,6 +85,26 @@ def save_profile_overrides(uid: str, overrides: dict[str, Any]) -> dict[str, Any
         val = overrides.get(bkey)
         if isinstance(val, bool):
             cleaned[bkey] = val
+    tm = overrides.get("trade_mode")
+    if isinstance(tm, str) and tm.strip().lower() in ALLOWED_TRADE_MODES:
+        cleaned["trade_mode"] = tm.strip().lower()
+    raw_cur = overrides.get("currencies")
+    if isinstance(raw_cur, list):
+        curs = [str(c).strip().lower() for c in raw_cur if str(c).strip().lower() in ALLOWED_CURRENCIES]
+        if curs:
+            cleaned["currencies"] = sorted(set(curs))
+    raw_tc = overrides.get("trade_countries")
+    if isinstance(raw_tc, list):
+        tcs = [str(c).strip()[:40] for c in raw_tc if str(c).strip()]
+        if tcs:
+            # Сохраняем порядок, убираем дубли без учёта регистра
+            seen_tc: set[str] = set()
+            uniq_tc: list[str] = []
+            for c in tcs:
+                if c.lower() not in seen_tc:
+                    seen_tc.add(c.lower())
+                    uniq_tc.append(c)
+            cleaned["trade_countries"] = uniq_tc[:12]
     pct = overrides.get("import_share_pct")
     if isinstance(pct, (int, float)) and not isinstance(pct, bool):
         cleaned["import_share_pct"] = max(0, min(100, int(round(pct))))
@@ -435,28 +459,59 @@ def build_context(uid: str, role: Optional[str] = None,
                    ["USER_PROFILE"])
             features.append({"key": "user_floating_rate", "label": "Плавающая ставка (уточнено)",
                              "value": "Есть долг с плавающей ставкой", "source": "USER_PROFILE"})
-        if "has_fts" in user_overrides:
+        tm = user_overrides.get("trade_mode")
+        curs = set(user_overrides.get("currencies") or [])
+        tcs = list(user_overrides.get("trade_countries") or [])
+        for tc in tcs:
+            if not any(tc.lower() == c.lower() for c in eff_countries):
+                eff_countries.append(tc)
+
+        if tm == "domestic":
+            eff_fts = False
+            eff_china = False
+        elif tm in ("import", "export", "both") or curs or tcs:
+            eff_fts = True
+        if "has_fts" in user_overrides and tm is None:
             eff_fts = bool(user_overrides["has_fts"])
-        if "has_china_fts" in user_overrides:
+
+        if "cny" in curs or any("китай" in c.lower() for c in tcs):
+            eff_china = True
+            eff_fts = True
+            if not any("китай" in c.lower() for c in eff_countries):
+                eff_countries.append("Китай")
+        elif "has_china_fts" in user_overrides:
             eff_china = bool(user_overrides["has_china_fts"])
             if eff_china:
                 eff_fts = True
-                if not any("Китай" in c for c in eff_countries):
+                if not any("китай" in c.lower() for c in eff_countries):
                     eff_countries.append("Китай")
+
         import_pct = user_overrides.get("import_share_pct")
-        if eff_fts and (user_overrides.get("has_fts") or user_overrides.get("has_china_fts") or (import_pct or 0) > 0):
+        if eff_fts and (tm in ("import", "export", "both") or curs or tcs or user_overrides.get("has_fts") or user_overrides.get("has_china_fts") or (import_pct or 0) > 0):
             scale = 0.55 + 0.35 * min(1.0, (import_pct or 25) / 60.0)
-            pct_txt = f" (оценка доли импорта ~{import_pct}%)" if import_pct else ""
-            eb.add("import_costs", round(scale, 2), -1, "user_profile",
-                   f"Клиент подтвердил импорт / ВЭД-закупки{pct_txt}", ["USER_PROFILE"])
-            eb.add("fx_rub", round(scale * 0.85, 2), -1, "user_profile",
-                   f"Валютная чувствительность закупок (подтверждено клиентом{pct_txt})", ["USER_PROFILE"])
-            features.append({"key": "user_fts", "label": "ВЭД и импорт (уточнено)",
-                             "value": f"Подтверждено клиентом{pct_txt}", "source": "USER_PROFILE"})
-        if eff_china and user_overrides.get("has_china_fts"):
-            eb.add("fx_cny", 0.78, -1, "user_profile",
-                   "Клиент подтвердил расчёты с поставщиками из Китая / в юанях", ["USER_PROFILE"])
-            features.append({"key": "user_china", "label": "Расчёты с Китаем (уточнено)",
+            pct_txt = f" (доля ~{import_pct}%)" if import_pct else ""
+            c_txt = f", страны: {', '.join(tcs[:4])}" if tcs else ""
+            if tm in ("import", "both", None):
+                eb.add("import_costs", round(scale, 2), -1, "user_profile",
+                       f"Клиент подтвердил импортные закупки{pct_txt}{c_txt}", ["USER_PROFILE"])
+            if tm in ("export", "both"):
+                eb.add("export_access", round(scale, 2), +1, "user_profile",
+                       f"Клиент подтвердил экспортные поставки{c_txt}", ["USER_PROFILE"])
+            if not curs or "usd_eur" in curs or "other_fx" in curs:
+                fx_pol = +1 if tm == "export" else -1
+                eb.add("fx_rub", round(scale * 0.85, 2), fx_pol, "user_profile",
+                       f"Валютная чувствительность операций (уточнено клиентом{pct_txt})", ["USER_PROFILE"])
+            if curs or tcs:
+                eb.add("fx_regulation", 0.55, -1, "user_profile",
+                       f"Трансграничные расчёты (уточнено клиентом{c_txt})", ["USER_PROFILE"])
+            features.append({"key": "user_fts", "label": "География и ВЭД (уточнено)",
+                             "value": f"{ {'import': 'Импорт', 'export': 'Экспорт', 'both': 'Импорт и экспорт'}.get(tm or 'import', 'ВЭД') }{pct_txt}{c_txt}",
+                             "source": "USER_PROFILE"})
+        if eff_china and ("cny" in curs or any("китай" in c.lower() for c in tcs) or user_overrides.get("has_china_fts")):
+            fx_cny_pol = +1 if tm == "export" else -1
+            eb.add("fx_cny", 0.78, fx_cny_pol, "user_profile",
+                   "Клиент указал расчёты в юанях (CNY) / работу с Китаем", ["USER_PROFILE"])
+            features.append({"key": "user_china", "label": "Расчёты в юанях (уточнено)",
                              "value": "Подтверждено клиентом (CNY)", "source": "USER_PROFILE"})
         if "has_deposits" in user_overrides:
             eff_deposits = bool(user_overrides["has_deposits"])

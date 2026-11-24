@@ -22,7 +22,7 @@ from datetime import datetime
 from typing import Iterable, Optional
 
 from .dates import effective_dates
-from .taxonomy import FACTOR_PATTERNS, FACTORS, OKVED_KEYWORDS, SECTION_KEYWORDS
+from .taxonomy import FACTOR_PATTERNS, FACTORS, OKVED_KEYWORDS, SECTION_KEYWORDS, TRADE_COUNTRIES
 
 UP = r"повыс|повышени|(?<![а-яё])рост|вырос|растут|растёт|увелич|подорож|ужесточ|ускор|расшир|введ|ввод|продл|максимум|превыс|подскоч|взлет|взлёт"
 DOWN = r"сниз|снижен|упал|упад|падени|подешевеют|сократ|замедл|подешев|смягч|отмен|обнул|льгот|(?<!как )минимум|охлажд|дезинфляц|ослабл\w* санкц|сняти"
@@ -86,6 +86,17 @@ def _direction(factor: str, ctx: str) -> tuple[float, str]:
             return -1.0, "доходности облигаций снижаются"
     if factor == "economic_growth" and re.search(r"слаб|замедл|охлажд|рецесс|сниж", low):
         return -1.0, "экономика замедляется"
+
+    if factor == "cyber_risk":
+        if re.search(r"сниз|отраз|защит\w* усил|предотврат", low):
+            return -0.5, "киберзащита усиливается"
+        return 1.0, "киберриск или сбой ИТ-инфраструктуры"
+    if factor == "compliance_legal":
+        if re.search(r"моратори|отмен|смягч|перенес|отсроч|продл\w* моратори", low):
+            return -1.0, "регуляторная нагрузка смягчается"
+        if re.search(r"штраф|введ|обязательн|маркировк|блокировк|проверк|ужесточ|банкротств", low):
+            return 1.0, "требования комплаенса и маркировки усиливаются"
+        return 0.0, "направление не определено"
 
     if factor == "logistics":
         if re.search(r"тариф|стоимост|фрахт|подорож|задерж|дефицит|перегруж|огранич", low):
@@ -166,6 +177,12 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
         if len(stem) >= 4 and re.search(re.escape(stem), text):
             found_regions.append(reg)
 
+    # Страны-партнёры ВЭД в тексте (динамическое сопоставление с географией компании, не только Китай).
+    found_countries = [
+        cname for cname, pat in TRADE_COUNTRIES.items()
+        if re.search(pat, text, re.IGNORECASE)
+    ]
+
     flist = sorted(factors.values(), key=lambda f: -f["strength"])
     base = max([f["strength"] for f in flist], default=0.0)
     has_signal = bool(flist or sectors or okved_prefixes)
@@ -173,7 +190,7 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
 
     category = "macro"
     fset = {f["factor"] for f in flist}
-    if fset & {"tax_burden", "fin_regulation", "sanctions"}:
+    if fset & {"tax_burden", "fin_regulation", "sanctions", "compliance_legal", "cyber_risk"}:
         category = "regulation"
     if fset & {"oil_gas", "metals", "agri", "gold"}:
         category = "commodities"
@@ -200,6 +217,7 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
         "sectors": sectors,
         "okved_prefixes": okved_prefixes,
         "regions": found_regions,
+        "countries": found_countries,
         "numbers": numbers,
         "key_facts": sents[:3],
         "importance": importance,

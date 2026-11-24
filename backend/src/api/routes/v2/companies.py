@@ -90,6 +90,9 @@ class ProfileOverridesIn(BaseModel):
     has_fts: Optional[bool] = None
     has_china_fts: Optional[bool] = None
     has_deposits: Optional[bool] = None
+    trade_mode: Optional[str] = None
+    currencies: list[str] = Field(default_factory=list)
+    trade_countries: list[str] = Field(default_factory=list)
     import_share_pct: Optional[int] = Field(None, ge=0, le=100)
     key_costs: list[str] = Field(default_factory=list)
     note: str = Field("", max_length=300)

@@ -1,6 +1,21 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowUpRight,
+  Calendar as CalendarIcon,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  Copy,
+  Download,
+  Link2,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { api } from "../api/client";
 import type { CalendarEventItem, CalendarResponse } from "../types/api";
 import {
@@ -14,6 +29,92 @@ import {
 import { useAppStore } from "../store/useAppStore";
 
 const CAL_WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const CAL_SYNC_KEY = "qleap.calendar.sync.v1";
+
+type ProviderId = "google" | "outlook" | "apple" | "yandex";
+type CalKindKey = "cbr" | "norm" | "task" | "remind";
+
+interface CalendarSyncPrefs {
+  providers: Record<ProviderId, boolean>;
+  layers: Record<CalKindKey, boolean>;
+  alertBefore: "1d" | "3d" | "same";
+}
+
+const DEFAULT_SYNC_PREFS: CalendarSyncPrefs = {
+  providers: {
+    google: false,
+    outlook: false,
+    apple: false,
+    yandex: false,
+  },
+  layers: {
+    cbr: true,
+    norm: true,
+    task: true,
+    remind: true,
+  },
+  alertBefore: "1d",
+};
+
+const PROVIDERS: Array<{
+  id: ProviderId;
+  name: string;
+  sub: string;
+  badge: string;
+  accent: string;
+}> = [
+  {
+    id: "google",
+    name: "Google Calendar",
+    sub: "Google Workspace и Gmail",
+    badge: "G",
+    accent: "#2F80ED",
+  },
+  {
+    id: "outlook",
+    name: "Microsoft Outlook",
+    sub: "Exchange и Office 365",
+    badge: "O",
+    accent: "#0078D4",
+  },
+  {
+    id: "apple",
+    name: "Apple Календарь",
+    sub: "iCloud, macOS и iOS",
+    badge: "iCal",
+    accent: "#5E5CE6",
+  },
+  {
+    id: "yandex",
+    name: "Яндекс Календарь",
+    sub: "Яндекс 360 для бизнеса",
+    badge: "Я",
+    accent: "#EF3124",
+  },
+];
+
+function loadSyncPrefs(): CalendarSyncPrefs {
+  try {
+    const raw = localStorage.getItem(CAL_SYNC_KEY);
+    if (!raw) return DEFAULT_SYNC_PREFS;
+    const parsed = JSON.parse(raw);
+    return {
+      providers: { ...DEFAULT_SYNC_PREFS.providers, ...(parsed.providers || {}) },
+      layers: { ...DEFAULT_SYNC_PREFS.layers, ...(parsed.layers || {}) },
+      alertBefore: parsed.alertBefore || "1d",
+    };
+  } catch {
+    return DEFAULT_SYNC_PREFS;
+  }
+}
+
+function saveSyncPrefs(prefs: CalendarSyncPrefs): void {
+  try {
+    localStorage.setItem(CAL_SYNC_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore
+  }
+}
 
 function calYmd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
@@ -41,12 +142,81 @@ function calCls(x: CalendarEventItem): string {
   return `cal--${x.kind}${x.late ? " cal--late" : ""}`;
 }
 
+function escapeIcsText(s: string): string {
+  return s
+    .replace(/\\/g, "\\\\")
+    .replace(/\r?\n/g, "\\n")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,");
+}
+
+function buildIcsContent(
+  items: CalendarEventItem[],
+  companyName: string,
+  alertBefore: CalendarSyncPrefs["alertBefore"]
+): string {
+  const stamp =
+    new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+  const trigger =
+    alertBefore === "3d"
+      ? "-P3D"
+      : alertBefore === "1d"
+      ? "-P1D"
+      : "PT9H";
+
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Alfa-Business//Business Radar Calendar//RU",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    `X-WR-CALNAME:Бизнес-радар — ${escapeIcsText(companyName)}`,
+  ];
+
+  items.forEach((item, idx) => {
+    const startDate = new Date(item.date + "T00:00:00");
+    const endDate = new Date(startDate);
+    endDate.setDate(endDate.getDate() + 1);
+    const dtStart = calYmd(startDate).replace(/-/g, "");
+    const dtEnd = calYmd(endDate).replace(/-/g, "");
+    const kindLabel = (CAL_KIND[item.kind] || [item.kind])[0];
+    const summary = `[${kindLabel}] ${unent(item.title)}`;
+    const desc = item.note ? unent(item.note) : kindLabel;
+
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:qleap-${dtStart}-${idx}@alfabank.ru`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${dtStart}`,
+      `DTEND;VALUE=DATE:${dtEnd}`,
+      `SUMMARY:${escapeIcsText(summary)}`,
+      `DESCRIPTION:${escapeIcsText(desc)}`,
+      "BEGIN:VALARM",
+      `TRIGGER:${trigger}`,
+      "ACTION:DISPLAY",
+      `DESCRIPTION:${escapeIcsText(summary)}`,
+      "END:VALARM",
+      "END:VEVENT"
+    );
+  });
+
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n");
+}
+
 export const CalendarPage: React.FC = () => {
   const navigate = useNavigate();
+  const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
   const demo = useAppStore((s) => s.demo);
+  const showToast = useAppStore((s) => s.showToast);
+
   const [monthOffset, setMonthOffset] = useState(0);
-  const [hoveredDay, setHoveredDay] = useState<string | null>(null);
+  const [kindFilter, setKindFilter] = useState<string>("all");
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [syncPrefs, setSyncPrefs] = useState<CalendarSyncPrefs>(loadSyncPrefs);
+  const [syncConfigOpen, setSyncConfigOpen] = useState(false);
+  const [copiedFeed, setCopiedFeed] = useState(false);
 
   const { data: c, isLoading } = useQuery({
     queryKey: ["calendar", companyId, demo],
@@ -59,6 +229,90 @@ export const CalendarPage: React.FC = () => {
       ),
   });
 
+  const compBrief = me?.companies?.find((comp) => comp.id === companyId);
+  const compName = compBrief?.demo_label || companyId;
+
+  const updateSyncPrefs = (next: CalendarSyncPrefs) => {
+    setSyncPrefs(next);
+    saveSyncPrefs(next);
+  };
+
+  const toggleProvider = (pid: ProviderId) => {
+    const p = PROVIDERS.find((x) => x.id === pid);
+    const nextVal = !syncPrefs.providers[pid];
+    updateSyncPrefs({
+      ...syncPrefs,
+      providers: {
+        ...syncPrefs.providers,
+        [pid]: nextVal,
+      },
+    });
+    showToast(
+      nextVal
+        ? `${p?.name || "Календарь"} подключён (демо-синхронизация активна)`
+        : `Синхронизация с ${p?.name || "календарём"} отключена`
+    );
+  };
+
+  const toggleLayer = (layer: CalKindKey) => {
+    updateSyncPrefs({
+      ...syncPrefs,
+      layers: {
+        ...syncPrefs.layers,
+        [layer]: !syncPrefs.layers[layer],
+      },
+    });
+  };
+
+  const connectedCount = Object.values(syncPrefs.providers).filter(Boolean).length;
+  const webcalUrl = `webcal://business.alfabank.ru/api/cal/${companyId || "company"}/radar.ics`;
+
+  const handleCopyWebcal = async () => {
+    try {
+      await navigator.clipboard.writeText(webcalUrl);
+      setCopiedFeed(true);
+      showToast("Ссылка iCal-подписки скопирована");
+      setTimeout(() => setCopiedFeed(false), 2200);
+    } catch {
+      showToast("Не удалось скопировать ссылку", true);
+    }
+  };
+
+  const handleExportIcs = () => {
+    if (!c) return;
+    const toExport = c.items.filter(
+      (item) => syncPrefs.layers[item.kind as CalKindKey] ?? true
+    );
+    if (!toExport.length) {
+      showToast("Выберите хотя бы один тип событий для выгрузки", true);
+      return;
+    }
+    const content = buildIcsContent(toExport, compName, syncPrefs.alertBefore);
+    const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `alfa_radar_${companyId || "calendar"}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast(
+      `Файл .ics скачан (${toExport.length} ${plural(
+        toExport.length,
+        "событие",
+        "события",
+        "событий"
+      )})`
+    );
+  };
+
+  const filteredItems = useMemo(() => {
+    if (!c) return [];
+    if (kindFilter === "all") return c.items;
+    return c.items.filter((x) => x.kind === kindFilter);
+  }, [c, kindFilter]);
+
   if (isLoading || !c) {
     return (
       <div>
@@ -70,7 +324,7 @@ export const CalendarPage: React.FC = () => {
   }
 
   const byDay: Record<string, CalendarEventItem[]> = {};
-  c.items.forEach((x) => {
+  filteredItems.forEach((x) => {
     byDay[x.date] = byDay[x.date] || [];
     byDay[x.date].push(x);
   });
@@ -86,8 +340,42 @@ export const CalendarPage: React.FC = () => {
     ? Math.min(0, ...c.items.map((x) => idx(x.date)))
     : 0;
   const maxOff = c.items.length
-    ? Math.max(0, ...c.items.map((x) => idx(x.date) - 1))
-    : 0;
+    ? Math.max(2, ...c.items.map((x) => idx(x.date) - 1))
+    : 2;
+
+  const monthA = new Date(t.getFullYear(), t.getMonth() + monthOffset, 1);
+  const monthB = new Date(t.getFullYear(), t.getMonth() + monthOffset + 1, 1);
+
+  const counts = Object.keys(CAL_KIND).map(
+    (k) =>
+      [k, c.items.filter((x) => x.kind === k).length] as [string, number]
+  );
+
+  const nextUpcoming = filteredItems.find((x) => x.date >= c.today);
+  const selectedDayEvents = selectedDay ? byDay[selectedDay] || [] : [];
+
+  const agendaItems = selectedDay
+    ? filteredItems.filter((x) => x.date === selectedDay)
+    : filteredItems;
+
+  const groupedByMonth: Array<{
+    monthTitle: string;
+    items: CalendarEventItem[];
+  }> = [];
+  agendaItems.forEach((x) => {
+    const d = new Date(x.date + "T00:00:00");
+    const mth = d.toLocaleDateString("ru-RU", {
+      month: "long",
+      year: "numeric",
+    });
+    const capMth = mth[0].toUpperCase() + mth.slice(1);
+    const lastGrp = groupedByMonth[groupedByMonth.length - 1];
+    if (!lastGrp || lastGrp.monthTitle !== capMth) {
+      groupedByMonth.push({ monthTitle: capMth, items: [x] });
+    } else {
+      lastGrp.items.push(x);
+    }
+  });
 
   const renderMonth = (year: number, month: number) => {
     const first = new Date(year, month, 1);
@@ -103,7 +391,7 @@ export const CalendarPage: React.FC = () => {
       days.push(
         <span
           key={`empty-${i}`}
-          className="cg-d cg-d--empty"
+          className="cal-cell cal-cell--empty"
           aria-hidden="true"
         />
       );
@@ -113,12 +401,15 @@ export const CalendarPage: React.FC = () => {
       const key = calYmd(new Date(year, month, d));
       const evs = byDay[key] || [];
       const wd = (lead + d - 1) % 7;
+      const isSelected = selectedDay === key;
+      const isToday = key === c.today;
       const cls = [
-        "cg-d",
-        evs.length ? `cg-d--has ${calCls(evs[0])}` : "",
-        key === c.today ? "cg-d--today" : "",
-        key < c.today ? "cg-d--past" : "",
-        wd > 4 ? "cg-d--we" : "",
+        "cal-cell",
+        evs.length ? `cal-cell--has ${calCls(evs[0])}` : "",
+        isToday ? "cal-cell--today" : "",
+        isSelected ? "cal-cell--selected" : "",
+        key < c.today && !isSelected ? "cal-cell--past" : "",
+        wd > 4 ? "cal-cell--we" : "",
       ]
         .filter(Boolean)
         .join(" ");
@@ -129,33 +420,27 @@ export const CalendarPage: React.FC = () => {
             key={key}
             type="button"
             className={cls}
-            onMouseEnter={() => setHoveredDay(key)}
-            onFocus={() => setHoveredDay(key)}
-            onClick={() => {
-              const targetEv = evs.find((e) => calHref(e));
-              if (targetEv) {
-                navigate(calHref(targetEv));
-                return;
-              }
-              const el = document.querySelector(
-                `.cal-item[data-cdate="${key}"]`
-              );
-              if (el) {
-                el.scrollIntoView({ behavior: "smooth", block: "center" });
-              }
-            }}
+            onClick={() =>
+              setSelectedDay((prev) => (prev === key ? null : key))
+            }
           >
-            <b>{d}</b>
-            <span className="cg-t">
+            <div className="cal-cell__top">
+              <b className="cal-cell__num">{d}</b>
+              {evs.length > 1 && (
+                <span className="cal-cell__more">+{evs.length - 1}</span>
+              )}
+            </div>
+            <span className="cal-cell__tag">
               {(CAL_KIND[evs[0].kind] || ["", evs[0].kind])[1]}
             </span>
-            {evs.length > 1 && <i className="cg-n">+{evs.length - 1}</i>}
           </button>
         );
       } else {
         days.push(
           <span key={key} className={cls}>
-            <b>{d}</b>
+            <div className="cal-cell__top">
+              <b className="cal-cell__num">{d}</b>
+            </div>
           </span>
         );
       }
@@ -178,234 +463,477 @@ export const CalendarPage: React.FC = () => {
     );
   };
 
-  const monthA = new Date(t.getFullYear(), t.getMonth() + monthOffset, 1);
-  const monthB = new Date(t.getFullYear(), t.getMonth() + monthOffset + 1, 1);
-
-  const counts = Object.keys(CAL_KIND).map(
-    (k) =>
-      [k, c.items.filter((x) => x.kind === k).length] as [string, number]
-  );
-
-  // Group chronological items by month
-  const groupedByMonth: Array<{ monthTitle: string; items: CalendarEventItem[] }> = [];
-  c.items.forEach((x) => {
-    const d = new Date(x.date + "T00:00:00");
-    const mth = d.toLocaleDateString("ru-RU", {
-      month: "long",
-      year: "numeric",
-    });
-    const capMth = mth[0].toUpperCase() + mth.slice(1);
-    const lastGrp = groupedByMonth[groupedByMonth.length - 1];
-    if (!lastGrp || lastGrp.monthTitle !== capMth) {
-      groupedByMonth.push({ monthTitle: capMth, items: [x] });
-    } else {
-      lastGrp.items.push(x);
-    }
-  });
-
-  const hoveredEvents = hoveredDay ? byDay[hoveredDay] || [] : [];
-
   return (
-    <div>
-      <div className="page-head">
-        <div>
-          <h1>Календарь</h1>
+    <div className="cal-page">
+      {/* Шапка раздела */}
+      <div className="cal-head">
+        <div className="cal-head__copy">
+          <h1>Деловой календарь</h1>
           <p>
-            Ключевые даты компании {companyId} на {c.horizon_days}{" "}
-            {plural(c.horizon_days, "день", "дня", "дней")}:
-            заседания Банка России по ставке с позицией Альфа-Банка, нормы и
-            изменения из новостей, которые вступают в силу и касаются компании,
-            сроки ваших действий и напоминания из разборов.
+            Ключевые даты для «{compName}» на {c.horizon_days}{" "}
+            {plural(c.horizon_days, "день", "дня", "дней")}: заседания Банка
+            России по ключевой ставке, вступление законов и норм, дедлайны задач
+            и ваши напоминания.
           </p>
+        </div>
+        <div className="cal-head__actions">
+          <button
+            type="button"
+            className="cal-sync-btn"
+            onClick={() => setSyncConfigOpen((v) => !v)}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+            <span>
+              {connectedCount > 0
+                ? `Синхронизация (${connectedCount})`
+                : "Настроить синхронизацию"}
+            </span>
+            {syncConfigOpen ? (
+              <ChevronUp size={15} aria-hidden="true" />
+            ) : (
+              <ChevronDown size={15} aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            className="btn btn--small cal-ics-btn"
+            onClick={handleExportIcs}
+          >
+            <Download size={15} aria-hidden="true" />
+            <span>Скачать .ics</span>
+          </button>
         </div>
       </div>
 
-      {c.items.length > 0 ? (
-        <>
-          <div className="kpis">
-            {counts.map(([k, n]) => (
-              <div key={k} className="kpi">
-                <div className="kpi__v">{n}</div>
-                <div className="kpi__l">{CAL_KIND[k][0]}</div>
+      {/* Карточка интеграции с внешними календарями (мок + реальная выгрузка .ics) */}
+      <section className="panel cal-sync-card">
+        <div className="cal-sync-card__top">
+          <div className="cal-sync-card__title">
+            <span className="cal-sync-card__ico" aria-hidden="true">
+              <CalendarIcon size={17} />
+            </span>
+            <div>
+              <div className="cal-sync-card__h">
+                <b>Интеграция с внешними календарями</b>
+                <span className="demo-tag">Демо + экспорт .ics</span>
               </div>
-            ))}
+              <p className="small muted">
+                Подключите рабочий календарь руководителя или скачайте файл
+                событий в формате iCalendar
+              </p>
+            </div>
           </div>
 
-          <section
-            className="panel cal-card"
-            onMouseLeave={() => setHoveredDay(null)}
+          <button
+            type="button"
+            className="btn btn--ghost btn--small"
+            onClick={() => setSyncConfigOpen((v) => !v)}
           >
-            <div className="cg">
-              <div className="cg-nav">
-                <button
-                  className="btn btn--ghost btn--small"
-                  type="button"
-                  disabled={monthOffset <= minOff}
-                  onClick={() =>
-                    setMonthOffset(Math.max(minOff, monthOffset - 1))
-                  }
-                >
-                  ‹
-                </button>
-                <div className="cg-legend small">
-                  {Object.entries(CAL_KIND).map(([k, [l]]) => (
-                    <span key={k} className={`cal--${k}`}>
-                      {l}
-                    </span>
-                  ))}
+            <Link2 size={14} aria-hidden="true" />
+            <span>{syncConfigOpen ? "Скрыть параметры" : "Ссылка iCal и слои"}</span>
+          </button>
+        </div>
+
+        <div className="cal-prov-grid">
+          {PROVIDERS.map((p) => {
+            const isOn = syncPrefs.providers[p.id];
+            return (
+              <div
+                key={p.id}
+                className={`cal-prov ${isOn ? "is-connected" : ""}`}
+              >
+                <div className="cal-prov__head">
+                  <span
+                    className="cal-prov__ava"
+                    style={{
+                      background: `color-mix(in srgb, ${p.accent} 16%, var(--surface))`,
+                      color: p.accent,
+                      borderColor: `color-mix(in srgb, ${p.accent} 32%, var(--line))`,
+                    }}
+                  >
+                    {p.badge}
+                  </span>
+                  <div className="cal-prov__meta">
+                    <b>{p.name}</b>
+                    <span>{p.sub}</span>
+                  </div>
                 </div>
                 <button
-                  className="btn btn--ghost btn--small"
                   type="button"
-                  disabled={monthOffset >= maxOff}
-                  onClick={() =>
-                    setMonthOffset(Math.min(maxOff, monthOffset + 1))
-                  }
+                  className={`cal-prov__btn ${isOn ? "is-on" : ""}`}
+                  onClick={() => toggleProvider(p.id)}
                 >
-                  ›
+                  {isOn ? (
+                    <>
+                      <Check size={14} aria-hidden="true" />
+                      <span>Подключено</span>
+                    </>
+                  ) : (
+                    <span>Подключить</span>
+                  )}
                 </button>
               </div>
+            );
+          })}
+        </div>
 
-              <div className="cg-wrap">
-                {renderMonth(monthA.getFullYear(), monthA.getMonth())}
-                {renderMonth(monthB.getFullYear(), monthB.getMonth())}
+        {syncConfigOpen && (
+          <div className="cal-sync-drawer">
+            <div className="cal-sync-drawer__col">
+              <div className="cal-sync-lbl">Какие события передавать</div>
+              <div className="cal-layer-checks">
+                {(Object.keys(CAL_KIND) as CalKindKey[]).map((k) => (
+                  <label key={k} className="cal-layer-chk">
+                    <input
+                      type="checkbox"
+                      checked={syncPrefs.layers[k]}
+                      onChange={() => toggleLayer(k)}
+                    />
+                    <span>{CAL_KIND[k][0]}</span>
+                  </label>
+                ))}
               </div>
+            </div>
 
-              {hoveredDay && hoveredEvents.length > 0 && (
-                <div
-                  className="cg-pop"
-                  role="tooltip"
-                  style={{
-                    position: "relative",
-                    marginTop: 12,
-                    width: "100%",
-                  }}
+            <div className="cal-sync-drawer__col">
+              <div className="cal-sync-lbl">Уведомление в календаре</div>
+              <div className="seg">
+                {(
+                  [
+                    ["1d", "За 1 день"],
+                    ["3d", "За 3 дня"],
+                    ["same", "В 09:00 в день"],
+                  ] as const
+                ).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={`seg__btn ${
+                      syncPrefs.alertBefore === val ? "is-on" : ""
+                    }`}
+                    onClick={() =>
+                      updateSyncPrefs({ ...syncPrefs, alertBefore: val })
+                    }
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="cal-sync-drawer__feed">
+              <div className="cal-sync-lbl">
+                Персональная ссылка подписки (CalDAV / iCal)
+              </div>
+              <div className="cal-feed-row">
+                <input
+                  type="text"
+                  className="alfa-input cal-feed-input"
+                  readOnly
+                  value={webcalUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--small"
+                  onClick={handleCopyWebcal}
                 >
-                  {hoveredEvents.map((x, idx) => {
-                    const d = new Date(hoveredDay + "T00:00:00");
-                    const href = calHref(x);
-                    return (
-                      <div key={idx} className={`cp ${calCls(x)}`}>
-                        <div className="cp__band" />
-                        <div className="cp__body">
-                          <div className="cp__top">
-                            <span className="cal-pill">
-                              {(CAL_KIND[x.kind] || [x.kind])[0]}
-                            </span>
-                            <span className="small muted">
-                              {d.toLocaleDateString("ru-RU", {
-                                weekday: "long",
-                                day: "numeric",
-                                month: "long",
-                              })},
-{calWhen(hoveredDay)}
-                            </span>
-                          </div>
-                          <b>{unent(x.title)}</b>
-                          {x.note && <p>{short(x.note, 220)}</p>}
-                          {x.demo && <span className="demo-tag">Демо</span>}
-                          {href && (
-                            <span
-                              className="cp__cta"
-                              style={{ cursor: "pointer" }}
-                              onClick={() => navigate(href)}
-                            >
-                              Нажмите —{" "}
-                              {x.kind === "task"
-                                ? "к «Моим действиям»"
-                                : "открыть разбор"}{" "}
-                              →
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                  {copiedFeed ? (
+                    <Check size={14} aria-hidden="true" />
+                  ) : (
+                    <Copy size={14} aria-hidden="true" />
+                  )}
+                  <span>{copiedFeed ? "Скопировано" : "Скопировать URL"}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {c.items.length > 0 ? (
+        <>
+          {/* Ближайшее событие (фокус руководителя) */}
+          {nextUpcoming && (
+            <div className={`cal-spotlight ${calCls(nextUpcoming)}`}>
+              <div className="cal-spotlight__left">
+                <span className="cal-spotlight__badge">
+                  <Clock size={13} aria-hidden="true" />
+                  Ближайшая дата ({calWhen(nextUpcoming.date)})
+                </span>
+                <span className="cal-pill">
+                  {(CAL_KIND[nextUpcoming.kind] || [nextUpcoming.kind])[0]}
+                </span>
+                <b className="cal-spotlight__title">
+                  {unent(nextUpcoming.title)}
+                </b>
+              </div>
+              {calHref(nextUpcoming) && (
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--small"
+                  onClick={() => navigate(calHref(nextUpcoming))}
+                >
+                  <span>
+                    {nextUpcoming.kind === "task"
+                      ? "К задачам"
+                      : "Открыть разбор"}
+                  </span>
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </button>
               )}
             </div>
+          )}
+
+          {/* Фильтры категорий + управление сеткой */}
+          <div className="cal-toolbar">
+            <div className="cal-filters" role="tablist" aria-label="Тип дат">
+              <button
+                type="button"
+                className={`cal-fchip ${kindFilter === "all" ? "is-on" : ""}`}
+                onClick={() => setKindFilter("all")}
+              >
+                <span>Все</span>
+                <b>{c.items.length}</b>
+              </button>
+              {counts.map(([k, n]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`cal-fchip cal--${k} ${
+                    kindFilter === k ? "is-on" : ""
+                  }`}
+                  onClick={() =>
+                    setKindFilter((prev) => (prev === k ? "all" : k))
+                  }
+                >
+                  <i className="cal-fchip__dot" aria-hidden="true" />
+                  <span>{CAL_KIND[k][0]}</span>
+                  <b>{n}</b>
+                </button>
+              ))}
+            </div>
+
+            <div className="cal-month-nav">
+              <button
+                className="cal-nav-btn"
+                type="button"
+                aria-label="Предыдущий месяц"
+                disabled={monthOffset <= minOff}
+                onClick={() => setMonthOffset(Math.max(minOff, monthOffset - 1))}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                className="cal-nav-today"
+                type="button"
+                onClick={() => {
+                  setMonthOffset(0);
+                  setSelectedDay(null);
+                }}
+              >
+                Сегодня
+              </button>
+              <button
+                className="cal-nav-btn"
+                type="button"
+                aria-label="Следующий месяц"
+                disabled={monthOffset >= maxOff}
+                onClick={() => setMonthOffset(Math.min(maxOff, monthOffset + 1))}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+
+          {/* Двухмесячная сетка */}
+          <section className="panel cal-card">
+            <div className="cg-wrap">
+              {renderMonth(monthA.getFullYear(), monthA.getMonth())}
+              {renderMonth(monthB.getFullYear(), monthB.getMonth())}
+            </div>
+
+            {selectedDay && (
+              <div className="cal-selected-box">
+                <div className="cal-selected-box__head">
+                  <b>
+                    Выбрана дата:{" "}
+                    {new Date(selectedDay + "T00:00:00").toLocaleDateString(
+                      "ru-RU",
+                      {
+                        weekday: "long",
+                        day: "numeric",
+                        month: "long",
+                      }
+                    )}{" "}
+                    ({calWhen(selectedDay)})
+                  </b>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--small"
+                    onClick={() => setSelectedDay(null)}
+                  >
+                    <X size={14} aria-hidden="true" />
+                    <span>Показать все даты</span>
+                  </button>
+                </div>
+
+                {selectedDayEvents.length > 0 && (
+                  <div className="cal-selected-box__list">
+                    {selectedDayEvents.map((ev, i) => {
+                      const href = calHref(ev);
+                      return (
+                        <div key={i} className={`cp ${calCls(ev)}`}>
+                          <div className="cp__band" />
+                          <div className="cp__body">
+                            <div className="cp__top">
+                              <span className="cal-pill">
+                                {(CAL_KIND[ev.kind] || [ev.kind])[0]}
+                              </span>
+                              {ev.demo && (
+                                <span className="demo-tag">Демо</span>
+                              )}
+                            </div>
+                            <b>{unent(ev.title)}</b>
+                            {ev.note && <p>{short(unent(ev.note), 240)}</p>}
+                            {href && (
+                              <button
+                                type="button"
+                                className="cp__cta-btn"
+                                onClick={() => navigate(href)}
+                              >
+                                {ev.kind === "task"
+                                  ? "Перейти к задаче →"
+                                  : "Открыть разбор события →"}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
 
-          <section className="panel">
-            <div className="panel__title">События по датам</div>
-            {groupedByMonth.map((grp) => (
-              <React.Fragment key={grp.monthTitle}>
-                <h3 className="cal-month">{grp.monthTitle}</h3>
-                <ul className="cal-list">
-                  {grp.items.map((x, idx) => {
-                    const d = new Date(x.date + "T00:00:00");
-                    const href = calHref(x);
-                    return (
-                      <li
-                        key={`${x.date}-${idx}`}
-                        className={`cal-item ${calCls(x)}`}
-                        data-cdate={x.date}
-                      >
-                        <div className="cal-item__date">
-                          <b>{d.getDate()}</b>
-                          <span>
-                            {d.toLocaleDateString("ru-RU", {
-                              weekday: "short",
-                            })}
-                          </span>
-                        </div>
-                        <div className="cal-item__body">
-                          <div className="cal-item__top">
-                            <span className="cal-pill">
-                              {(CAL_KIND[x.kind] || [x.kind])[0]}
-                            </span>
-                            <span
-                              className={`small ${x.late ? "bad" : "muted"}`}
-                            >
-                              {x.late ? "срок прошёл, " : ""}
-                              {calWhen(x.date)}
-                            </span>
-                            {x.demo && <span className="demo-tag">Демо</span>}
-                          </div>
-                          {href ? (
-                            <a className="cal-item__t" href={`#${href}`}>
-                              {unent(x.title)}
-                            </a>
-                          ) : (
-                            <b className="cal-item__t">{unent(x.title)}</b>
-                          )}
-                          {x.note && (
-                            <div className="small muted">
-                              {short(x.note, 260)}
-                            </div>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </React.Fragment>
-            ))}
+          {/* Хронологическая повестка */}
+          <section className="panel cal-agenda">
+            <div className="cal-agenda__head">
+              <div className="panel__title" style={{ marginBottom: 0 }}>
+                {selectedDay ? "События выбранного дня" : "Расписание по датам"}
+              </div>
+              {selectedDay && (
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--small"
+                  onClick={() => setSelectedDay(null)}
+                >
+                  Все даты ({filteredItems.length})
+                </button>
+              )}
+            </div>
 
-            <p className="small muted" style={{ marginTop: 14 }}>
-              Даты заседаний —{" "}
+            {groupedByMonth.length > 0 ? (
+              groupedByMonth.map((grp) => (
+                <div key={grp.monthTitle} className="cal-month-group">
+                  <h3 className="cal-month">{grp.monthTitle}</h3>
+                  <ul className="cal-list">
+                    {grp.items.map((x, idx) => {
+                      const d = new Date(x.date + "T00:00:00");
+                      const href = calHref(x);
+                      return (
+                        <li
+                          key={`${x.date}-${idx}`}
+                          className={`cal-item cal-item--modern ${calCls(x)}`}
+                          data-cdate={x.date}
+                        >
+                          <div className="cal-item__date">
+                            <b>{d.getDate()}</b>
+                            <span>
+                              {d.toLocaleDateString("ru-RU", {
+                                weekday: "short",
+                              })}
+                            </span>
+                          </div>
+                          <div className="cal-item__body">
+                            <div className="cal-item__top">
+                              <span className="cal-pill">
+                                {(CAL_KIND[x.kind] || [x.kind])[0]}
+                              </span>
+                              <span
+                                className={`cal-when-tag ${
+                                  x.late
+                                    ? "is-late"
+                                    : x.date === c.today
+                                    ? "is-today"
+                                    : ""
+                                }`}
+                              >
+                                {x.late ? "просрочено, " : ""}
+                                {calWhen(x.date)}
+                              </span>
+                              {x.demo && <span className="demo-tag">Демо</span>}
+                            </div>
+                            {href ? (
+                              <a className="cal-item__t" href={`#${href}`}>
+                                {unent(x.title)}
+                              </a>
+                            ) : (
+                              <b className="cal-item__t">{unent(x.title)}</b>
+                            )}
+                            {x.note && (
+                              <div className="cal-item__note">
+                                {short(unent(x.note), 260)}
+                              </div>
+                            )}
+                          </div>
+                          {href && (
+                            <a
+                              className="cal-item__go"
+                              href={`#${href}`}
+                              aria-label="Открыть"
+                            >
+                              <span>
+                                {x.kind === "task" ? "Задачи" : "Разбор"}
+                              </span>
+                              <ArrowUpRight size={14} aria-hidden="true" />
+                            </a>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))
+            ) : (
+              <p className="muted small" style={{ marginTop: 12 }}>
+                Нет событий по выбранному фильтру.
+              </p>
+            )}
+
+            <p className="cal-footnote small muted">
+              График заседаний по ставке загружается с{" "}
               <a
                 href={safeUrl(c.source_url)}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                календарь Банка России
+                официального календаря Банка России
               </a>
-              . Даты вступления в силу извлекаются из текста новостей правилами
-              (без AI) и показываются, если событие касается компании. Сроки —
-              из «Моих действий». Напоминания — кнопка «Напомнить» в разборе
-              события.
+              . Даты вступления законов в силу извлекаются из публикаций
+              детерминированными правилами и показываются только по событиям,
+              релевантным профилю компании.
             </p>
           </section>
         </>
       ) : (
         <div className="state">
-          <h3>Ключевых дат нет</h3>
+          <h3>Ключевых дат пока нет</h3>
           <p>
             В ближайшие {c.horizon_days}{" "}
-            {plural(c.horizon_days, "день", "дня", "дней")} нет заседаний ЦБ,
-            норм, вступающих
-            в силу, и сроков действий.
+            {plural(c.horizon_days, "день", "дня", "дней")} нет запланированных
+            заседаний ЦБ, норм или открытых дедлайнов по компании.
           </p>
         </div>
       )}

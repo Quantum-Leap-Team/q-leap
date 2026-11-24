@@ -76,6 +76,9 @@ export interface ProfileOverrides {
   has_fts?: boolean;
   has_china_fts?: boolean;
   has_deposits?: boolean;
+  trade_mode?: "domestic" | "import" | "export" | "both";
+  currencies?: string[];
+  trade_countries?: string[];
   import_share_pct?: number;
   key_costs?: string[];
   note?: string;

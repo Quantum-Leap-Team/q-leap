@@ -57,7 +57,10 @@ class EventTests(unittest.TestCase):
                  "ФНБ профинансирует проект": "budget", "SWIFT отключил банк": "sanctions",
                  "США отозвали генеральную лицензию на сделки": "sanctions", "Засуха уничтожила урожай": "agri",
                  "Пошлина на стальной прокат": "metals", "Цены на золото обновили рекорд": "gold",
-                 "Рубль ослаб на торгах": "fx_rub", "Хакеры украли данные во время кибератаки": "digital"}
+                 "Рубль ослаб на торгах": "fx_rub",
+                 "Хакеры украли данные во время кибератаки": "cyber_risk",
+                 "Минцифры продлило льготы для ИТ-компаний": "digital",
+                 "Обязательная маркировка товаров Честный ЗНАК расширена": "compliance_legal"}
         for text, factor in cases.items():
             self.assertIn(factor, {f["factor"] for f in classify(text, "")["factors"]}, text)
         self.assertNotIn("tariffs", {f["factor"] for f in classify("Тарифы на импорт из Китая", "")["factors"]})
