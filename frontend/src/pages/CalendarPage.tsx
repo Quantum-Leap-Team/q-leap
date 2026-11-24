@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   Calendar as CalendarIcon,
@@ -14,6 +14,7 @@ import {
   Download,
   Link2,
   RefreshCw,
+  Trash2,
   X,
 } from "lucide-react";
 import { api } from "../api/client";
@@ -218,6 +219,7 @@ export const CalendarPage: React.FC = () => {
   const [syncConfigOpen, setSyncConfigOpen] = useState(false);
   const [copiedFeed, setCopiedFeed] = useState(false);
 
+  const qc = useQueryClient();
   const { data: c, isLoading } = useQuery({
     queryKey: ["calendar", companyId, demo],
     enabled: Boolean(companyId),
@@ -228,6 +230,19 @@ export const CalendarPage: React.FC = () => {
         )}&days=120&demo=${demo}`
       ),
   });
+
+  const deleteReminder = async (id: number) => {
+    try {
+      await api(`/api/v2/reminders/${id}`, { method: "DELETE" });
+      showToast("Напоминание удалено из календаря");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["calendar"] }),
+        qc.invalidateQueries({ queryKey: ["calendar-widget"] }),
+      ]);
+    } catch (e) {
+      showToast(`Не удалось удалить: ${(e as Error).message}`, true);
+    }
+  };
 
   const compBrief = me?.companies?.find((comp) => comp.id === companyId);
   const compName = compBrief?.demo_label || companyId;
@@ -793,6 +808,19 @@ export const CalendarPage: React.FC = () => {
                               {ev.demo && (
                                 <span className="demo-tag">Демо</span>
                               )}
+                              {ev.kind === "remind" && ev.reminder_id ? (
+                                <button
+                                  type="button"
+                                  className="cal-item__del"
+                                  title="Удалить напоминание"
+                                  aria-label="Удалить напоминание"
+                                  onClick={() =>
+                                    deleteReminder(ev.reminder_id!)
+                                  }
+                                >
+                                  <Trash2 size={13} aria-hidden="true" />
+                                </button>
+                              ) : null}
                             </div>
                             <b>{unent(ev.title)}</b>
                             {ev.note && <p>{short(unent(ev.note), 240)}</p>}
@@ -874,6 +902,19 @@ export const CalendarPage: React.FC = () => {
                                 {calWhen(x.date)}
                               </span>
                               {x.demo && <span className="demo-tag">Демо</span>}
+                              {x.kind === "remind" && x.reminder_id ? (
+                                <button
+                                  type="button"
+                                  className="cal-item__del"
+                                  title="Удалить напоминание"
+                                  aria-label="Удалить напоминание"
+                                  onClick={() =>
+                                    deleteReminder(x.reminder_id!)
+                                  }
+                                >
+                                  <Trash2 size={13} aria-hidden="true" />
+                                </button>
+                              ) : null}
                             </div>
                             {href ? (
                               <a className="cal-item__t" href={`#${href}`}>
@@ -923,7 +964,9 @@ export const CalendarPage: React.FC = () => {
               </a>
               . Даты вступления законов в силу извлекаются из публикаций
               детерминированными правилами и показываются только по событиям,
-              релевантным профилю компании.
+              релевантным профилю компании. Напоминания добавляются кнопкой
+              «Напомнить в календаре» в разборе события и удаляются здесь
+              кнопкой удаления.
             </p>
           </section>
         </>

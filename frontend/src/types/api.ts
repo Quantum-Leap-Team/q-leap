@@ -643,6 +643,8 @@ export interface CalendarEventItem {
   title: string;
   note?: string;
   event_id?: string;
+  task_id?: number;
+  reminder_id?: number;
   late?: boolean;
   demo?: boolean;
 }
