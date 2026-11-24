@@ -24,7 +24,6 @@ import { RadarPage } from "./pages/RadarPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
 import { InsightPage } from "./pages/InsightPage";
 import { BriefPage } from "./pages/BriefPage";
-import { ForecastsPage } from "./pages/ForecastsPage";
 import { ActionsPage } from "./pages/ActionsPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import { ChatPage } from "./pages/ChatPage";
@@ -207,7 +206,7 @@ const AppShell: React.FC = () => {
           <Route path="/insight/:id" element={<InsightPage mode="insight" />} />
           <Route path="/brief/:id" element={<BriefPage />} />
           <Route path="/digest" element={<Navigate to="/radar" replace />} />
-          <Route path="/forecasts" element={<ForecastsPage />} />
+          <Route path="/forecasts" element={<Navigate to="/radar" replace />} />
           <Route path="/actions" element={<ActionsPage />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/chat" element={<ChatPage />} />

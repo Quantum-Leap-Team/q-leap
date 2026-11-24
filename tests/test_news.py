@@ -157,6 +157,17 @@ class SourcesTests(unittest.TestCase):
         off = [sid for sid, c in RSS_FEEDS.items() if c.get("enabled") is False and not c.get("off_reason")]
         self.assertEqual(off, [])
 
+    def test_ministry_feeds_enabled_with_official_government_rss(self):
+        from backend.src.core.dedup import OFFICIAL
+        from backend.src.news.rss_parser import RSS_FEEDS, feed_enabled
+        for sid in ("minfin_news", "economy", "minpromtorg", "mcx", "fas", "rosstat"):
+            cfg = RSS_FEEDS[sid]
+            self.assertTrue(feed_enabled(sid), sid)
+            self.assertEqual(cfg["trust"], "official", sid)
+            urls = [cfg["url"]] + list(cfg.get("alt", []))
+            self.assertTrue(any(u.startswith("http://government.ru/department/") and u.endswith("/events/rss/") for u in urls), sid)
+            self.assertTrue(any(sid.startswith(o) for o in OFFICIAL), sid)
+
 
 class EffectiveDatesTests(unittest.TestCase):
     def test_dates_with_trigger_only(self):
@@ -200,6 +211,21 @@ class FeedParsingTests(unittest.TestCase):
                "<item><title>Вторая</title><link>https://a.ru/2</link></item>"
                "<item><title>Оборва").encode("utf-8")
         self.assertEqual([e.title for e in _parse_feed(raw).entries], ["Первая", "Вторая"])
+
+    def test_parse_one_feed_falls_back_to_alt_url(self):
+        from unittest import mock
+        from backend.src.news import rss_parser as rp
+        ok_xml = (b"<?xml version='1.0' encoding='utf-8'?><rss version='2.0'><channel>"
+                  b"<item><title>\xd0\xa0\xd0\xb5\xd1\x88\xd0\xb5\xd0\xbd\xd0\xb8\xd0\xb5</title>"
+                  b"<link>http://government.ru/news/1/</link><description>\xd0\xa2\xd0\xb5\xd0\xba\xd1\x81\xd1\x82</description></item>"
+                  b"</channel></rss>")
+        responses = [mock.Mock(status_code=403, content=b"Forbidden"), mock.Mock(status_code=200, content=ok_xml)]
+        with mock.patch("requests.get", side_effect=responses), mock.patch("builtins.print"):
+            items = rp.parse_one_feed("minpromtorg", rp.RSS_FEEDS["minpromtorg"])
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].source_id, "minpromtorg")
+        self.assertTrue(rp.FEED_HEALTH["minpromtorg"]["ok"])
+        self.assertNotIn("error", rp.FEED_HEALTH["minpromtorg"])
 
 
 class DeduplicationTests(unittest.TestCase):

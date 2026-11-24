@@ -24,7 +24,7 @@ from .events import parse_date
 from .research import _tokens
 from .semantic import cached_similarity
 
-OFFICIAL = ("cbr", "government", "minfin", "economy", "rosstat", "fas", "regulation", "moex")
+OFFICIAL = ("cbr", "government", "minfin", "economy", "minpromtorg", "mcx", "rosstat", "fas", "regulation", "moex")
 WINDOW_H = 72
 LEXICAL_SAME = 0.4      # доля общих основ заголовка: тот же сюжет
 LEXICAL_FACTS = 0.2     # …или меньше, но общие факторы и общие числа

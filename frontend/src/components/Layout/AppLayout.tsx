@@ -14,7 +14,6 @@ import {
   Radar,
   Radio,
   Sun,
-  TrendingUp,
   X,
 } from "lucide-react";
 import { api, track } from "../../api/client";
@@ -292,19 +291,6 @@ export const AppLayout: React.FC = () => {
                 {radarHighCount}
               </span>
             )}
-          </NavLink>
-
-          <NavLink
-            to="/forecasts"
-            data-route="forecasts"
-            className={({ isActive }) =>
-              `side-nav__item ${isActive ? "side-nav__item--active" : ""}`
-            }
-          >
-            <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M3 20h18M5 16l4-4 3 2 6-7M15 7h3v3" />
-            </svg>
-            <span>Прогнозы банка</span>
           </NavLink>
 
           <NavLink
@@ -806,7 +792,6 @@ export const AppLayout: React.FC = () => {
           className={`mobile-nav__item ${
             mobileMenuOpen ||
             [
-              "/forecasts",
               "/calendar",
               "/history",
               "/sources",
@@ -873,15 +858,6 @@ export const AppLayout: React.FC = () => {
             </div>
 
             <div className="mobile-sheet__grid">
-              <NavLink
-                to="/forecasts"
-                className={({ isActive }) =>
-                  `mobile-sheet__tile ${isActive ? "is-active" : ""}`
-                }
-              >
-                <TrendingUp size={19} aria-hidden="true" />
-                <span>Прогнозы банка</span>
-              </NavLink>
               <NavLink
                 to="/calendar"
                 className={({ isActive }) =>
