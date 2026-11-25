@@ -8,7 +8,8 @@ from datetime import datetime
 from typing import Optional
 
 from . import semantic as semantic_mod
-from .events import parse_date
+from .activity import matches_activity_name
+from .events import first_sentence, parse_date
 from .taxonomy import SECTION_NAMES
 
 HALF_LIFE_DAYS = 21.0
@@ -75,7 +76,16 @@ def score_event(
     trade = evidence.get("trade", False)
     geographic_trade = trade and bool(matched_countries)
     foreign_only = bool(event_countries and not matched_countries and not evidence.get("domestic_focus"))
-    direct = _matches_activity(code, prefixes) and not (foreign_only and trade)
+    scope_matches = not rejected and not (foreign_only and trade)
+    rule_match = scope_matches and _matches_activity(code, prefixes)
+    title = event.get("title") or ""
+    lead = first_sentence(event.get("summary") or "")
+    activity_context = {
+        "title_context": evidence.get("title_context", False),
+        "lead_context": evidence.get("lead_context", False),
+    }
+    name_match = scope_matches and matches_activity_name(comp.get("okved"), code, title, lead, **activity_context)
+    direct = rule_match or name_match
     broad_sector = bool(section and section in sections and not prefixes)
     freight_market = (
         evidence.get("freight_market") and _matches_activity(code, FREIGHT_ACTIVITIES)
@@ -140,12 +150,17 @@ def score_event(
             "channel_kind": top.get("kind"),
         })
 
-    if direct and (business_action or matched_factors):
+    if rule_match and (business_action or matched_factors):
         strength = 3
         contribs.append({"type": "subsector", "label": "Ваш вид деятельности", "value": 1.3,
                          "impact": "uncertain",
                          "text": f"Событие касается именно вашего вида деятельности (ОКВЭД {code}: {comp.get('okved')})",
                          "evidence": ["MAINOKVED_CODE"]})
+    elif name_match:
+        strength = max(strength, 2)
+        contribs.append({"type": "subsector", "label": "Ваш вид деятельности", "value": 0.75,
+                         "impact": "uncertain", "text": f"Тема новости совпадает с деятельностью из профиля: {comp['okved']}",
+                         "evidence": ["MAINOKVED_NAME"]})
     focused_sector = (broad_sector and matched_factors - GENERAL_FACTORS
                        or freight_market and matched_factors & {"logistics", "tariffs"})
     if focused_sector:
@@ -156,9 +171,15 @@ def score_event(
 
     cps = ctx["counterparties"]
     for role_key, role_ru in (("suppliers", "поставщики"), ("customers", "покупатели")):
-        hit = [c for c in cps.get(role_key, [])
-               if _matches_activity(c.get("okved_code"), prefixes) and (c.get("share") or 0) >= 0.05]
-        if hit and (business_action or matched_factors) and not (foreign_only and trade):
+        hit = [
+            c for c in cps.get(role_key, [])
+            if scope_matches and (c.get("share") or 0) >= 0.05
+            and (
+                (_matches_activity(c.get("okved_code"), prefixes) and (business_action or matched_factors))
+                or matches_activity_name(c.get("okved"), c.get("okved_code"), title, lead, **activity_context)
+            )
+        ]
+        if hit:
             strength = max(strength, 1)
             names = ", ".join(c["id"] for c in hit[:3])
             contribs.append({"type": "counterparty", "label": f"Контрагенты ({role_ru})",

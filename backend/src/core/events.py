@@ -19,6 +19,7 @@ import hashlib
 import html
 import re
 from datetime import datetime
+from functools import lru_cache
 from typing import Iterable, Optional
 
 from .dates import effective_dates
@@ -36,6 +37,10 @@ BUSINESS_ACTION = re.compile(
     r"регулиров|законопроект|правил\w*|стандарт\w*|требовани|пошлин|сбор\w*|санкц|"
     r"(?:^|\W)(?:цен[аыуе]|стоимост|тариф|спрос|дефицит|продаж|поставк|логист|контракт|"
     r"локализ|производств|инвестиц|запуск|закрыт|банкрот|расшир|откры|мощност|ассортимент)\w*",
+    re.IGNORECASE,
+)
+_ACTIVITY_QUANTITY = re.compile(
+    r"\b\d+(?:[.,]\d+)?\s*(?:%|(?:тыс\.?|млн|млрд|трлн)?\s*(?:₽|\$|руб\b|рубл\w*|долл\w*|евро|юан\w*))",
     re.IGNORECASE,
 )
 FOREIGN_RATE = re.compile(
@@ -154,13 +159,18 @@ def clean_text(s: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s)).strip()
 
 
+@lru_cache(maxsize=4096)
+def first_sentence(text: str) -> str:
+    return re.split(r"(?<=[.!?])\s+(?=[А-ЯЁA-Z«\"])", text, maxsplit=1)[0]
+
+
 def classify(title: str, summary: str = "", *, source: str = "", source_tag: str = "",
              link: str = "", published: Optional[str] = None, kind: str = "rss",
              regions: Iterable[str] = (), extra: Optional[dict] = None) -> dict:
     raw_title = title  # идентификатор события считается по исходному заголовку: ссылки на него не меняются
     title, summary = clean_text(title), clean_text(summary)
     text = f"{title}. {summary}".strip()
-    lead = re.split(r"(?<=[.!?])\s+(?=[А-ЯЁA-Z«\"])", summary, maxsplit=1)[0]
+    lead = first_sentence(summary)
     focus = f"{title}. {lead}".strip()
 
     factors: dict[str, dict] = {}
@@ -227,6 +237,7 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
     if not focus_prefixes:
         focus_prefixes = [p for p in okved_prefixes if any(re.search(k, lead, re.IGNORECASE) for k in OKVED_KEYWORDS[p])]
 
+    title_action, lead_action = bool(BUSINESS_ACTION.search(title)), bool(BUSINESS_ACTION.search(lead))
     flist = sorted(factors.values(), key=lambda f: -f["strength"])
     base = max([f["strength"] for f in flist], default=0.0)
     has_signal = bool(flist or sectors or okved_prefixes)
@@ -273,7 +284,9 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
             "domestic_focus": bool(DOMESTIC_FOCUS.search(focus)),
             "trade": bool(TRADE_ACTION.search(focus)),
             "freight_market": bool(FREIGHT_MARKET.search(focus)),
-            "business_action": bool(BUSINESS_ACTION.search(focus)),
+            "business_action": title_action or lead_action,
+            "title_context": title_action or bool(_ACTIVITY_QUANTITY.search(title)),
+            "lead_context": lead_action or bool(_ACTIVITY_QUANTITY.search(lead)),
         },
         "numbers": numbers,
         "key_facts": sents[:3],

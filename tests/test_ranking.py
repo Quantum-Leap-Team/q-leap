@@ -97,6 +97,57 @@ class RelevanceTests(unittest.TestCase):
         self.assertEqual(score_event(pharma, quoted)["relevance"], 0)
         self.assertGreaterEqual(score_event(pharma, regulation)["relevance"], 78)
 
+    def test_activity_from_profiles_outside_the_keyword_rules(self):
+        cases = [
+            ("75.00", "Ветеринарные клиники принимают на 25% больше животных"),
+            ("38.11", "Сбор неопасных отходов приостановили в пяти районах"),
+            ("33.15", "Ремонт и обслуживание судов затянулись до весны"),
+            ("96.01", "Химическую чистку меховых изделий временно приостановили"),
+            ("85.42", "Дополнительное профессиональное образование перешло на дистанционный формат"),
+            ("96.02", "Парикмахерские и салоны красоты отложили переезд"),
+        ]
+        for code, title in cases:
+            with self.subTest(code=code):
+                ctx = build_context(pick_company((code,)))
+                event = classify(title)
+                self.assertFalse(code.startswith(tuple(event["ranking_evidence"]["prefixes"])))
+                item = score_event(ctx, event)
+                self.assertGreaterEqual(item["relevance"], 45)
+                self.assertTrue(any("MAINOKVED_NAME" in r["evidence"] for r in item["reasons"]))
+        self.assertFalse(classify(cases[-1][1])["ranking_evidence"]["business_action"])
+
+    def test_activity_can_be_read_from_a_new_profile_without_a_rule(self):
+        ctx = {"company": {"okved_code": "71.12.9", "okved": "Проектирование акустических экранов"},
+               "exposures": [], "counterparties": {}}
+        event = classify("Проектировщики акустических экранов согласовали опытную серию")
+        item = score_event(ctx, event)
+        self.assertGreaterEqual(item["relevance"], 45)
+        self.assertIn("MAINOKVED_NAME", item["reasons"][0]["evidence"])
+
+    def test_activity_name_filters_neighboring_profiles_and_incidental_mentions(self):
+        waste = build_context(pick_company(("38.11",)))
+        hazardous = classify("Сбор отходов временно приостановили", "Речь идет о сборе опасных отходов.")
+        self.assertEqual(score_event(waste, hazardous)["relevance"], 0)
+
+        photo = build_context(pick_company(("74.20",)))
+        views = classify("Фотографии с юбилея актёра набрали 2 млн просмотров")
+        self.assertEqual(score_event(photo, views)["relevance"], 0)
+
+        research = build_context(pick_company(("72.19",)))
+        conference = classify("Исследователей приглашают на научную конференцию по денежно-кредитной политике")
+        self.assertFalse(any("MAINOKVED_NAME" in r["evidence"] for r in score_event(research, conference)["reasons"]))
+
+    def test_activity_name_can_match_a_material_counterparty(self):
+        supplier = {"id": "supplier", "okved_code": "33.15", "okved": "Ремонт и техническое обслуживание судов и лодок",
+                    "share": 0.20}
+        ctx = {"company": {}, "exposures": [], "counterparties": {"suppliers": [supplier]}}
+        event = classify("Ремонт и обслуживание судов затянулись до весны")
+        item = score_event(ctx, event)
+        self.assertEqual(item["reasons"][0]["type"], "counterparty")
+        self.assertEqual(item["relevance_tier"], 1)
+        supplier["share"] = 0.01
+        self.assertEqual(score_event(ctx, event)["relevance"], 0)
+
     def test_geography_requires_scope_and_exact_country(self):
         ctx = build_context(pick_company(("46.90",)), role="cfo")
         ctx["company"]["fts_countries"] = ["Турецкая Республика"]
