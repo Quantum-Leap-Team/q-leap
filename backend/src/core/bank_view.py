@@ -73,17 +73,16 @@ def digest(company_id: str, role: str, period: str = "week", demo: bool = True) 
     сюжеты из нескольких источников и пересмотры прогнозов Альфа-Банка."""
     ctx = build_context(company_id, role=role)
     now = now_utc()
-    ranked = [x for x in rank_events(ctx, all_events(include_demo=demo), now=now, diverse=False)
-              if x["relevance"] >= STRONG_RELEVANCE]
-    fresh = [x for x in ranked if in_window([x["event"]], period, now)]
-    top = (fresh or ranked)[:5]
+    events = in_window(all_events(include_demo=demo), period, now)
+    fresh = rank_events(ctx, events, now=now, min_relevance=STRONG_RELEVANCE, diverse=False)
+    top = fresh[:5]
     today = now.date().isoformat()
     dates = sorted(({"date": d, "days": (datetime.fromisoformat(d).date() - now.date()).days, "event_id": x["event"]["id"],
-                     "title": x["event"]["title"]} for x in ranked for d in x["event"].get("effective_dates") or [] if d >= today),
+                     "title": x["event"]["title"]} for x in fresh for d in x["event"].get("effective_dates") or [] if d >= today),
                    key=lambda z: z["date"])
     stories = [{"event_id": x["event"]["id"], "title": x["event"]["title"],
                 "sources": sorted({a.get("source_tag") for a in x["event"]["also_reported_by"]} | {x["event"].get("source_tag")} - {None})}
-               for x in (fresh or ranked) if len(x["event"].get("also_reported_by") or []) >= 1][:3]
+               for x in fresh if len(x["event"].get("also_reported_by") or []) >= 1][:3]
     counts = Counter(x["impact"] for x in fresh)
     revisions = list({r["title"]: r for r in reversed(forecasts(company_id)["changed"])}.values())[::-1][:3]
     return {

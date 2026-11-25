@@ -1,18 +1,5 @@
-"""
-Персонализированный отбор и ранжирование событий (п.3 задачи кейса).
-
-score(событие, компания) складывается из объяснимых вкладов:
-  1. факторный канал — сила экспозиции компании к фактору × сила фактора в новости
-     × множитель роли пользователя (CFO / казначей / CEO …);
-  2. прямое попадание в отрасль компании;
-  3. попадание в отрасль ключевых контрагентов (цепочка косвенного влияния);
-  4. попадание в отрасль компаний группы;
-  5. совпадение региона;
-затем умножается на важность события и затухание по давности.
-
-Каждый вклад возвращается пользователю как причина («почему это у вас в ленте»),
-а знак (риск / возможность) — из полярности экспозиции и направления фактора.
-"""
+"""Объяснимое ранжирование. Сначала устанавливаем связь новости с бизнесом,
+затем учитываем роль, давность, важность источника и обратную связь."""
 
 from __future__ import annotations
 
@@ -25,13 +12,37 @@ from .events import parse_date
 from .taxonomy import SECTION_NAMES
 
 HALF_LIFE_DAYS = 21.0
-SECTOR_ONLY_VALUE = 0.3   # отрасль совпала, экономического сигнала в новости нет
-SECTOR_FULL_VALUE = 0.55  # отрасль совпала и в новости сильный сигнал
-# Смысловая близость учитывается только у заметного «выброса» в пуле: z-оценка и перцентиль.
-# Для словарного режима (до загрузки модели) пороги строже: он шумнее модельного.
-SEM_PARAMS = {"embeddings": (1.0, 0.8, 0.15, 0.40), "lexical": (1.8, 0.92, 0.10, 0.25)}
+SEM_PARAMS = {"embeddings": (0.35, 1.0, 0.80), "lexical": (0.09, 1.8, 0.92)}
+GENERAL_FACTORS = {"key_rate", "inflation", "labor", "economic_growth", "fx_rub", "bond_market"}
+TRADE_FACTORS = {"import_costs", "export_access", "sanctions", "fx_regulation", "logistics"}
+ECONOMY_WIDE_FACTORS = {"tax_burden", "budget", "compliance_legal", "cyber_risk", "tariffs"}
+COMMODITY_FACTORS = {"oil_gas", "metals", "agri", "gold", "energy_fuel"}
+FREIGHT_ACTIVITIES = ["49.2", "49.4", "50.2", "50.4", "51.2", "52"]
+CONFIRMED_CHANNELS = {"product", "fts", "user_profile", "scale"}
+# Диапазоны отделяют прямую связь от отраслевых и косвенных сигналов в API и интерфейсе.
+RELEVANCE_BANDS = {0: (0, 0), 1: (0, 69), 2: (0, 77), 3: (78, 100)}
+COUNTRY_ALIASES = {
+    "кнр": "китай", "китайская народная республика": "китай",
+    "турецкая республика": "турция", "республика казахстан": "казахстан",
+    "республика беларусь": "беларусь", "белоруссия": "беларусь",
+    "объединённые арабские эмираты": "оаэ", "эмираты": "оаэ",
+    "республика индия": "индия", "республика индонезия": "индонезия",
+    "ес": "европа", "евросоюз": "европа", "европейский союз": "европа",
+}
 DIVERSITY_LAMBDA = 0.3   # штраф за похожесть на уже выбранные события (MMR)
 DIVERSITY_POOL = 60
+DIVERSITY_MAX_GAP = 10
+
+
+def _country_key(name: str) -> str:
+    key = " ".join(name.casefold().split())
+    return COUNTRY_ALIASES.get(key, key)
+
+
+def _matches_activity(code: object, prefixes: list[str]) -> bool:
+    code = str(code or "")
+    # Например, группа 49.4 включает 49.41 и 49.41.2.
+    return any(code.startswith(p) for p in prefixes)
 
 
 def _impact(polarity: int, direction: float, mixed: bool) -> str:
@@ -52,22 +63,76 @@ def score_event(
     comp = ctx["company"]
     exposures = {e["factor"]: e for e in ctx["exposures"]}
     contribs: list[dict] = []
+    evidence = event.get("ranking_evidence") or {}
+    rejected = (event.get("triage") or {}).get("business_relevant") is False
+    prefixes = [] if rejected else evidence.get("prefixes", event.get("okved_prefixes", []))
+    sections = set() if rejected else set(evidence.get("sections", event.get("sectors", [])))
+    code = comp.get("okved_code")
+    section = comp.get("section")
+    profile_countries = {_country_key(str(c)) for c in comp.get("fts_countries") or []}
+    event_countries = evidence.get("countries", event.get("countries") or [])
+    matched_countries = [c for c in evidence.get("trade_countries", []) if _country_key(c) in profile_countries]
+    trade = evidence.get("trade", False)
+    geographic_trade = trade and bool(matched_countries)
+    foreign_only = bool(event_countries and not matched_countries and not evidence.get("domestic_focus"))
+    direct = _matches_activity(code, prefixes) and not (foreign_only and trade)
+    broad_sector = bool(section and section in sections and not prefixes)
+    freight_market = (
+        evidence.get("freight_market") and _matches_activity(code, FREIGHT_ACTIVITIES)
+        and (not event_countries or geographic_trade)
+    )
+    strength = 0
+    matched_factors = set()
+    business_action = not rejected and evidence.get("business_action", False)
 
     for f in event.get("factors", []):
-        e = exposures.get(f["factor"])
-        if not e:
+        factor = f["factor"]
+        e = exposures.get(factor)
+        if rejected or not e or f.get("by_model") or not f.get("in_focus", f.get("in_title", True)):
             continue
+        channels = e.get("channels") or []
+        if not channels:
+            continue
+        confirmed = any(c["kind"] in CONFIRMED_CHANNELS for c in channels)
+        user_confirmed = any(c["kind"] == "user_profile" for c in channels)
+        if factor == "key_rate" and (evidence.get("foreign_rate") or foreign_only):
+            continue
+        if factor in {"key_rate", "fx_cny"} and evidence.get("money_market"):
+            if section != "K" and ctx.get("role") != "treasurer":
+                continue
+        if factor == "fx_cny":
+            if not evidence.get("cny_market", True) or ("китай" not in profile_countries and section != "K"):
+                continue
+        elif factor in {"inflation", "economic_growth", "labor"} and foreign_only:
+            continue
+        elif factor in TRADE_FACTORS:
+            if not (direct or geographic_trade and (not prefixes or factor == "fx_regulation")
+                    or broad_sector and not event_countries
+                    or factor == "logistics" and freight_market
+                    or not prefixes and not event_countries and confirmed and trade):
+                continue
+        elif factor not in GENERAL_FACTORS and factor not in COMMODITY_FACTORS:
+            economy_wide = factor in ECONOMY_WIDE_FACTORS and not prefixes and not sections
+            if not (direct or broad_sector or economy_wide or factor == "tariffs" and freight_market
+                    or (user_confirmed and not prefixes)):
+                continue
         mult = e.get("role_multiplier", 1.0)
-        value = e["weight"] * f["strength"] * mult
+        value = e["weight"] * f["strength"]
         if value < 0.08:
             continue
-        top = e["channels"][0]
+        top = channels[0]
+        matched_factors.add(factor)
+        if factor == "fx_cny" and confirmed and "китай" in profile_countries and not evidence.get("money_market"):
+            strength = 3
+        else:
+            strength = max(strength, 2 if confirmed else 1)
         impact = _impact(e["polarity"], f.get("direction", 0.0), e.get("mixed", False))
         contribs.append({
             "type": "factor",
-            "factor": f["factor"],
+            "factor": factor,
             "label": e["short"],
             "value": round(value, 3),
+            "role_multiplier": mult,
             "impact": impact,
             "text": f"{e['label']}: {top['text']}",
             "event_signal": f.get("rationale"),
@@ -75,81 +140,56 @@ def score_event(
             "channel_kind": top.get("kind"),
         })
 
-    sec = comp.get("section")
-    ev_secs = set(event.get("sectors", []))
-    code = str(comp.get("okved_code") or "")
-    sub = [p for p in event.get("okved_prefixes", []) if code.startswith(p)]
-    if sub:
+    if direct and (business_action or matched_factors):
+        strength = 3
         contribs.append({"type": "subsector", "label": "Ваш вид деятельности", "value": 1.3,
                          "impact": "uncertain",
                          "text": f"Событие касается именно вашего вида деятельности (ОКВЭД {code}: {comp.get('okved')})",
                          "evidence": ["MAINOKVED_CODE"]})
-    if sec and sec in ev_secs and not sub:
-        # Совпадение одной лишь отрасли без экономического сигнала (ставка, курс, налоги…) — слабая связь:
-        # «аэропорт возобновил рейсы» не повод для сводки у транспортной компании. Вес растёт с силой сигнала.
-        signal = max([f.get("strength", 0.0) for f in event.get("factors", [])], default=0.0)
-        sector_value = round(SECTOR_ONLY_VALUE + (SECTOR_FULL_VALUE - SECTOR_ONLY_VALUE) * min(1.0, signal / 0.6), 3)
-        contribs.append({"type": "sector", "label": "Ваша отрасль", "value": sector_value, "impact": "uncertain",
-                         "text": f"Событие прямо касается отрасли «{SECTION_NAMES.get(sec, sec)}»",
+    focused_sector = (broad_sector and matched_factors - GENERAL_FACTORS
+                       or freight_market and matched_factors & {"logistics", "tariffs"})
+    if focused_sector:
+        strength = max(strength, 2)
+        contribs.append({"type": "sector", "label": "Ваша отрасль", "value": 0.45, "impact": "uncertain",
+                         "text": f"Событие касается отрасли «{SECTION_NAMES.get(section, section)}»",
                          "evidence": ["MAINOKVED_CODE"]})
 
     cps = ctx["counterparties"]
     for role_key, role_ru in (("suppliers", "поставщики"), ("customers", "покупатели")):
-        prefs = event.get("okved_prefixes", [])
         hit = [c for c in cps.get(role_key, [])
-               if (c.get("section") in ev_secs and c.get("section") != sec)
-               or any(str(c.get("okved_code") or "").startswith(p) for p in prefs)]
-        if hit:
+               if _matches_activity(c.get("okved_code"), prefixes) and (c.get("share") or 0) >= 0.05]
+        if hit and (business_action or matched_factors) and not (foreign_only and trade):
+            strength = max(strength, 1)
             names = ", ".join(c["id"] for c in hit[:3])
             contribs.append({"type": "counterparty", "label": f"Контрагенты ({role_ru})",
-                             "value": round(0.25 + 0.08 * min(len(hit), 3), 3), "impact": "uncertain",
-                             "text": f"Затронута отрасль ваших ключевых {role_ru[:-1]}ов"
-                                     if role_ru == "покупатели" else
-                                     f"Затронута отрасль ваших ключевых поставщиков: {names} "
-                                     f"({hit[0].get('section_name')})",
+                             "value": 0.35, "impact": "uncertain",
+                             "text": f"Событие касается вида деятельности контрагентов ({role_ru}): {names}",
                              "counterparties": [c["id"] for c in hit],
                              "evidence": ["payments:" + c["id"] for c in hit[:3]]})
-            if role_ru == "покупатели":
-                contribs[-1]["text"] = (f"Затронута отрасль ваших ключевых покупателей: {names} "
-                                        f"({hit[0].get('section_name')})")
 
     members = comp.get("group", {}).get("members", [])
     gsize = int(comp.get("group", {}).get("size") or 1)
-    gh = [m for m in members if m.get("section") in ev_secs and m.get("section") != sec]
-    # Не поднимаем несвязанный бытовой/внешний шум без экономических факторов через огромные группы (>30 юрлиц)
-    if gh and (event.get("factors") or gsize <= 25):
-        g_val = 0.25 if (event.get("factors") and gsize <= 25) else (0.12 if event.get("factors") else 0.08)
-        contribs.append({"type": "group", "label": "Группа компаний", "value": g_val, "impact": "uncertain",
-                         "text": f"Касается отрасли компаний вашей группы: {', '.join(m['id'] for m in gh[:3])}",
+    gh = [m for m in members if _matches_activity(m.get("okved_code"), prefixes)]
+    if gh and strength and gsize <= 25 and not direct:
+        contribs.append({"type": "group", "label": "Группа компаний", "value": 0.15, "impact": "uncertain",
+                         "text": f"Касается вида деятельности компаний группы: {', '.join(m['id'] for m in gh[:3])}",
                          "evidence": ["GROUP_ID"]})
 
-    if comp.get("region") and comp["region"] in event.get("regions", []):
-        contribs.append({"type": "region", "label": "Регион", "value": 0.3, "impact": "uncertain",
+    if (direct or broad_sector) and strength and comp.get("region") in (event.get("regions") or []):
+        contribs.append({"type": "region", "label": "Регион", "value": 0.10, "impact": "uncertain",
                          "text": f"Упоминается ваш регион: {comp['region']}", "evidence": ["REGION"]})
 
-    # Динамическое сопоставление стран ВЭД компании (Китай, Турция, Казахстан, ОАЭ, Беларусь, Индия, Европа…)
-    ev_countries = event.get("countries") or []
-    comp_countries = comp.get("fts_countries") or []
-    if ev_countries and comp_countries:
-        comp_low = [str(c).lower() for c in comp_countries]
-        matched_countries = [
-            ec for ec in ev_countries
-            if any(ec.lower() in cl or cl in ec.lower() for cl in comp_low)
-        ]
-        if matched_countries:
-            contribs.append({
-                "type": "country",
-                "label": "Страны ВЭД",
-                "value": 0.45,
-                "impact": "uncertain",
-                "text": f"Затронута страна ВЭД компании: {', '.join(matched_countries[:3])}",
-                "evidence": ["FTS_COUNTRY_NAME"],
-            })
+    if not rejected and geographic_trade and (direct or not prefixes or matched_factors & {"fx_regulation"}):
+        strength = max(strength, 2)
+        contribs.append({"type": "country", "label": "Страны ВЭД", "value": 0.45, "impact": "uncertain",
+                         "text": f"Торговое событие связано со страной ВЭД: {', '.join(matched_countries[:3])}",
+                         "evidence": ["FTS_COUNTRY_NAME"]})
 
-    z_min, pct_min, v_min, v_max = SEM_PARAMS.get((semantic or {}).get("mode"), SEM_PARAMS["lexical"])
-    if semantic and semantic["z"] >= z_min and semantic["pct"] >= pct_min:
-        value = v_min + (v_max - v_min) * min(1.0, (semantic["z"] - z_min) / 1.5)
-        contribs.append({"type": "semantic", "label": "Близость по смыслу", "value": round(value, 3),
+    sim_min, z_min, pct_min = SEM_PARAMS.get((semantic or {}).get("mode"), SEM_PARAMS["lexical"])
+    semantic_bonus = 0.0
+    if strength and semantic and semantic["sim"] >= sim_min and semantic["z"] >= z_min and semantic["pct"] >= pct_min:
+        semantic_bonus = 0.10
+        contribs.append({"type": "semantic", "label": "Близость по смыслу", "value": semantic_bonus,
                          "impact": "uncertain",
                          "text": "Тема новости по смыслу близка профилю компании (отрасль, продукты, контрагенты)",
                          "evidence": ["MAINOKVED_NAME"], "similarity": round(semantic["sim"], 3),
@@ -158,7 +198,10 @@ def score_event(
     contribs.sort(key=lambda c: -c["value"])
     # Убывающая отдача: 1-й вклад целиком, далее с весами 0.6, 0.4, 0.25.
     weights = [1.0, 0.6, 0.4, 0.25, 0.15]
-    raw = sum(c["value"] * w for c, w in zip(contribs, weights))
+    business_contribs = [c for c in contribs if c["type"] != "semantic"]
+    raw = sum(c["value"] * w for c, w in zip(business_contribs, weights))
+    role_values = sorted((c["value"] * c.get("role_multiplier", 1.0) for c in business_contribs), reverse=True)
+    role_raw = sum(value * weight for value, weight in zip(role_values, weights))
 
     published = parse_date(event.get("published"))
     days = None
@@ -168,14 +211,11 @@ def score_event(
         recency = max(0.35, 0.5 ** (days / HALF_LIFE_DAYS))
     importance = event.get("importance", 0.5)
     importance_factor = 0.5 + 0.5 * importance
-    # Специфичность: событие про вашу отрасль/контрагентов важнее общего макрофона,
-    # который одинаково касается всех — так лента у разных компаний действительно разная.
-    specific = any(c["type"] in ("subsector", "sector", "counterparty", "group", "region", "country") for c in contribs)
-    specificity = 1.2 if specific else 0.8
+    specific = any(c["type"] in ("subsector", "sector", "counterparty", "country") for c in contribs)
 
     # Учёт обратной связи компании (лайки/дизлайки разборов и скрытия «не про мой бизнес»)
     feedback_factor = 1.0
-    if feedback_prefs:
+    if feedback_prefs and strength:
         eid = event.get("id")
         if eid in (feedback_prefs.get("hidden_events") or set()):
             feedback_factor *= 0.35
@@ -202,8 +242,9 @@ def score_event(
                 "evidence": ["FEEDBACK"],
             })
 
-    score = raw * importance_factor * recency * specificity * feedback_factor
-    relevance = round(100 * (1 - math.exp(-1.15 * score)))
+    score = (role_raw + semantic_bonus) * importance_factor * recency * feedback_factor
+    relevance_min, relevance_max = RELEVANCE_BANDS[strength]
+    relevance = max(relevance_min, min(relevance_max, round(100 * (1 - math.exp(-1.15 * raw)))))
 
     risk = sum(c["value"] for c in contribs if c["impact"] == "risk")
     opp = sum(c["value"] for c in contribs if c["impact"] == "opportunity")
@@ -220,8 +261,6 @@ def score_event(
     prio_ru = {"high": "Высокий приоритет", "medium": "Средний приоритет", "low": "Низкий приоритет"}[priority_level]
     top_chan = contribs[0]["label"] if contribs else "слабый фон"
     just_parts = [f"{prio_ru} ({relevance}/100): ведущий канал — {top_chan}"]
-    if specific:
-        just_parts.append("прямая привязка к отрасли/контрагентам (×1.2)")
     if days is not None:
         just_parts.append(f"свежесть ×{recency:.2f}")
     if abs(feedback_factor - 1.0) >= 0.02:
@@ -230,6 +269,7 @@ def score_event(
     return {
         "event_id": event["id"],
         "relevance": relevance,
+        "relevance_tier": strength,
         "score": round(score, 4),
         "priority_level": priority_level,
         "priority_justification": " · ".join(just_parts),
@@ -237,7 +277,9 @@ def score_event(
             "channel_raw": round(raw, 4),
             "importance_factor": round(importance_factor, 3),
             "recency_factor": round(recency, 3),
-            "specificity_factor": specificity,
+            "specificity_factor": 1.0,
+            "role_channel_raw": round(role_raw, 4),
+            "semantic_bonus": semantic_bonus,
             "feedback_factor": feedback_factor,
             "final_score": round(score, 4),
         },
@@ -255,20 +297,24 @@ def _signature(item: dict) -> frozenset:
 
 
 def diversify(items: list[dict], lam: float = DIVERSITY_LAMBDA, pool: int = DIVERSITY_POOL) -> list[dict]:
-    """MMR: следующий элемент — лучший по relevance·(1 − λ·похожесть на уже выбранные).
-
-    Похожесть — доля общих факторов и отраслей. Лента не превращается в десять новостей про ставку,
-    а самое значимое событие остаётся первым. Сами значения relevance не меняются."""
+    """Разнообразие тем внутри одного уровня доказательности и близких оценок."""
     head, tail = list(items[:pool]), items[pool:]
     sigs = {id(x): _signature(x) for x in head}
     chosen: list[dict] = []
     while head:
-        max_rem = max(x["relevance"] for x in head)
-        def adj(x):
+        tier = head[0].get("relevance_tier", 0)
+        peers = [x for x in head if x.get("relevance_tier", 0) == tier]
+        max_rem = max(x["relevance"] for x in peers)
+
+        def adjusted(x):
+            if not chosen:
+                return x["relevance"]
             sx = sigs[id(x)]
             sim = max((len(sx & sigs[id(c)]) / len(sx | sigs[id(c)]) for c in chosen if sx | sigs[id(c)]), default=0.0)
-            return x["relevance"] * (1 - lam * sim)
-        best = max(head, key=adj)
+            return x.get("score", x["relevance"]) * (1 - lam * sim)
+
+        candidates = [x for x in peers if max_rem - x["relevance"] <= DIVERSITY_MAX_GAP]
+        best = max(candidates, key=adjusted)
         head.remove(best)
         if best["relevance"] < max_rem:
             best["diversified"] = True
@@ -307,7 +353,8 @@ def rank_events(
         if s["relevance"] < min_relevance:
             continue
         out.append({**s, "event": ev})
-    out.sort(key=lambda x: (-x["relevance"], x["recency_days"] or 0))
+    out.sort(key=lambda x: (-x["relevance_tier"], -x["relevance"], -x["score"],
+                            x["recency_days"] if x["recency_days"] is not None else math.inf))
     if diverse:
         out = diversify(out)
     for i, item in enumerate(out, 1):

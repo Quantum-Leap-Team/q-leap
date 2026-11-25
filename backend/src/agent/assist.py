@@ -65,7 +65,8 @@ def _news_sources(ctx: Optional[dict], question: str, toks: list[str], factors: 
     for e in all_events(include_demo=False):
         if e.get("duplicate_of"):
             continue
-        own = bool(set(factors) & {f["factor"] for f in e.get("factors", [])})
+        own = any(f["factor"] in factors and f.get("in_focus", f.get("in_title", True)) and not f.get("by_model")
+                  for f in e.get("factors", []))
         cov = _coverage(toks, f"{e['title']} {e.get('summary') or ''}")
         if (own or cov >= 0.66) and (own or e["id"] in found):
             cands.append((e, own, cov))

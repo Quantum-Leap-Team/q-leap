@@ -1,6 +1,8 @@
 """Ранжирование ленты: релевантность, периоды, смысловая близость, индикатор риска, корпус отчётов."""
 
 import unittest
+from datetime import datetime, timedelta
+from unittest.mock import patch
 
 import helpers
 from helpers import pick_company
@@ -11,7 +13,7 @@ from backend.src.core.context import build_context
 from backend.src.core.data import get_store
 from backend.src.core.events import classify
 from backend.src.core.news_service import all_events
-from backend.src.core.ranking import rank_events
+from backend.src.core.ranking import rank_events, score_event
 
 
 class RankingTests(unittest.TestCase):
@@ -70,6 +72,88 @@ class RelevanceTests(unittest.TestCase):
         with_signal = rank_events(ctx, [classify("Рост пошлин на импорт запчастей ударит по грузоперевозкам", "")])[0]["relevance"]
         self.assertLess(only, with_signal)
 
+    def test_commodity_keyword_requires_the_right_meaning(self):
+        ctx = build_context(pick_company(("24",)))
+        cinema = classify("Три премьеры ноября: что посмотреть в кино", "Фильмы выйдут в прокат.")
+        steel = classify("Цены на стальной прокат выросли на 10%")
+        self.assertEqual(score_event(ctx, cinema)["relevance"], 0)
+        self.assertGreaterEqual(score_event(ctx, steel)["relevance"], 78)
+
+    def test_equipment_specific_duty_and_freight_tariff(self):
+        ctx = build_context(pick_company(("49.4",)))
+        drilling = classify("Минпромторг предложил ввести утильсбор на буровое оборудование")
+        trucks = classify("Минпромторг повысил утильсбор на грузовые автомобили")
+        rail = classify("РЖД повысит тарифы на грузовые перевозки на 13,8%")
+        self.assertEqual(score_event(ctx, drilling)["relevance"], 0)
+        self.assertGreaterEqual(score_event(ctx, trucks)["relevance"], 78)
+        self.assertGreaterEqual(score_event(ctx, rail)["relevance"], 45)
+
+    def test_lead_evidence_and_industry_scope(self):
+        pharma = build_context(pick_company(("46.46",)))
+        market = classify("Комиссии маркетплейсов вырастут с января")
+        quoted = classify("В парке открыли выставку", "На выставке представили фотографии. Читайте также: рост цен на лекарства.")
+        regulation = classify("Минздрав сообщил о новых требованиях", "Цены на жизненно необходимые лекарства будут регулироваться.")
+        self.assertEqual(score_event(pharma, market)["relevance"], 0)
+        self.assertEqual(score_event(pharma, quoted)["relevance"], 0)
+        self.assertGreaterEqual(score_event(pharma, regulation)["relevance"], 78)
+
+    def test_geography_requires_scope_and_exact_country(self):
+        ctx = build_context(pick_company(("46.90",)), role="cfo")
+        ctx["company"]["fts_countries"] = ["Турецкая Республика"]
+        tourism = classify("Турция открыла музей для туристов")
+        foreign_rate = classify("Центробанк Турции снизил ключевую ставку до 36%")
+        payments = classify("Банки Турции ужесточили проверки трансграничных платежей за импорт")
+        self.assertEqual(score_event(ctx, tourism)["relevance"], 0)
+        self.assertEqual(score_event(ctx, foreign_rate)["relevance"], 0)
+        self.assertIn("country", {r["type"] for r in score_event(ctx, payments)["reasons"]})
+        ctx["company"]["fts_countries"] = ["Тур"]
+        self.assertEqual(score_event(ctx, payments)["relevance"], 0)
+
+    def test_money_market_reference_depends_on_use_case(self):
+        ctx = build_context(pick_company(("46",)), role="cfo")
+        ctx["company"]["fts_countries"] = ["Китай"]
+        swap = classify("Вмененная ставка валютного свопа овернайт в юанях")
+        spot = classify("Курс юаня вырос к рублю до 13 рублей")
+        self.assertEqual(score_event(ctx, swap)["relevance"], 0)
+        self.assertGreater(score_event(ctx, spot)["relevance"], 20)
+        ctx["role"] = "treasurer"
+        self.assertGreater(score_event(ctx, swap)["relevance"], 20)
+
+    def test_embedding_and_feedback_cannot_qualify_an_unrelated_event(self):
+        ctx = build_context(pick_company(("46.46",)), role="ceo")
+        event = classify("Театр представил новый репертуар")
+        feedback = {"event_multipliers": {event["id"]: 10.0}}
+        for mode in ("lexical", "embeddings"):
+            result = score_event(ctx, event, semantic={"mode": mode, "sim": 0.95, "z": 8.0, "pct": 1.0},
+                                 feedback_prefs=feedback)
+            self.assertEqual(result["relevance"], 0)
+            self.assertEqual(result["score"], 0)
+            self.assertNotIn("semantic", {reason["type"] for reason in result["reasons"]})
+
+    def test_evidence_precedes_recency_and_feedback(self):
+        ctx = build_context(pick_company(("46.46",)))
+        now = datetime(2026, 10, 24)
+        macro = classify("Банк России повысил ключевую ставку до 16%", published=now.isoformat())
+        pharma = classify("Минздрав установил предельные цены на лекарства",
+                          published=(now - timedelta(days=90)).isoformat())
+        ranked = rank_events(ctx, [macro, pharma], now=now, feedback_prefs={"event_multipliers": {macro["id"]: 1.2}})
+        self.assertEqual(ranked[0]["event"]["id"], pharma["id"])
+        self.assertLess(ranked[0]["score"], ranked[1]["score"])
+
+    def test_empty_period_does_not_backfill_company_feed_or_digest(self):
+        from backend.src.core import bank_view, feed
+
+        uid = pick_company(("46.46",))
+        now = datetime(2026, 10, 24)
+        old = classify("Минздрав установил предельные цены на лекарства", published="2026-10-11")
+        current = classify("В парке открылась выставка", published=now.isoformat())
+        with patch.object(feed, "all_events", return_value=[old, current]), patch.object(feed, "now_utc", return_value=now):
+            self.assertEqual(feed.company_feed(uid, "cfo", "week")["items"], [])
+            audit = feed.company_feed(uid, "cfo", "week", include_weak=True)
+            self.assertEqual([item["event"]["id"] for item in audit["items"]], [current["id"]])
+        with patch.object(bank_view, "all_events", return_value=[old, current]), patch.object(bank_view, "now_utc", return_value=now):
+            self.assertEqual(bank_view.digest(uid, "cfo", "week")["top"], [])
+
 
 class SemanticAndDiversityTests(unittest.TestCase):
     def test_diversify_keeps_best_first_and_mixes_topics(self):
@@ -78,10 +162,25 @@ class SemanticAndDiversityTests(unittest.TestCase):
         def item(rel, factors):
             return {"relevance": rel, "event": {"factors": [{"factor": f} for f in factors], "sectors": []}}
 
-        items = [item(80, ["key_rate"]), item(78, ["key_rate"]), item(76, ["key_rate"]), item(60, ["fx_cny"])]
+        items = [item(80, ["key_rate"]), item(78, ["key_rate"]), item(76, ["key_rate"]),
+                 item(72, ["fx_cny"]), item(60, ["labor"])]
         out = diversify(items, lam=0.3)
         self.assertEqual(out[0]["relevance"], 80)
-        self.assertEqual(out[1]["relevance"], 60)  # другой сюжет выше третьей новости про ставку
+        self.assertEqual(out[1]["relevance"], 72)
+        self.assertEqual(out[-1]["relevance"], 60)
+        items[3]["relevance_tier"] = 0
+        for x in items[:3]:
+            x["relevance_tier"] = 1
+        self.assertEqual(diversify(items)[1]["relevance"], 78)
+
+    def test_semantic_ties_have_the_same_percentile(self):
+        from backend.src.core import semantic
+
+        sims = {str(i): float(i // 2) for i in range(semantic.MIN_POOL + 2)}
+        forward = semantic.standardize(sims)
+        reverse = semantic.standardize(dict(reversed(list(sims.items()))))
+        self.assertEqual(forward["0"]["pct"], forward["1"]["pct"])
+        self.assertEqual(forward["0"]["pct"], reverse["0"]["pct"])
 
     def test_semantic_finds_topic_without_factors(self):
         from backend.src.core import semantic
