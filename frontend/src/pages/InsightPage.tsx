@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   CalendarPlus,
   Check,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
@@ -269,7 +270,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   // Initialize What-If defaults when ctx loads
   useEffect(() => {
     if (!ctx?.company) return;
-    const rev = ctx.company.revenue || 0;
+    const rev = ctx.company.effective_revenue ?? ctx.company.revenue ?? 0;
     const mln = (v: number) => Math.round(v / 1e6);
     const flags = (ctx.company.profile_flags || {}) as Record<string, boolean>;
     const hasCredit =
@@ -279,8 +280,9 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
       );
     const hasFts =
       Boolean(flags.has_fts) || (ctx.company.fts_countries || []).length > 0;
+    const impShare = (ctx.company.user_overrides?.import_share_pct ?? 20) / 100;
     setWiDebt(hasCredit ? Math.max(20, mln(rev * 0.15)) : 0);
-    setWiImp(hasFts ? Math.max(20, mln(rev * 0.2)) : 0);
+    setWiImp(hasFts && impShare > 0 ? Math.max(20, mln(rev * impShare)) : 0);
   }, [ctx]);
 
   if (loading) {
@@ -348,7 +350,9 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     ctx?.company?.demo_label ||
     short(ctx?.company?.okved || d.company.id, 56);
 
-  const actionsNoProduct = (d.actions || []).filter((a) => !a.product);
+  const actionsNoProduct = [...(d.actions || []).filter((a) => !a.product)].sort(
+    (a, b) => Number(b.owner_role === role) - Number(a.owner_role === role)
+  );
   const products = (d.actions || []).filter((a) => a.product);
   const evList = Object.entries(d.evidence || {}).filter(([, v]) => v.used);
   const facts = dedupeFacts(d.what_happened?.facts, [
@@ -760,15 +764,28 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
             title={(d.confidence?.reasons || []).join("\n")}
           >
             <ShieldCheck size={13} aria-hidden="true" />
-            Надёжность:{" "}
-            {(CONF[d.confidence?.level] || "Средняя").toLowerCase()} (
-            {evList.length}{" "}
-            {evList.length === 1
-              ? "источник"
-              : evList.length < 5
-              ? "источника"
-              : "источников"}
-            )
+            {d.mode === "llm" ? (
+              <>
+                Обоснованность:{" "}
+                {(CONF[d.confidence?.level] || "Средняя").toLowerCase()} (
+                {evList.length}{" "}
+                {evList.length === 1
+                  ? "источник"
+                  : evList.length < 5
+                  ? "источника"
+                  : "источников"}
+                )
+              </>
+            ) : (
+              <>
+                Проверено по источникам: {evList.length}{" "}
+                {evList.length === 1
+                  ? "сноска"
+                  : evList.length < 5
+                  ? "сноски"
+                  : "сносок"}
+              </>
+            )}
           </span>
         </div>
 
@@ -1418,166 +1435,190 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           )}
 
           {/* 2. Компактный калькулятор эффекта в ₽ («Что если») */}
-          {(showRate || showFx) && (
-            <div className="panel ins-wi-card">
-              <div className="panel__title">Оценка эффекта в ₽ (Что если)</div>
-              <div className="ins-wi-fields">
-                {showRate && (
-                  <>
-                    <label className="ins-wi-lbl">
-                      <span>Долг с плавающей ставкой, млн ₽</span>
-                      <input
-                        className="alfa-input"
-                        type="number"
-                        min={0}
-                        step={10}
-                        value={wiDebt}
-                        onChange={(e) =>
-                          setWiDebt(parseFloat(e.target.value) || 0)
-                        }
-                      />
-                    </label>
-                    <label className="ins-wi-lbl">
-                      <span>
-                        Сдвиг ставки:{" "}
-                        <b>
-                          {wiRate > 0 ? "+" : ""}
-                          {wiRate} п.п.
-                        </b>
-                      </span>
-                      <input
-                        type="range"
-                        min={-3}
-                        max={3}
-                        step={0.25}
-                        value={wiRate}
-                        onChange={(e) =>
-                          setWiRate(parseFloat(e.target.value) || 0)
-                        }
-                      />
-                    </label>
-                  </>
-                )}
-                {showFx && (
-                  <>
-                    <label className="ins-wi-lbl">
-                      <span>Валютные закупки в год, млн ₽</span>
-                      <input
-                        className="alfa-input"
-                        type="number"
-                        min={0}
-                        step={10}
-                        value={wiImp}
-                        onChange={(e) =>
-                          setWiImp(parseFloat(e.target.value) || 0)
-                        }
-                      />
-                    </label>
-                    <label className="ins-wi-lbl">
-                      <span>
-                        Сдвиг курса:{" "}
-                        <b>
-                          {wiFx > 0 ? "+" : ""}
-                          {wiFx}%
-                        </b>
-                      </span>
-                      <input
-                        type="range"
-                        min={-20}
-                        max={20}
-                        step={1}
-                        value={wiFx}
-                        onChange={(e) =>
-                          setWiFx(parseFloat(e.target.value) || 0)
-                        }
-                      />
-                    </label>
-                  </>
-                )}
-                <label className="ins-wi-lbl">
-                  <span>
-                    Доля защиты (хедж): <b>{wiCov}%</b>
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={10}
-                    value={wiCov}
-                    onChange={(e) => setWiCov(parseFloat(e.target.value) || 0)}
-                  />
-                </label>
-              </div>
-
-              <div className="ins-wi-res">
-                <div className="ins-wi-res__row">
-                  <span>Без защиты (год)</span>
-                  <b className={totalWiCost > 0 ? "wi-bar__bad" : ""}>
-                    {fmtWiRub(totalWiCost)}
-                    {wiShare}
-                  </b>
-                </div>
-                {(() => {
-                  const cov = wiCov / 100;
-                  const prod =
-                    showRate && showFx
-                      ? "Хеджирование ставки (IRS) и курса (форвард)"
-                      : showRate
-                      ? "Процентный своп (IRS) / кэп по ставке"
-                      : "Валютный форвард / опцион Альфа-Банка";
-                  const fmtAbs = (m: number) =>
-                    `${Math.abs(m).toLocaleString("ru-RU", {
-                      maximumFractionDigits: 1,
-                    })} млн ₽`;
-                  if (totalWiCost > 0.05 && cov > 0) {
-                    const grossProtected = totalWiCost * cov;
-                    const hedgeFee =
-                      Math.round(grossProtected * 0.12 * 10) / 10;
-                    const netSaved = Math.max(0, grossProtected - hedgeFee);
-                    const residual = Math.max(0, totalWiCost - netSaved);
-                    const summary = `По расчёту в разборе: открытый риск ≈ ${fmtAbs(
-                      totalWiCost
-                    )}/год. При хеджировании ${wiCov}% через «${prod}» защищённый поток ≈ ${fmtAbs(
-                      netSaved
-                    )}/год. Просим индикативные условия.`;
-                    return (
+          {(showRate || showFx) &&
+            (() => {
+              const wiInner = (
+                <>
+                  <div className="ins-wi-fields">
+                    {showRate && (
                       <>
-                        <div className="ins-wi-res__row">
-                          <span>С защитой ({wiCov}%)</span>
-                          <b className="wi-bar__ok">−{fmtAbs(residual)}</b>
-                        </div>
-                        <div className="ins-wi-res__saved">
-                          Защищённый поток: <b>+{fmtAbs(netSaved)} / год</b>
-                        </div>
-                        <button
-                          className="btn btn--small"
-                          style={{ width: "100%", marginTop: 8 }}
-                          type="button"
-                          onClick={() =>
-                            openDrawer({
-                              kind: "bank_request",
-                              title: `Заявка: ${prod}`,
-                              bankRequest: {
-                                kind: "application",
-                                product: prod,
-                                companyId: d.company.id,
-                                eventId: d.event_id,
-                                headline: d.headline,
-                                defaultMessage: summary,
-                              },
-                            })
-                          }
-                        >
-                          Запросить условия защиты
-                        </button>
+                        <label className="ins-wi-lbl">
+                          <span>Долг с плавающей ставкой, млн ₽</span>
+                          <input
+                            className="alfa-input"
+                            type="number"
+                            min={0}
+                            step={10}
+                            value={wiDebt}
+                            onChange={(e) =>
+                              setWiDebt(parseFloat(e.target.value) || 0)
+                            }
+                          />
+                        </label>
+                        <label className="ins-wi-lbl">
+                          <span>
+                            Сдвиг ставки:{" "}
+                            <b>
+                              {wiRate > 0 ? "+" : ""}
+                              {wiRate} п.п.
+                            </b>
+                          </span>
+                          <input
+                            type="range"
+                            min={-3}
+                            max={3}
+                            step={0.25}
+                            value={wiRate}
+                            onChange={(e) =>
+                              setWiRate(parseFloat(e.target.value) || 0)
+                            }
+                          />
+                        </label>
                       </>
-                    );
-                  }
-                  return null;
-                })()}
-              </div>
-            </div>
-          )}
+                    )}
+                    {showFx && (
+                      <>
+                        <label className="ins-wi-lbl">
+                          <span>Валютные закупки в год, млн ₽</span>
+                          <input
+                            className="alfa-input"
+                            type="number"
+                            min={0}
+                            step={10}
+                            value={wiImp}
+                            onChange={(e) =>
+                              setWiImp(parseFloat(e.target.value) || 0)
+                            }
+                          />
+                        </label>
+                        <label className="ins-wi-lbl">
+                          <span>
+                            Сдвиг курса:{" "}
+                            <b>
+                              {wiFx > 0 ? "+" : ""}
+                              {wiFx}%
+                            </b>
+                          </span>
+                          <input
+                            type="range"
+                            min={-20}
+                            max={20}
+                            step={1}
+                            value={wiFx}
+                            onChange={(e) =>
+                              setWiFx(parseFloat(e.target.value) || 0)
+                            }
+                          />
+                        </label>
+                      </>
+                    )}
+                    <label className="ins-wi-lbl">
+                      <span>
+                        Доля защиты (хедж): <b>{wiCov}%</b>
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={10}
+                        value={wiCov}
+                        onChange={(e) =>
+                          setWiCov(parseFloat(e.target.value) || 0)
+                        }
+                      />
+                    </label>
+                  </div>
+
+                  <div className="ins-wi-res">
+                    <div className="ins-wi-res__row">
+                      <span>Без защиты (год)</span>
+                      <b className={totalWiCost > 0 ? "wi-bar__bad" : ""}>
+                        {fmtWiRub(totalWiCost)}
+                        {wiShare}
+                      </b>
+                    </div>
+                    {(() => {
+                      const cov = wiCov / 100;
+                      const prod =
+                        showRate && showFx
+                          ? "Хеджирование ставки (IRS) и курса (форвард)"
+                          : showRate
+                          ? "Процентный своп (IRS) / кэп по ставке"
+                          : "Валютный форвард / опцион Альфа-Банка";
+                      const fmtAbs = (m: number) =>
+                        `${Math.abs(m).toLocaleString("ru-RU", {
+                          maximumFractionDigits: 1,
+                        })} млн ₽`;
+                      if (totalWiCost > 0.05 && cov > 0) {
+                        const grossProtected = totalWiCost * cov;
+                        const hedgeFee =
+                          Math.round(grossProtected * 0.12 * 10) / 10;
+                        const netSaved = Math.max(0, grossProtected - hedgeFee);
+                        const residual = Math.max(0, totalWiCost - netSaved);
+                        const summary = `По расчёту в разборе: открытый риск ≈ ${fmtAbs(
+                          totalWiCost
+                        )}/год. При хеджировании ${wiCov}% через «${prod}» защищённый поток ≈ ${fmtAbs(
+                          netSaved
+                        )}/год. Просим индикативные условия.`;
+                        return (
+                          <>
+                            <div className="ins-wi-res__row">
+                              <span>С защитой ({wiCov}%)</span>
+                              <b className="wi-bar__ok">−{fmtAbs(residual)}</b>
+                            </div>
+                            <div className="ins-wi-res__saved">
+                              Защищённый поток: <b>+{fmtAbs(netSaved)} / год</b>
+                            </div>
+                            <button
+                              className="btn btn--small"
+                              style={{ width: "100%", marginTop: 8 }}
+                              type="button"
+                              onClick={() =>
+                                openDrawer({
+                                  kind: "bank_request",
+                                  title: `Заявка: ${prod}`,
+                                  bankRequest: {
+                                    kind: "application",
+                                    product: prod,
+                                    companyId: d.company.id,
+                                    eventId: d.event_id,
+                                    headline: d.headline,
+                                    defaultMessage: summary,
+                                  },
+                                })
+                              }
+                            >
+                              Запросить условия защиты
+                            </button>
+                          </>
+                        );
+                      }
+                      return null;
+                    })()}
+                  </div>
+                </>
+              );
+
+              if (role === "accountant") {
+                return (
+                  <details className="panel ins-wi-card ins-wi-card--fold">
+                    <summary className="panel__title ins-wi-fold__sum">
+                      <span>Калькулятор хеджирования (для CFO и казначея)</span>
+                      <ChevronDown size={14} aria-hidden="true" />
+                    </summary>
+                    <div className="ins-wi-fold__body">{wiInner}</div>
+                  </details>
+                );
+              }
+              return (
+                <div className="panel ins-wi-card">
+                  <div className="panel__title">
+                    Оценка эффекта в ₽ (Что если)
+                  </div>
+                  {wiInner}
+                </div>
+              );
+            })()}
 
           {/* 3. Связи и контрагенты — только если реально есть в данных */}
           {allCounterparties.length > 0 && (

@@ -130,7 +130,12 @@ def _page(title_left: str):
         canv.drawRightString(w - 18 * mm, h - 11 * mm, title_left)
         canv.setStrokeColor(LINE)
         canv.line(18 * mm, 14 * mm, w - 18 * mm, 14 * mm)
-        canv.drawString(18 * mm, 9.5 * mm, "Выводы ИИ не являются официальной позицией Альфа-Банка и требуют проверки по источникам.")
+        canv.setFont("Carlito", 8)
+        canv.drawString(
+            18 * mm,
+            9.5 * mm,
+            "Выводы ИИ не являются официальной позицией Альфа-Банка или индивидуальной инвестиционной рекомендацией.",
+        )
         canv.drawRightString(w - 18 * mm, 9.5 * mm, f"Стр. {doc.page}")
         canv.restoreState()
     return draw
@@ -158,8 +163,10 @@ def insight_pdf(d: dict) -> bytes:
         S[k] = {"title": v.get("title"), "date": v.get("date"), "link": v.get("link"),
                 "source": {"news": "Новость", "related_news": "Связанная новость", "bank_research": "Аналитика Альфа-Банка",
                            "company": "Данные о компании", "exposure": "Модель экспозиций", "counterparty": "Платёжные связи"}.get(v.get("type"), "")}
+    comp_label = c.get("demo_label") or c.get("okved") or c.get("id") or "компании"
+    meta_parts = [x for x in (c.get("demo_label") or c.get("okved"), c.get("id"), d.get("role_label"), created) if x]
     story = [Paragraph(_p(d.get("headline")), st["title"]),
-             Paragraph(_p(f"{c.get('id', '')} · {c.get('okved', '')} · {d.get('role_label', '')} · {created}"), st["meta"]),
+             Paragraph(_p(" · ".join(meta_parts)), st["meta"]),
              _badges([(imp[0], imp[1], imp[2]), (SEV.get(d.get("severity"), ""), "#ECEEF1", "#3C4B5C"),
                       (f"Горизонт: {d.get('horizon', '')}", "#ECEEF1", "#3C4B5C"),
                       (f"Уверенность: {CONF.get((d.get('confidence') or {}).get('level'), '')}", "#ECEEF1", "#3C4B5C")]),
@@ -176,7 +183,7 @@ def insight_pdf(d: dict) -> bytes:
     if wh.get("unknowns"):
         story.append(Paragraph("Не известно из источника: " + _p("; ".join(wh["unknowns"])), st["small"]))
 
-    story.append(Paragraph(f"2. Почему это важно для {_p(c.get('id', ''))}", st["h2"]))
+    story.append(Paragraph(f"2. Почему это важно для «{_p(comp_label[:64])}»", st["h2"]) if c.get("demo_label") or c.get("okved") else Paragraph(f"2. Почему это важно для {_p(comp_label)}", st["h2"]))
     for x in d.get("why_it_matters") or []:
         story.append(Paragraph(f"{_origin(x.get('origin', 'ai'))}{_p(x.get('text'))}{cites(x.get('evidence'))}", st["item"], bulletText="•"))
 

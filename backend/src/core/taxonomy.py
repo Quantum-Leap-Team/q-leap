@@ -327,34 +327,47 @@ FACTOR_PATTERNS: list[tuple[str, str]] = [
 ROLE_LENSES: dict[str, dict] = {
     "ceo": {
         "label": "Генеральный директор",
-        "weights": {"consumer_demand": 1.3, "sanctions": 1.3, "economic_growth": 1.3,
-                    "import_costs": 1.2, "export_access": 1.2, "budget": 1.2, "labor": 1.1,
-                    "cyber_risk": 1.2, "compliance_legal": 1.2},
-        "focus": "стратегия, спрос, конкурентная позиция, цепочки поставок",
+        "weights": {
+            "consumer_demand": 1.65, "competition": 1.65, "tariffs": 1.50,
+            "logistics": 1.45, "economic_growth": 1.45, "sanctions": 1.40,
+            "import_costs": 1.25, "export_access": 1.30, "budget": 1.25,
+            "cyber_risk": 1.35, "labor": 1.25, "bond_market": 0.80, "fx_regulation": 0.85,
+        },
+        "focus": "стратегия, спрос, тарифы и логистика, конкурентная позиция",
     },
     "owner": {
         "label": "Собственник бизнеса",
-        "weights": {"economic_growth": 1.3, "sanctions": 1.3, "gold": 1.3, "bond_market": 1.2,
-                    "key_rate": 1.1, "compliance_legal": 1.2, "cyber_risk": 1.1},
-        "focus": "стоимость бизнеса, риски капиталу, альтернативная доходность",
+        "weights": {
+            "sanctions": 1.50, "economic_growth": 1.50, "gold": 1.45,
+            "compliance_legal": 1.40, "tax_burden": 1.35, "bond_market": 1.30,
+            "key_rate": 1.20, "cyber_risk": 1.25,
+        },
+        "focus": "защита капитала, стоимость бизнеса, регуляторные риски, альтернативная доходность",
     },
     "cfo": {
         "label": "Финансовый директор",
-        "weights": {"key_rate": 1.4, "fx_rub": 1.3, "fx_cny": 1.3, "bond_market": 1.3,
-                    "inflation": 1.2, "tax_burden": 1.2, "compliance_legal": 1.1},
-        "focus": "стоимость фондирования, валютные риски, маржа, долговая нагрузка",
+        "weights": {
+            "key_rate": 1.55, "fx_rub": 1.45, "fx_cny": 1.45, "bond_market": 1.40,
+            "import_costs": 1.35, "tax_burden": 1.35, "inflation": 1.30, "compliance_legal": 1.15,
+        },
+        "focus": "стоимость фондирования, валютные риски, маржинальность, долговая нагрузка",
     },
     "treasurer": {
         "label": "Руководитель казначейства",
-        "weights": {"key_rate": 1.5, "fx_rub": 1.4, "fx_cny": 1.4, "bond_market": 1.4,
-                    "fin_regulation": 1.2, "fx_regulation": 1.3},
-        "focus": "ликвидность, размещение средств, хеджирование, платёжные цепочки",
+        "weights": {
+            "key_rate": 1.70, "fx_cny": 1.65, "fx_rub": 1.60, "bond_market": 1.55,
+            "fx_regulation": 1.45, "fin_regulation": 1.30, "consumer_demand": 0.80, "labor": 0.75,
+        },
+        "focus": "ликвидность, размещение остатков, валютная позиция и хеджирование, расчётные цепочки",
     },
     "accountant": {
         "label": "Главный бухгалтер",
-        "weights": {"tax_burden": 1.6, "compliance_legal": 1.5, "fin_regulation": 1.3,
-                    "budget": 1.1, "fx_rub": 1.1, "fx_regulation": 1.3},
-        "focus": "налоги, отчётность, маркировка, комплаенс, валютный контроль",
+        "weights": {
+            "tax_burden": 1.85, "compliance_legal": 1.80, "fx_regulation": 1.55,
+            "fin_regulation": 1.40, "labor": 1.25, "budget": 1.15,
+            "bond_market": 0.75, "gold": 0.70, "oil_gas": 0.80,
+        },
+        "focus": "налоги и ФНС, отчётность, маркировка, комплаенс, валютный контроль",
     },
 }
 

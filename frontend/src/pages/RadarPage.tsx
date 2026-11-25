@@ -11,6 +11,7 @@ import {
   Layers,
   MoreHorizontal,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
@@ -21,17 +22,21 @@ import {
 } from "lucide-react";
 import { api, track } from "../api/client";
 import type {
+  BankRequestRecord,
   CompanyContextResponse,
   EventCard,
   FeedResponse,
   PeriodBriefResponse,
   ScoredEventItem,
   StatusResponse,
+  TaskRecord,
 } from "../types/api";
 import {
   BRIEF_LABEL,
   fmtDate,
+  fmtDay,
   IMPACT,
+  OWNER,
   PERIOD_GEN,
   PERIOD_LABEL,
   plural,
@@ -104,6 +109,8 @@ export const RadarPage: React.FC = () => {
   const showToast = useAppStore((s) => s.showToast);
   const addNote = useAppStore((s) => s.addNote);
   const setQuickScore = useAppStore((s) => s.setQuickScore);
+  const tasks = useAppStore((s) => s.tasks);
+  const setTasksAndRequests = useAppStore((s) => s.setTasksAndRequests);
 
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [openFilterMenu, setOpenFilterMenu] = useState<
@@ -118,6 +125,8 @@ export const RadarPage: React.FC = () => {
   const [refreshingNews, setRefreshingNews] = useState(false);
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState("");
+  const [includeWeak, setIncludeWeak] = useState(false);
+  const [revisionsOpen, setRevisionsOpen] = useState(false);
 
   const prefetchedKeys = useRef<Set<string>>(new Set());
   const splitRef = useRef<HTMLDivElement | null>(null);
@@ -177,14 +186,28 @@ export const RadarPage: React.FC = () => {
   }, [previewEventId, setPreviewEventId]);
 
   const { data: feed, isLoading: feedLoading } = useQuery({
-    queryKey: ["feed", companyId, role, demo, period],
+    queryKey: ["feed", companyId, role, demo, period, includeWeak],
     enabled: Boolean(companyId),
     queryFn: () =>
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}`
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}`
       ),
+  });
+
+  const { data: forecastsData } = useQuery({
+    queryKey: ["forecasts-revisions", companyId],
+    enabled: Boolean(companyId),
+    queryFn: () =>
+      api<{
+        changed?: Array<{
+          topic: string;
+          title: string;
+          date?: string;
+          quote: string;
+        }>;
+      }>(`/api/v2/forecasts?company_id=${encodeURIComponent(companyId)}`),
   });
 
   const { data: ctx, isLoading: ctxLoading } = useQuery({
@@ -298,9 +321,14 @@ export const RadarPage: React.FC = () => {
   // Re-evaluate when hiddenRevision changes
   void hiddenRevision;
   const all = applyHidden(
-    feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE),
+    includeWeak
+      ? feed.items
+      : feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE),
     companyId
   );
+  const weakFilteredCount =
+    feed.selection?.filtered_weak ?? feed.summary?.weak ?? 0;
+  const bankRevisions = forecastsData?.changed || [];
 
   const isNew = (x: ScoredEventItem) =>
     Boolean(
@@ -681,6 +709,11 @@ export const RadarPage: React.FC = () => {
               ? `, повторов объединено: ${feed.summary.merged_duplicates}`
               : ""}
           </div>
+          {ctx.role_label && ctx.role_focus && (
+            <div className="hero__role-lens">
+              <b>{ctx.role_label}:</b> {ctx.role_focus}
+            </div>
+          )}
           {lead && (
             <div className="hero__top">
               <div className="hero__row">
@@ -1033,6 +1066,46 @@ export const RadarPage: React.FC = () => {
 
       <div className="board" id="split" ref={splitRef}>
         <div id="feedBox">
+          {bankRevisions.length > 0 && (
+            <div className="radar-revs">
+              <button
+                type="button"
+                className="radar-revs__head"
+                aria-expanded={revisionsOpen}
+                onClick={() => setRevisionsOpen((v) => !v)}
+              >
+                <span className="radar-revs__badge">ЦМИ Альфа-Банка</span>
+                <span className="radar-revs__title">
+                  Банк пересмотрел прогнозы по темам вашей компании (
+                  {bankRevisions.length})
+                </span>
+                <ChevronDown
+                  size={15}
+                  className={`radar-revs__chev ${
+                    revisionsOpen ? "is-open" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+              {revisionsOpen && (
+                <div className="radar-revs__list">
+                  {bankRevisions.map((rev, idx) => (
+                    <div key={idx} className="radar-revs__item">
+                      <div className="radar-revs__meta">
+                        <b>{rev.topic}</b>
+                        <span className="muted">
+                          {unent(rev.title)}
+                          {rev.date ? `, ${rev.date}` : ""}
+                        </span>
+                      </div>
+                      <p className="radar-revs__quote">«{unent(rev.quote)}»</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {filter === "saved" && !filteredItems.length ? (
             <div className="state">
               <h3>Избранное пусто</h3>
@@ -1133,6 +1206,14 @@ export const RadarPage: React.FC = () => {
                           </span>
                         )}
                         <span className="item__right">
+                          {x.diversified && (
+                            <span
+                              className="mmr-pill"
+                              title="Карточка поднята выше однотипных новостей для охвата разных факторов риска"
+                            >
+                              Разные темы
+                            </span>
+                          )}
                           <ScoreBadge score={x.relevance} />
                           <button
                             type="button"
@@ -1307,12 +1388,101 @@ export const RadarPage: React.FC = () => {
                             </span>
                           ))}
                         </div>
-                        <a
-                          className="btn btn--ghost btn--small"
-                          href={`#/event/${ev.id}`}
-                        >
-                          Разобрать
-                        </a>
+                        <div className="item__foot-btns">
+                          {(() => {
+                            const hasTask = tasks.some(
+                              (t) =>
+                                t.company_id === companyId &&
+                                t.event_id === ev.id &&
+                                t.status !== "done"
+                            );
+                            return (
+                              <button
+                                type="button"
+                                className={`btn btn--ghost btn--small item__quick-task ${
+                                  hasTask ? "is-done" : ""
+                                }`}
+                                disabled={hasTask}
+                                title={
+                                  hasTask
+                                    ? "Событие уже в разделе «Мои действия»"
+                                    : "Поставить задачу в «Мои действия» в 1 клик"
+                                }
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  try {
+                                    const r = await api<{
+                                      task: TaskRecord;
+                                      duplicate?: boolean;
+                                    }>("/api/v2/tasks", {
+                                      method: "POST",
+                                      body: {
+                                        company_id: companyId,
+                                        text: `Оценить влияние и план действий: ${short(
+                                          unent(ev.title),
+                                          110
+                                        )}`,
+                                        owner: OWNER[role] || "",
+                                        priority:
+                                          x.priority_level === "high"
+                                            ? "high"
+                                            : "medium",
+                                        event_id: ev.id,
+                                      },
+                                    });
+                                    const [tRes, rRes] = await Promise.all([
+                                      api<{ tasks: TaskRecord[] }>("/api/v2/tasks"),
+                                      api<{ items: BankRequestRecord[] }>(
+                                        "/api/v2/requests"
+                                      ),
+                                    ]);
+                                    setTasksAndRequests(tRes.tasks, rRes.items);
+                                    queryClient.invalidateQueries({
+                                      queryKey: ["tasks-requests"],
+                                    });
+                                    queryClient.invalidateQueries({
+                                      queryKey: ["calendar"],
+                                    });
+                                    showToast(
+                                      r.duplicate
+                                        ? "Уже в «Моих действиях»"
+                                        : `Добавлено в задачи до ${fmtDay(
+                                            r.task.due
+                                          )}`,
+                                      false,
+                                      { label: "Открыть", href: "#/actions" }
+                                    );
+                                  } catch (err) {
+                                    showToast(
+                                      `Не удалось добавить: ${
+                                        (err as Error).message
+                                      }`,
+                                      true
+                                    );
+                                  }
+                                }}
+                              >
+                                {hasTask ? (
+                                  <>
+                                    <Check size={13} aria-hidden="true" />
+                                    <span>В задачах</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Plus size={13} aria-hidden="true" />
+                                    <span>В задачи</span>
+                                  </>
+                                )}
+                              </button>
+                            );
+                          })()}
+                          <a
+                            className="btn btn--ghost btn--small"
+                            href={`#/event/${ev.id}`}
+                          >
+                            Разобрать
+                          </a>
+                        </div>
                       </div>
                     </article>
                   );
@@ -1329,6 +1499,25 @@ export const RadarPage: React.FC = () => {
                     Показать ещё{" "}
                     {Math.min(20, filteredItems.length - shownItems.length)} из{" "}
                     {filteredItems.length - shownItems.length}
+                  </button>
+                </div>
+              )}
+
+              {(weakFilteredCount > 0 || includeWeak) && (
+                <div className="radar-weak-bar">
+                  <span>
+                    {includeWeak
+                      ? "Показана полная лента, включая слабый информационный фон (< 20/100)"
+                      : `Отсеяно фоновых новостей со слабой связью с бизнесом (< 20/100): ${weakFilteredCount}`}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--small"
+                    onClick={() => setIncludeWeak((v) => !v)}
+                  >
+                    {includeWeak
+                      ? "Скрыть слабый фон"
+                      : `Показать отсеянные (${weakFilteredCount})`}
                   </button>
                 </div>
               )}

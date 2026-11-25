@@ -9250,6 +9250,198 @@ img, svg, canvas { max-width: 100%; }
   border-top: 1px solid var(--line);
 }
 
+/* ==================== SIDEBAR JURY FOLD, BANK REVISIONS & WEAK AUDIT ==================== */
+.side-jury {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.side-jury__sum {
+  padding: 6px 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-3);
+  cursor: pointer;
+  user-select: none;
+  border-radius: 8px;
+}
+
+.side-jury__sum:hover {
+  color: var(--ink);
+  background: var(--fill);
+}
+
+.side-jury__body {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.side-jury__tour {
+  margin-top: 6px;
+  width: 100%;
+}
+
+.radar-revs {
+  margin-bottom: var(--sp-3);
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--red) 28%, var(--line));
+  background: color-mix(in srgb, var(--red-tint) 38%, var(--surface));
+  overflow: hidden;
+}
+
+.radar-revs__head {
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.radar-revs__badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.radar-revs__title {
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.radar-revs__chev {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform 0.15s ease;
+}
+
+.radar-revs__chev.is-open {
+  transform: rotate(180deg);
+}
+
+.radar-revs__list {
+  padding: 0 14px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.radar-revs__item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 4px;
+}
+
+.radar-revs__meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.radar-revs__quote {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.mmr-pill {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.radar-weak-bar {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.hero__role-lens {
+  margin-top: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--fill);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.hero__role-lens b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.item__foot-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.item__quick-task {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.item__quick-task.is-done {
+  opacity: 0.72;
+}
+
+.ins-wi-card--fold > .ins-wi-fold__sum {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  margin-bottom: 0;
+  user-select: none;
+}
+
+.ins-wi-card--fold > .ins-wi-fold__sum::-webkit-details-marker {
+  display: none;
+}
+
+.ins-wi-card--fold[open] > .ins-wi-fold__sum {
+  margin-bottom: 10px;
+}
+
+.ins-wi-card--fold[open] > .ins-wi-fold__sum svg {
+  transform: rotate(180deg);
+}
+
 @media (max-width: 960px) {
   .cal-prov-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -72,7 +72,7 @@ async def trends(company_id: str, period: str = Query("week"), demo: bool = Fals
 
 @router.get("/search")
 async def search(q: str = Query(..., min_length=2, max_length=200), kind: str = Query("all", pattern="^(all|news|bank)$"),
-                 demo: bool = False):
+                 demo: bool = True):
     return await in_thread(search_corpus, q, kind=kind, include_demo=demo)
 
 

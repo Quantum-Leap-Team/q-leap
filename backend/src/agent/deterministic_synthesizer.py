@@ -329,6 +329,29 @@ def synthesize_deterministic(st: dict) -> dict:
             }
         )
 
+    # Приоритизируем действия под выбранную роль пользователя (сначала шаги его роли, затем общие и продукты)
+    cur_role = st.get("role") or ctx.get("role") or ""
+    actions.sort(
+        key=lambda a: (
+            1 if a.get("product") else 0,
+            0 if a.get("owner_role") == cur_role else 1,
+            0 if a.get("priority") == "high" else 1,
+        )
+    )
+
+    # Исключаем вопросы, на которые пользователь уже ответил в «Уточнить профиль бизнеса»
+    ovr = (ctx.get("company") or {}).get("user_overrides") or {}
+    filtered_q: list[str] = []
+    for q in dict.fromkeys(questions):
+        ql = q.lower()
+        if ("has_credit" in ovr or "floating_rate" in ovr) and re.search(r"кредит|плавающ|лизинг", ql):
+            continue
+        if (ovr.get("trade_mode") or ovr.get("import_share_pct") is not None) and re.search(r"доля (?:закупок|импорта)|прямые или косвенные валютные", ql):
+            continue
+        if (ovr.get("currencies") or ovr.get("fx_revenue_share_pct") is not None or ovr.get("trade_mode") == "domestic") and re.search(r"номинирован\w* в валют|валютн\w* выручк|доля выручки валютн", ql):
+            continue
+        filtered_q.append(q)
+
     return {
         "headline": headline,
         "impact": impact,
@@ -344,5 +367,5 @@ def synthesize_deterministic(st: dict) -> dict:
         "bank_view": {"items": bank_items},
         "actions": actions,
         "scenarios": scen,
-        "open_questions": list(dict.fromkeys(questions))[:4],
+        "open_questions": filtered_q[:4],
     }

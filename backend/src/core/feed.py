@@ -318,7 +318,7 @@ def portfolio_feed(login: str, companies: list[dict], role: str, period: str, de
     """Сводная лента по компаниям пользователя: одно событие — один раз, с перечнем затронутых компаний."""
     events = in_window(all_events(include_demo=demo), period, now := now_utc())
     # 7 компаний × ранжирование ≈ 1,5 с: результат кешируем до обновления новостей (и не дольше 5 минут)
-    ckey = (login, period, demo, limit, len(events), max((e.get("id") or "" for e in events), default=""))
+    ckey = (login, role, period, demo, limit, len(events), max((e.get("id") or "" for e in events), default=""))
     with _PF_CACHE_LOCK:
         hit = _PF_CACHE.get(ckey)
         if hit and time.time() - hit[0] < 300:
@@ -361,18 +361,20 @@ def portfolio_feed(login: str, companies: list[dict], role: str, period: str, de
 
 
 def _estimate_factor_rub_m(ctx: dict, factor: str) -> float:
-    """Прозрачная эвристика годовой чувствительности прибыли (млн ₽) по фактору на базе профиля компании."""
-    rev = float(ctx.get("company", {}).get("revenue") or 0.0)
+    """Прозрачная эвристика годовой чувствительности прибыли (млн ₽) по фактору на базе профиля компании (или доли в группе)."""
+    comp = ctx.get("company") or {}
+    rev = float(comp.get("effective_revenue") or comp.get("revenue") or 0.0)
     if rev <= 0:
         return 0.0
-    products = " ".join(ctx.get("company", {}).get("products") or []).lower()
-    has_credit = any(k in products for k in ("кредит", "лизинг", "овердрафт", "гарант"))
-    has_fts = bool(ctx.get("company", {}).get("fts_countries"))
+    flags = comp.get("profile_flags") or {}
+    products = " ".join(comp.get("products") or []).lower()
+    has_credit = bool(flags.get("has_credit")) or any(k in products for k in ("кредит", "лизинг", "овердрафт", "гарант"))
+    has_fts = bool(flags.get("has_fts")) or bool(comp.get("fts_countries"))
     if factor in ("key_rate", "bond_market"):
         return round((rev * (0.15 if has_credit else 0.06) * 0.01) / 1e6, 1)
-    if factor in ("fx_rub", "fx_cny", "import_costs", "sanctions_trade"):
+    if factor in ("fx_rub", "fx_cny", "import_costs", "sanctions"):
         return round((rev * (0.20 if has_fts else 0.05) * 0.10) / 1e6, 1)
-    if factor in ("demand_consumer", "gdp_growth", "inflation"):
+    if factor in ("consumer_demand", "macro_growth", "inflation"):
         return round((rev * 0.05 * 0.10) / 1e6, 1)
     return round((rev * 0.02 * 0.10) / 1e6, 1)
 

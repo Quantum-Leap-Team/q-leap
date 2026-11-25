@@ -108,6 +108,9 @@ def save_profile_overrides(uid: str, overrides: dict[str, Any]) -> dict[str, Any
     pct = overrides.get("import_share_pct")
     if isinstance(pct, (int, float)) and not isinstance(pct, bool):
         cleaned["import_share_pct"] = max(0, min(100, int(round(pct))))
+    fx_rev_pct = overrides.get("fx_revenue_share_pct")
+    if isinstance(fx_rev_pct, (int, float)) and not isinstance(fx_rev_pct, bool):
+        cleaned["fx_revenue_share_pct"] = max(0, min(100, int(round(fx_rev_pct))))
     raw_costs = overrides.get("key_costs")
     if isinstance(raw_costs, list):
         costs = [str(c).strip() for c in raw_costs if str(c).strip() in KEY_COST_TO_FACTOR]
@@ -242,7 +245,10 @@ def build_context(uid: str, role: Optional[str] = None,
     code = clean(r.get("MAINOKVED_CODE"))
     section = okved_section(code)
     okved_name = clean(r.get("MAINOKVED_NAME"))
-    revenue = clean(r.get("REVENUE_COMPANY"))
+    raw_revenue = clean(r.get("REVENUE_COMPANY"))
+    # По пояснению организаторов (вебинар Q&A): REVENUE_COMPANY <= 1000 — техническая заглушка (0 / null)
+    revenue_stub = raw_revenue is not None and float(raw_revenue) <= 1000.0
+    revenue = None if revenue_stub else raw_revenue
 
     # ------------------------------------------------------------------ #
     # 1. Отрасль
@@ -421,6 +427,8 @@ def build_context(uid: str, role: Optional[str] = None,
     # ------------------------------------------------------------------ #
     members = [m for m in store.group_members(uid) if m != uid]
     member_briefs = []
+    # В огромных конгломератах (>30–300 юрлиц) затухаем вклад далёких сестринских компаний, чтобы не тянуть посторонний шум
+    group_exp_scale = 0.30 if gsize <= 15 else (0.15 if gsize <= 50 else 0.06)
     for m in members[:12]:
         b = store.brief(m)
         b["section"] = okved_section(b.get("okved_code"))
@@ -428,7 +436,7 @@ def build_context(uid: str, role: Optional[str] = None,
         member_briefs.append(b)
         if b.get("okved_code") and okved_section(b["okved_code"]) != section:
             for factor, (w, p) in sector_sensitivity(b["okved_code"]).items():
-                eb.add(factor, w * 0.3, p, "group",
+                eb.add(factor, w * group_exp_scale, p, "group",
                        f"Компания группы {m} ({b.get('okved')}) чувствительна к фактору "
                        f"«{FACTORS[factor]['short']}»", ["GROUP_ID", "MAINOKVED_CODE"])
 
@@ -487,16 +495,24 @@ def build_context(uid: str, role: Optional[str] = None,
                     eff_countries.append("Китай")
 
         import_pct = user_overrides.get("import_share_pct")
-        if eff_fts and (tm in ("import", "export", "both") or curs or tcs or user_overrides.get("has_fts") or user_overrides.get("has_china_fts") or (import_pct or 0) > 0):
-            scale = 0.55 + 0.35 * min(1.0, (import_pct or 25) / 60.0)
-            pct_txt = f" (доля ~{import_pct}%)" if import_pct else ""
+        fx_rev_pct = user_overrides.get("fx_revenue_share_pct")
+        if eff_fts and (tm in ("import", "export", "both") or curs or tcs or user_overrides.get("has_fts") or user_overrides.get("has_china_fts") or (import_pct or 0) > 0 or (fx_rev_pct or 0) > 0):
+            active_pct = fx_rev_pct if (tm == "export" and fx_rev_pct is not None) else import_pct
+            scale = 0.55 + 0.35 * min(1.0, (active_pct or 25) / 60.0)
+            pct_parts = []
+            if import_pct and tm in ("import", "both", None):
+                pct_parts.append(f"импорт ~{import_pct}%")
+            if fx_rev_pct and tm in ("export", "both"):
+                pct_parts.append(f"валютная выручка ~{fx_rev_pct}%")
+            pct_txt = f" ({', '.join(pct_parts)})" if pct_parts else ""
             c_txt = f", страны: {', '.join(tcs[:4])}" if tcs else ""
             if tm in ("import", "both", None):
                 eb.add("import_costs", round(scale, 2), -1, "user_profile",
                        f"Клиент подтвердил импортные закупки{pct_txt}{c_txt}", ["USER_PROFILE"])
             if tm in ("export", "both"):
-                eb.add("export_access", round(scale, 2), +1, "user_profile",
-                       f"Клиент подтвердил экспортные поставки{c_txt}", ["USER_PROFILE"])
+                exp_scale = 0.55 + 0.35 * min(1.0, (fx_rev_pct or 25) / 60.0)
+                eb.add("export_access", round(exp_scale, 2), +1, "user_profile",
+                       f"Клиент подтвердил экспортные поставки{pct_txt}{c_txt}", ["USER_PROFILE"])
             if not curs or "usd_eur" in curs or "other_fx" in curs:
                 fx_pol = +1 if tm == "export" else -1
                 eb.add("fx_rub", round(scale * 0.85, 2), fx_pol, "user_profile",
@@ -548,6 +564,19 @@ def build_context(uid: str, role: Optional[str] = None,
         for e in exposures:
             e["role_multiplier"] = lens["weights"].get(e["factor"], 1.0)
 
+    # Эффективный масштаб в ₽ для оценок «Деньги на кону» / матрицы: если у юрлица заглушка или символическая выручка
+    # (< 10 млн ₽) внутри крупного холдинга (>15 млрд ₽ по группе), опираемся на консервативную долю выручки группы.
+    rev_num = float(revenue or 0.0)
+    grev_num = float(grev or 0.0)
+    if rev_num >= 10_000_000:
+        eff_rev, eff_rev_basis = rev_num, "company"
+    elif grev_num >= 15e9 and gsize > 1:
+        eff_rev, eff_rev_basis = round(min(grev_num * 0.05, grev_num / min(gsize, 25)), 0), "group"
+    elif rev_num > 0:
+        eff_rev, eff_rev_basis = rev_num, "company"
+    else:
+        eff_rev, eff_rev_basis = 0.0, "none"
+
     ctx = {
         "company": {
             "id": uid,
@@ -560,6 +589,8 @@ def build_context(uid: str, role: Optional[str] = None,
             "city": clean(r.get("CITY")),
             "revenue": revenue,
             "revenue_fmt": fmt_rub(revenue) if revenue is not None else "н/д",
+            "effective_revenue": eff_rev,
+            "effective_revenue_basis": eff_rev_basis,
             "cl_type": clean(r.get("CL_TYPE")),
             "is_large_business": bool(r.get("is_large_business")),
             "large_basis": clean(r.get("large_basis")),
