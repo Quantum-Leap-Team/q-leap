@@ -195,7 +195,7 @@ export const RadarPage: React.FC = () => {
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}`
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100`
       ),
   });
 
@@ -344,20 +344,19 @@ export const RadarPage: React.FC = () => {
   void hiddenRevision;
   // Основная лента — только значимые события (>= WEAK_RELEVANCE): счётчики, hero
   // и категории не «разбавляются» слабым фоном. Слабые события (< 20/100) при
-  // includeWeak показываются отдельной секцией после основной ленты — тогда кнопка
-  // «Показать отсеянные» даёт видимый эффект сразу, а не после прокрутки хвоста ленты.
-  const all = applyHidden(
-    feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE),
-    companyId
-  );
+  // includeWeak сервер возвращает отдельным списком weak_items (weak_limit не
+  // делит лимит основной ленты) — поэтому кнопка «Показать отсеянные» даёт видимый
+  // эффект даже когда значимых событий больше лимита выдачи.
+  const all = applyHidden(feed.items, companyId);
   const weakItems = includeWeak
-    ? applyHidden(
-        feed.items.filter((x) => x.relevance < WEAK_RELEVANCE),
-        companyId
-      )
+    ? applyHidden(feed.weak_items || [], companyId)
     : [];
   const weakFilteredCount =
     feed.selection?.filtered_weak ?? feed.summary?.weak ?? 0;
+  const weakTotal =
+    feed.selection?.weak_total ?? feed.selection?.filtered_weak ?? 0;
+  const weakReturned =
+    feed.selection?.weak_returned ?? (includeWeak ? weakItems.length : 0);
   const bankRevisions = forecastsData?.changed || [];
 
   const isNew = (x: ScoredEventItem) =>
@@ -1552,10 +1551,16 @@ export const RadarPage: React.FC = () => {
                             "новость",
                             "новости",
                             "новостей"
-                          )} со слабой связью с вашим бизнесом — скоринг ниже порога значимости`
+                          )} со слабой связью с вашим бизнесом — скоринг ниже порога значимости${
+                            weakTotal > weakReturned
+                              ? `; показаны первые ${weakReturned} из ${weakTotal}`
+                              : ""
+                          }`
                         : q
                           ? "По вашему запросу слабых событий нет"
-                          : "Слабых событий за этот период нет"}
+                          : weakTotal > 0
+                            ? `Слабые события (${weakTotal}) не попали в выдачу — уточните период`
+                            : "Слабых событий за этот период нет"}
                     </span>
                   </div>
                   {weakShownItems.length > 0 && (
