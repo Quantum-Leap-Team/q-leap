@@ -397,6 +397,8 @@ def fetch_all_feeds(sources: Optional[list[str]] = None) -> list[NewsItem]:
     targets = sources or [k for k in RSS_FEEDS if feed_enabled(k)]
 
     all_items: list[NewsItem] = []
+    cache_rows: list[dict] = []
+    previous_cache: Optional[list[dict]] = None
     previous_health = load_feed_health()
     FEED_HEALTH.clear()
     print(f"\n=== Загрузка RSS из {len(targets)} источников ===\n")
@@ -413,10 +415,18 @@ def fetch_all_feeds(sources: Optional[list[str]] = None) -> list[NewsItem]:
                 previous.get("polled_at") if previous.get("ok") else None
             )
             status["latest_published"] = previous.get("latest_published")
-        # Атомарный кеш отдельно по каждому источнику (ошибки записи не подавляются).
+        cache_path = NEWS_CACHE_DIR / f"feed_{sid}.json"
         if items:
-            cache_path = NEWS_CACHE_DIR / f"feed_{sid}.json"
-            atomic_write_json(cache_path, [it.to_dict() for it in items], indent=2)
+            fresh = [it.to_dict() for it in items]
+            atomic_write_json(cache_path, fresh, indent=2)
+            cache_rows.extend(fresh)
+        elif not status["ok"]:
+            retained = [row for row in _read_cached_news(cache_path) if row.get("source_id") == sid]
+            if not retained:
+                if previous_cache is None:
+                    previous_cache = load_cached_news()
+                retained = [row for row in previous_cache if row.get("source_id") == sid]
+            cache_rows.extend(retained)
 
     atomic_write_json(FEED_HEALTH_FILE, {**previous_health, **FEED_HEALTH}, indent=1)
     # Общий файл со всеми новостями. Если сеть недоступна — старый кеш не затираем.
@@ -424,7 +434,7 @@ def fetch_all_feeds(sources: Optional[list[str]] = None) -> list[NewsItem]:
     if not all_items:
         print("\n[WARN] Ни один источник не ответил — оставляю прежний кеш")
         return all_items
-    atomic_write_json(all_path, [it.to_dict() for it in all_items], indent=2)
+    atomic_write_json(all_path, cache_rows, indent=2)
     added = append_to_archive(all_items)
     print(f"\n[OK] Всего {len(all_items)} новостей. Сохранено: {all_path}; новых в архиве: {added}")
     return all_items
@@ -432,15 +442,18 @@ def fetch_all_feeds(sources: Optional[list[str]] = None) -> list[NewsItem]:
 
 def load_cached_news() -> list[dict]:
     """Загружает все новости из кеша с обработкой ошибок разбора JSON."""
-    p = NEWS_CACHE_DIR / "all_news.json"
-    if not p.exists():
-        return []
+    return _read_cached_news(NEWS_CACHE_DIR / "all_news.json")
+
+
+def _read_cached_news(path: Path) -> list[dict]:
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, list):
-            logger.error("Некорректная структура кеша новостей %s (ожидался list)", p)
+            logger.error("Некорректная структура кеша новостей %s (ожидался list)", path)
             return []
         return [x for x in data if isinstance(x, dict)]
+    except FileNotFoundError:
+        return []
     except (OSError, ValueError) as exc:
-        logger.error("Не удалось прочитать кеш новостей %s: %s", p, exc)
+        logger.error("Не удалось прочитать кеш новостей %s: %s", path, exc)
         return []

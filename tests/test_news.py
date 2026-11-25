@@ -281,6 +281,55 @@ class FeedParsingTests(unittest.TestCase):
             self.assertEqual(after["last_success_at"], before["last_success_at"])
             self.assertEqual(after["latest_published"], "2026-11-07T00:00:00")
 
+    def test_partial_poll_retains_rbc_in_combined_cache_until_it_recovers(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        import requests
+        from backend.src.news import rss_parser as rp
+
+        source_ids = ["rbc_news", "cnews"]
+        source_by_url = {rp.RSS_FEEDS[sid]["url"]: sid for sid in source_ids}
+        stage = 1
+
+        def get(url, **kwargs):
+            sid = source_by_url[url]
+            if sid == "rbc_news" and stage == 2:
+                raise requests.Timeout("RSS response timed out")
+            content = (
+                f'<rss version="2.0"><channel><title>Feed</title><item>'
+                f'<title>{sid}-{stage}</title><link>https://example.com/{sid}/{stage}</link>'
+                f'<pubDate>Wed, 25 Nov 2026 {stage:02d}:00:00 GMT</pubDate></item></channel></rss>'
+            ).encode()
+            return mock.Mock(status_code=200, content=content)
+
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            with mock.patch.multiple(rp, NEWS_CACHE_DIR=base, FEED_HEALTH_FILE=base / "feed_health.json",
+                                     NEWS_ARCHIVE=base / "archive.jsonl", FEED_HEALTH={}), \
+                    mock.patch("requests.get", side_effect=get), mock.patch.object(rp.time, "sleep"), \
+                    mock.patch("builtins.print"):
+                rp.fetch_all_feeds(source_ids)
+                rbc_cache = base / "feed_rbc_news.json"
+                last_rbc = rbc_cache.read_bytes()
+
+                stage = 2
+                fresh = rp.fetch_all_feeds(source_ids)
+                self.assertEqual([item.source_id for item in fresh], ["cnews"])
+                self.assertEqual([item["title"] for item in rp.load_cached_news()], ["rbc_news-1", "cnews-2"])
+                self.assertEqual(rbc_cache.read_bytes(), last_rbc)
+                self.assertFalse(rp.load_feed_health()["rbc_news"]["ok"])
+
+                # Старые установки могут хранить только общий кеш.
+                rbc_cache.unlink()
+                rp.fetch_all_feeds(source_ids)
+                self.assertEqual([item["title"] for item in rp.load_cached_news()], ["rbc_news-1", "cnews-2"])
+
+                stage = 3
+                rp.fetch_all_feeds(source_ids)
+                self.assertEqual([item["title"] for item in rp.load_cached_news()], ["rbc_news-3", "cnews-3"])
+                self.assertTrue(rp.load_feed_health()["rbc_news"]["ok"])
+
 
 class DeduplicationTests(unittest.TestCase):
     @staticmethod
