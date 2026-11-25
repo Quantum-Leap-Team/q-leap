@@ -16,10 +16,8 @@ import {
 import { useAppStore } from "../store/useAppStore";
 import { ImpactTag } from "../components/Widgets/Badges";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
-import { SignalGlobeWidget } from "../components/Widgets/SignalGlobe";
 import {
   BankStoriesWidget,
-  MoneyAtStakeWidget,
   SectorBenchmarkWidget,
   TodoAttentionCard,
   UpcomingDatesWidget,
@@ -242,9 +240,7 @@ export const HomePage: React.FC = () => {
 
         <aside className="widgets">
           <RiskGauge risk={feed.risk} />
-          <MoneyAtStakeWidget items={items} ctx={ctx} />
           <SectorBenchmarkWidget companyId={companyId} />
-          <SignalGlobeWidget items={items} ctx={ctx} />
           <UpcomingDatesWidget />
           <BankStoriesWidget ctx={ctx} />
         </aside>

@@ -616,6 +616,8 @@ def sources_report() -> dict:
                       "lang": cfg.get("lang", "ru"), "enabled": on, "off_reason": None if on else cfg.get("off_reason"),
                       "status": "off" if not on else ("ok" if h.get("ok") else "error" if h else "wait"),
                       "error": h.get("error"), "polled_at": h.get("polled_at"), "ms": h.get("ms"),
+                      "last_success_at": h.get("last_success_at"), "latest_published": h.get("latest_published"),
+                      "fallback": h.get("fallback", False),
                       "received": h.get("received"), "offtopic": h.get("offtopic"),
                       "events": live.get(sid, 0), "merged": dup.get(sid, 0), "noise": noise.get(sid, 0)})
     market = [e for e in events if e.get("kind") == "market"]
