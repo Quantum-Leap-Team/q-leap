@@ -8,10 +8,10 @@ export interface ApiRequestOptions {
   keepalive?: boolean;
 }
 
-export async function api<T = unknown>(
+async function request(
   path: string,
   opts: ApiRequestOptions = {}
-): Promise<T> {
+): Promise<Response> {
   const { token, scope } = useAppStore.getState();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -47,7 +47,45 @@ export async function api<T = unknown>(
     throw new Error(detail);
   }
 
+  return response;
+}
+
+export async function api<T = unknown>(
+  path: string,
+  opts: ApiRequestOptions = {}
+): Promise<T> {
+  const response = await request(path, opts);
   return (await response.json()) as T;
+}
+
+export async function downloadPdf(path: string): Promise<void> {
+  const response = await request(path, { headers: { Accept: "application/pdf" } });
+  if (response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/pdf") {
+    throw new Error("Сервер не вернул PDF. Попробуйте сформировать отчёт заново.");
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  let filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || "business-radar.pdf";
+  if (encoded) {
+    try {
+      filename = decodeURIComponent(encoded);
+    } catch {
+      // Оставляем резервное имя, если сервер вернул некорректную кодировку.
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    // Safari должен успеть начать загрузку до освобождения blob URL.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 export function track(kind: string, extra: Record<string, unknown> = {}): void {

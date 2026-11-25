@@ -253,11 +253,16 @@ def company_feed(
     demo: bool = True,
     *,
     include_weak: bool = False,
+    weak_limit: int = 40,
     feedback_prefs: Optional[dict] = None,
     collapse_stories: bool = True,
 ) -> dict:
     """Лента компании за период: серверный финальный отбор (порог WEAK_RELEVANCE, скрытия, обратная связь),
-    группировка «Живых сюжетов», события по убыванию значимости, индикатор риска, сводные счётчики."""
+    группировка «Живых сюжетов», события по убыванию значимости, индикатор риска, сводные счётчики.
+
+    Слабый фон (< WEAK_RELEVANCE) никогда не занимает лимит основной ленты: при include_weak
+    он возвращается отдельным списком weak_items (топ-weak_limit по значимости). Иначе в месячном
+    окне с 80+ значимыми слабые события вытеснялись из выдачи, и «полная лента» их не показывала."""
     ctx = build_context(company_id, role=role)
     all_ev = all_events(include_demo=demo)
     now = now_utc()
@@ -271,12 +276,18 @@ def company_feed(
     filtered_hidden = 0
     filtered_weak = 0
     selected: list[dict] = []
+    weak_selected: list[dict] = []
     for x in ranked_all:
         if x["event"]["id"] in hidden_ids:
             filtered_hidden += 1
             continue
-        if not include_weak and x["relevance"] < WEAK_RELEVANCE:
-            filtered_weak += 1
+        if x["relevance"] < WEAK_RELEVANCE:
+            # Слабый фон не делит лимит с основной лентой: при include_weak он копится
+            # в отдельный список и возвращается полем weak_items.
+            if not include_weak:
+                filtered_weak += 1
+            else:
+                weak_selected.append(x)
             continue
         selected.append(x)
 
@@ -291,6 +302,7 @@ def company_feed(
 
     src = Counter(x["event"].get("source_tag") or "—" for x in selected)
     top = selected[:limit]
+    weak_top = weak_selected[:weak_limit]
     impacts = Counter(x["impact"] for x in top[:10] if x["relevance"] >= STRONG_RELEVANCE)
     return {
         "company": ctx["company"],
@@ -304,9 +316,11 @@ def company_feed(
         "refresh": REFRESH_STATUS,
         "selection": {
             "server_side": True,
-            "min_relevance": 0 if include_weak else WEAK_RELEVANCE,
+            "min_relevance": WEAK_RELEVANCE,
             "filtered_weak": filtered_weak,
             "filtered_hidden": filtered_hidden,
+            "weak_total": len(weak_selected),
+            "weak_returned": len(weak_top),
             "stories_merged": stories_merged,
             "feedback_samples": int((feedback_prefs or {}).get("samples") or 0),
         },
@@ -323,6 +337,8 @@ def company_feed(
         "items": [{**{k: v for k, v in x.items() if k != "event"},
                    "event": {k: x["event"].get(k) for k in FEED_EVENT_FIELDS},
                    "model_importance": _model_importance(company_id, x["event"]["id"])} for x in top],
+        "weak_items": [{**{k: v for k, v in x.items() if k != "event"},
+                        "event": {k: x["event"].get(k) for k in FEED_EVENT_FIELDS}} for x in weak_top],
     }
 
 
@@ -616,6 +632,8 @@ def sources_report() -> dict:
                       "lang": cfg.get("lang", "ru"), "enabled": on, "off_reason": None if on else cfg.get("off_reason"),
                       "status": "off" if not on else ("ok" if h.get("ok") else "error" if h else "wait"),
                       "error": h.get("error"), "polled_at": h.get("polled_at"), "ms": h.get("ms"),
+                      "last_success_at": h.get("last_success_at"), "latest_published": h.get("latest_published"),
+                      "fallback": h.get("fallback", False),
                       "received": h.get("received"), "offtopic": h.get("offtopic"),
                       "events": live.get(sid, 0), "merged": dup.get(sid, 0), "noise": noise.get(sid, 0)})
     market = [e for e in events if e.get("kind") == "market"]

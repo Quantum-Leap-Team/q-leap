@@ -126,6 +126,7 @@ export const RadarPage: React.FC = () => {
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState("");
   const [includeWeak, setIncludeWeak] = useState(false);
+  const [weakShown, setWeakShown] = useState(20);
   const [revisionsOpen, setRevisionsOpen] = useState(false);
 
   const prefetchedKeys = useRef<Set<string>>(new Set());
@@ -133,6 +134,8 @@ export const RadarPage: React.FC = () => {
   const briefRef = useRef<HTMLDivElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
+  const weakSectionRef = useRef<HTMLDivElement | null>(null);
+  const wasWeakOpen = useRef(false);
 
   useEffect(() => {
     if (!moreMenuOpen) return;
@@ -192,7 +195,7 @@ export const RadarPage: React.FC = () => {
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}`
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100`
       ),
   });
 
@@ -244,6 +247,25 @@ export const RadarPage: React.FC = () => {
       }).catch(() => {});
     }
   }, [feed, status, companyId, period, role, applyHidden]);
+
+  // Смена периода/компании или повторное включение фона — секция слабых с нуля
+  useEffect(() => {
+    setWeakShown(20);
+  }, [period, companyId, includeWeak]);
+
+  // Плавный переход к секции слабого фона после включения «Показать отсеянные»:
+  // срабатывает, когда данные с include_weak уже пришли и секция смонтирована
+  useEffect(() => {
+    if (includeWeak && !wasWeakOpen.current && weakSectionRef.current) {
+      wasWeakOpen.current = true;
+      weakSectionRef.current.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    } else if (!includeWeak) {
+      wasWeakOpen.current = false;
+    }
+  }, [includeWeak, feed]);
 
   const briefKey = `${companyId}:${period}:${demo}`;
   const activeBrief =
@@ -320,14 +342,21 @@ export const RadarPage: React.FC = () => {
   const c = ctx.company;
   // Re-evaluate when hiddenRevision changes
   void hiddenRevision;
-  const all = applyHidden(
-    includeWeak
-      ? feed.items
-      : feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE),
-    companyId
-  );
+  // Основная лента — только значимые события (>= WEAK_RELEVANCE): счётчики, hero
+  // и категории не «разбавляются» слабым фоном. Слабые события (< 20/100) при
+  // includeWeak сервер возвращает отдельным списком weak_items (weak_limit не
+  // делит лимит основной ленты) — поэтому кнопка «Показать отсеянные» даёт видимый
+  // эффект даже когда значимых событий больше лимита выдачи.
+  const all = applyHidden(feed.items, companyId);
+  const weakItems = includeWeak
+    ? applyHidden(feed.weak_items || [], companyId)
+    : [];
   const weakFilteredCount =
     feed.selection?.filtered_weak ?? feed.summary?.weak ?? 0;
+  const weakTotal =
+    feed.selection?.weak_total ?? feed.selection?.filtered_weak ?? 0;
+  const weakReturned =
+    feed.selection?.weak_returned ?? (includeWeak ? weakItems.length : 0);
   const bankRevisions = forecastsData?.changed || [];
 
   const isNew = (x: ScoredEventItem) =>
@@ -385,19 +414,21 @@ export const RadarPage: React.FC = () => {
           : x.impact === filter || (filter === "risk" && x.impact === "mixed"))
     );
   }
-  const filteredItems = q
-    ? byCat.filter((x) =>
-        `${x.event.title} ${x.event.summary || ""} ${
-          x.event.source_tag || ""
-        } ${whyLine(x)}`
-          .toLowerCase()
-          .includes(q)
-      )
-    : byCat;
+  const matchesQuery = (x: ScoredEventItem) =>
+    `${x.event.title} ${x.event.summary || ""} ${
+      x.event.source_tag || ""
+    } ${whyLine(x)}`
+      .toLowerCase()
+      .includes(q);
+  const filteredItems = q ? byCat.filter(matchesQuery) : byCat;
 
   const shownItems = filteredItems.slice(0, shown);
+  // Секция слабого фона применяет тот же поиск, что и основная лента
+  const weakFilteredItems = q ? weakItems.filter(matchesQuery) : weakItems;
+  const weakShownItems = weakFilteredItems.slice(0, weakShown);
   const previewItem = previewEventId
     ? all.find((x) => x.event.id === previewEventId) ||
+      weakItems.find((x) => x.event.id === previewEventId) ||
       savedEvents[previewEventId] ||
       null
     : null;
@@ -1205,15 +1236,6 @@ export const RadarPage: React.FC = () => {
                           </span>
                         )}
                         <span className="item__right">
-                          {x.diversified && (
-                            <span
-                              className="mmr-pill"
-                              title="Карточка поднята выше однотипных новостей для охвата разных факторов риска"
-                            >
-                              Разные темы
-                            </span>
-                          )}
-                          <ScoreBadge score={x.relevance} />
                           <button
                             type="button"
                             className={`star${saved ? " is-on" : ""}`}
@@ -1500,6 +1522,95 @@ export const RadarPage: React.FC = () => {
                     {filteredItems.length - shownItems.length}
                   </button>
                 </div>
+              )}
+
+              {includeWeak && (
+                <section
+                  className="radar-weak-section"
+                  id="weakBox"
+                  ref={weakSectionRef}
+                  aria-label="Слабый информационный фон"
+                >
+                  <div className="radar-weak-section__head">
+                    <span className="radar-weak-section__title">
+                      Слабый информационный фон (&lt; 20/100)
+                    </span>
+                    <span className="radar-weak-section__note">
+                      {weakFilteredItems.length > 0
+                        ? `${weakFilteredItems.length} ${plural(
+                            weakFilteredItems.length,
+                            "новость",
+                            "новости",
+                            "новостей"
+                          )} со слабой связью с вашим бизнесом — скоринг ниже порога значимости${
+                            weakTotal > weakReturned
+                              ? `; показаны первые ${weakReturned} из ${weakTotal}`
+                              : ""
+                          }`
+                        : q
+                          ? "По вашему запросу слабых событий нет"
+                          : weakTotal > 0
+                            ? `Слабые события (${weakTotal}) не попали в выдачу — уточните период`
+                            : "Слабых событий за этот период нет"}
+                    </span>
+                  </div>
+                  {weakShownItems.length > 0 && (
+                    <>
+                      <div className="feed feed--weak">
+                        {weakShownItems.map((x) => {
+                          const ev = x.event;
+                          return (
+                            <article
+                              key={ev.id}
+                              className="item item--watch item--weak"
+                              onClick={(e) => handleCardClick(e, ev.id)}
+                            >
+                              <div className="item__top">
+                                <ScoreBadge score={x.relevance} />
+                                {!ev.is_synthetic && (
+                                  <span>{ev.source_tag || ""}</span>
+                                )}
+                                <span>{fmtDate(ev.published)}</span>
+                                {ev.is_synthetic && (
+                                  <span
+                                    className="demo-tag"
+                                    title="Синтетическое событие для демонстрации"
+                                  >
+                                    Демо
+                                  </span>
+                                )}
+                              </div>
+                              <a
+                                className="item__title"
+                                href={`#/event/${ev.id}`}
+                              >
+                                {unent(ev.title)}
+                              </a>
+                              <div className="item__why">{whyLine(x)}</div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                      {weakFilteredItems.length > weakShownItems.length && (
+                        <div className="more">
+                          <button
+                            className="btn btn--ghost btn--small"
+                            type="button"
+                            onClick={() => setWeakShown((v) => v + 20)}
+                          >
+                            Показать ещё{" "}
+                            {Math.min(
+                              20,
+                              weakFilteredItems.length - weakShownItems.length
+                            )}{" "}
+                            из{" "}
+                            {weakFilteredItems.length - weakShownItems.length}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
               )}
 
               {(weakFilteredCount > 0 || includeWeak) && (

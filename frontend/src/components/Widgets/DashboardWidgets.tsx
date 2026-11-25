@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
@@ -28,6 +28,7 @@ import {
 } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
 import { AiDisclaimer } from "./Badges";
+import { PdfDownloadLink } from "./PdfDownloadLink";
 
 // ---------------------------------------------------------------- "Требует внимания" Card
 // Счётчики считаем из той же ленты, что видит пользователь на радаре
@@ -121,135 +122,6 @@ export const TodoAttentionCard: React.FC<{
         );
       })}
     </div>
-  );
-};
-
-// ---------------------------------------------------------------- "Деньги на кону" Widget
-export const MoneyAtStakeWidget: React.FC<{
-  items: ScoredEventItem[];
-  ctx?: CompanyContextResponse | null;
-}> = ({ items, ctx }) => {
-  const [infoOpen, setInfoOpen] = useState(false);
-  const openDrawer = useAppStore((s) => s.openDrawer);
-  if (!ctx?.company) return null;
-
-  const c = ctx.company;
-  const effRev = c.effective_revenue ?? c.revenue ?? 0;
-  if (effRev < 1_000_000) {
-    return (
-      <section className="w money">
-        <div className="w__head">
-          <h3>Деньги на кону</h3>
-        </div>
-        <p className="small muted" style={{ marginTop: 4 }}>
-          В профиле юрлица нет подтверждённых данных о выручке — укажите
-          параметры бизнеса для оценки чувствительности в ₽.
-        </p>
-        <button
-          type="button"
-          className="btn btn--ghost btn--small"
-          style={{ marginTop: 8 }}
-          onClick={() =>
-            openDrawer({
-              kind: "profile_refine",
-              title: "Уточнить профиль бизнеса",
-              eyebrow: c.demo_label || c.okved || c.id,
-              profileCompanyId: c.id,
-            })
-          }
-        >
-          Уточнить профиль бизнеса
-        </button>
-      </section>
-    );
-  }
-
-  const mln = (v: number) =>
-    (v / 1e6).toLocaleString("ru-RU", {
-      maximumFractionDigits: v >= 1e9 ? 0 : 1,
-    });
-  const flags = (c.profile_flags || {}) as Record<string, boolean>;
-  const credit =
-    Boolean(flags.has_credit) ||
-    (c.products || []).some((p) => /кредит|лизинг|овердрафт|гарант/i.test(p));
-  const fts = Boolean(flags.has_fts) || (c.fts_countries || []).length > 0;
-  const impShare = (c.user_overrides?.import_share_pct ?? 20) / 100;
-  const cnt = (re: RegExp) =>
-    items.filter(
-      (x) =>
-        (x.reasons || []).some(
-          (r) => r.type === "factor" && r.factor && re.test(r.factor)
-        ) &&
-        (x.impact === "risk" || x.impact === "mixed")
-    ).length;
-
-  const rawRows: Array<[string, number, string, number]> = [];
-  if (credit)
-    rawRows.push([
-      "Ставка +1 п.п.",
-      -effRev * 0.15 * 0.01,
-      "долг ≈15% оборота",
-      cnt(/key_rate|bond/),
-    ]);
-  if (fts && impShare > 0)
-    rawRows.push([
-      "Рубль слабее на 10%",
-      -effRev * impShare * 0.1,
-      `валютный поток ≈${Math.round(impShare * 100)}%`,
-      cnt(/fx_|import/),
-    ]);
-  rawRows.push([
-    "Спрос −5%",
-    -effRev * 0.05 * 0.1,
-    "маржа ≈10%",
-    cnt(/demand|growth/),
-  ]);
-
-  const rows = rawRows.filter(([, v]) => Math.abs(v) >= 100_000);
-  if (!rows.length) return null;
-
-  return (
-    <section className="w money">
-      <div className="w__head">
-        <h3>Деньги на кону</h3>
-        <button
-          className="info-btn"
-          type="button"
-          aria-label="Как считается"
-          aria-expanded={infoOpen}
-          onClick={() => setInfoOpen(!infoOpen)}
-        >
-          i
-        </button>
-      </div>
-      {c.effective_revenue_basis === "group" && (
-        <div className="small muted" style={{ marginBottom: 6 }}>
-          Оценка с учётом масштаба группы ({c.group.revenue_fmt})
-        </div>
-      )}
-      {infoOpen && (
-        <div className="gauge__info">
-          Чувствительность прибыли за год к типовым макросдвигам. Доли долга,
-          ВЭД и маржи — расчётные ориентиры; точные параметры можно задать в
-          «Уточнить профиль бизнеса» или в калькуляторе «Что если» внутри
-          разбора.
-        </div>
-      )}
-      <ul className="money__list">
-        {rows.map(([k, v, a, n]) => (
-          <li key={k}>
-            <div>
-              <b>{k}</b>
-              <small>
-                {a}
-                {n ? `, рисков в ленте: ${n}` : ""}
-              </small>
-            </div>
-            <span className="money__v">−{mln(Math.abs(v))} млн ₽</span>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 };
 
@@ -732,13 +604,12 @@ export const PeriodBriefPanel: React.FC<{
                 Обновить
               </button>
             )}
-            <a
+            <PdfDownloadLink
               className="btn btn--small"
               href={`/api/v2/briefs/${encodeURIComponent(brief.id)}/pdf`}
-              download
             >
               Скачать PDF
-            </a>
+            </PdfDownloadLink>
           </span>
         </div>
         <div style={{ marginTop: 12 }}>

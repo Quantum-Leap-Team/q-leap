@@ -7,7 +7,6 @@ import {
   CalendarPlus,
   Check,
   ChevronDown,
-  Copy,
   Download,
   ExternalLink,
   MessageSquare,
@@ -17,6 +16,7 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import { api } from "../api/client";
+import { PdfDownloadLink } from "../components/Widgets/PdfDownloadLink";
 import type {
   BankRequestRecord,
   CompanyContextResponse,
@@ -98,32 +98,6 @@ function buildRequestDraft(
   return lines.join(" ");
 }
 
-function formatExecutiveCopy(d: InsightReport, compLabel: string): string {
-  const lines: string[] = [];
-  lines.push(`📌 ${unent(d.headline)}`);
-  lines.push(`Компания: ${compLabel} (${d.role_label || "руководитель"})`);
-  if (d.what_happened?.summary) {
-    lines.push(`\nСуть: ${unent(d.what_happened.summary)}`);
-  }
-  const topWhy = d.why_it_matters?.[0]?.text;
-  if (topWhy) {
-    lines.push(`Почему важно: ${unent(topWhy)}`);
-  }
-  const topRisk = d.consequences?.risks?.[0]?.text;
-  const topOpp = d.consequences?.opportunities?.[0]?.text;
-  if (topRisk) lines.push(`Риск: ${unent(topRisk)}`);
-  else if (topOpp) lines.push(`Возможность: ${unent(topOpp)}`);
-  const topBank = d.bank_view?.items?.[0]?.text;
-  if (topBank) lines.push(`Позиция Альфа-Банка: ${unent(topBank)}`);
-  const acts = (d.actions || []).filter((a) => !a.product).slice(0, 2);
-  if (acts.length) {
-    lines.push(
-      `Действия:\n` + acts.map((a) => `• ${unent(a.text)}`).join("\n")
-    );
-  }
-  return lines.join("\n");
-}
-
 type FeedbackRating = 1 | -1;
 type FeedbackState = { rating: FeedbackRating | null };
 
@@ -152,7 +126,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   const [report, setReport] = useState<InsightReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [copied, setCopied] = useState(false);
   const [reminded, setReminded] = useState(false);
 
   // Inline Q&A chat state
@@ -220,7 +193,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     setLoading(true);
     setError("");
     setReport(null);
-    setCopied(false);
     setReminded(false);
     setQaItems([]);
     setQaInput("");
@@ -527,18 +499,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     feedbackMutation.mutate({ insightId: d.id, login: feedbackUser, rating });
   };
 
-  const handleCopyBrief = async () => {
-    const text = formatExecutiveCopy(d, compHumanName);
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      showToast("Краткое резюме скопировано в буфер обмена");
-      setTimeout(() => setCopied(false), 2400);
-    } catch {
-      showToast("Не удалось скопировать текст", true);
-    }
-  };
-
   const handleRemindCalendar = async () => {
     if (reminded) return;
     try {
@@ -814,30 +774,14 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
 
         {/* Заметная панель действий внутри шапки документа */}
         <div className="ins-doc-head__toolbar no-print">
-          <a
+          <PdfDownloadLink
             className="btn ins-doc-btn ins-doc-btn--primary"
             id="reportBtn"
             href={`/api/v2/insights/${encodeURIComponent(d.id)}/pdf`}
-            download
           >
             <Download size={16} aria-hidden="true" />
             <span>Скачать отчёт PDF</span>
-          </a>
-
-          <button
-            type="button"
-            className="ins-doc-btn"
-            onClick={handleCopyBrief}
-          >
-            {copied ? (
-              <Check size={16} aria-hidden="true" />
-            ) : (
-              <Copy size={16} aria-hidden="true" />
-            )}
-            <span>
-              {copied ? "Резюме скопировано" : "Скопировать резюме"}
-            </span>
-          </button>
+          </PdfDownloadLink>
 
           <button
             type="button"
