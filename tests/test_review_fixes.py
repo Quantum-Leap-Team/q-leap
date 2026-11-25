@@ -6,6 +6,7 @@
 5. Согласованность документации/спецификации с фактическим составом модулей.
 """
 
+import asyncio
 import json
 import os
 import re
@@ -146,7 +147,9 @@ class PriorityFeedbackAndServerSelectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(base["score_breakdown"]["feedback_factor"], 1.0)
 
         # Записываем негативный фидбек и проверяем снижение скора
-        await usage.record_feedback({"company_id": uid, "event_id": ev["id"], "rating": -1, "role": "cfo"})
+        await usage.record_feedback("ivanov", {
+            "insight_id": "ins_0000000001", "company_id": uid, "event_id": ev["id"], "rating": -1, "role": "cfo",
+        })
         prefs = await usage.load_feedback_adjustments(uid)
         self.assertEqual(prefs["event_multipliers"].get(ev["id"]), 0.65)
         adjusted = score_event(ctx, ev, feedback_prefs=prefs)
@@ -167,6 +170,18 @@ class PriorityFeedbackAndServerSelectionTests(unittest.IsolatedAsyncioTestCase):
         feed_after_hide = core_feed.company_feed(uid, "cfo", "all", limit=50, demo=True, feedback_prefs=prefs_hidden)
         self.assertNotIn(first_id, [x["event"]["id"] for x in feed_after_hide["items"]])
         self.assertGreaterEqual(feed_after_hide["selection"]["filtered_hidden"], 1)
+
+    async def test_only_latest_vote_of_each_user_counts_per_event(self):
+        uid = demo_users()[0]["companies"][0]["id"]
+        ev = classify("Банк России повысил ключевую ставку до 16%")
+        vote = {"insight_id": "ins_0000000001", "company_id": uid, "event_id": ev["id"], "rating": 1, "role": "cfo"}
+        await asyncio.gather(*(usage.record_feedback("ivanov", vote) for _ in range(4)))
+        self.assertEqual((await usage.load_feedback_adjustments(uid))["samples"], 1)
+
+        await usage.record_feedback("ivanov", {**vote, "insight_id": "ins_0000000002", "rating": -1})
+        prefs = await usage.load_feedback_adjustments(uid)
+        self.assertEqual(prefs["samples"], 1)
+        self.assertEqual(prefs["event_multipliers"][ev["id"]], 0.65)
 
 
 class ReliableParsingAndBoundedCacheTests(unittest.TestCase):

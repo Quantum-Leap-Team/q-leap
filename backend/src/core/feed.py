@@ -15,7 +15,7 @@ from .dedup import WINDOW_H, facts_conflict
 from .events import parse_date
 from .news_service import REFRESH_STATUS, all_events, is_noise
 from .periods import counts as period_counts, in_window, now_utc
-from .ranking import diversify, rank_events, relevance_order
+from .ranking import DIVERSITY_MAX_GAP, diversify, rank_events, relevance_order
 from .risk import assess as assess_risk
 from .taxonomy import FACTORS, ROLE_LENSES
 from .triage_store import importance_for
@@ -342,11 +342,21 @@ def invalidate_portfolio_cache() -> None:
         _PF_CACHE.clear()
 
 
-def portfolio_feed(login: str, companies: list[dict], role: str, period: str, demo: bool = True, limit: int = 40) -> dict:
+def portfolio_feed(
+    login: str, companies: list[dict], role: str, period: str, demo: bool = True, limit: int = 40,
+    *, feedback_by_company: Optional[dict[str, dict]] = None,
+) -> dict:
     """Сводная лента по компаниям пользователя: одно событие — один раз, с перечнем затронутых компаний."""
     events = in_window(all_events(include_demo=demo), period, now := now_utc())
+    feedback_by_company = feedback_by_company or {}
+    feedback_key = tuple(
+        (uid, frozenset(prefs.get("event_multipliers", {}).items()),
+         frozenset(prefs.get("factor_multipliers", {}).items()))
+        for uid, prefs in feedback_by_company.items()
+    )
     # 7 компаний × ранжирование ≈ 1,5 с: результат кешируем до обновления новостей (и не дольше 5 минут)
-    ckey = (login, role, period, demo, limit, len(events), max((e.get("id") or "" for e in events), default=""))
+    ckey = (login, role, period, demo, limit, tuple(c["id"] for c in companies), feedback_key,
+            len(events), max((e.get("id") or "" for e in events), default=""))
     with _PF_CACHE_LOCK:
         hit = _PF_CACHE.get(ckey)
         if hit and time.time() - hit[0] < 300:
@@ -355,7 +365,8 @@ def portfolio_feed(login: str, companies: list[dict], role: str, period: str, de
     by_event: dict[str, dict] = {}
     summary = []
     for c in companies:
-        ranked = rank_events(build_context(c["id"], role=role), events, now=now if period != "all" else None)
+        ranked = rank_events(build_context(c["id"], role=role), events, now=now if period != "all" else None,
+                             feedback_prefs=feedback_by_company.get(c["id"]))
         rel = [x for x in ranked if x["relevance"] >= WEAK_RELEVANCE]
         r = assess_risk(ranked, period, events, now)
         summary.append({"id": c["id"], "label": c.get("demo_label") or c.get("okved"), "role": role,
@@ -366,17 +377,26 @@ def portfolio_feed(login: str, companies: list[dict], role: str, period: str, de
             g = by_event.setdefault(ev["id"], {"event": {k: ev.get(k) for k in PORTFOLIO_EVENT_FIELDS}, "companies": []})
             g["companies"].append({"id": c["id"], "label": summary[-1]["label"], "role": role,
                                    "relevance": x["relevance"], "relevance_tier": x["relevance_tier"],
+                                   "feedback_factor": x["score_breakdown"]["feedback_factor"],
                                    "impact": x["impact"]})
     items = []
     for g in by_event.values():
-        cs = sorted(g["companies"], key=lambda z: (-z["relevance_tier"], -z["relevance"]))
+        cs = sorted(g["companies"], key=lambda z: (-z["relevance_tier"], -z["relevance"], -z["feedback_factor"]))
         strong = [z for z in cs if z["relevance"] >= STRONG_RELEVANCE]
         sharp = [z for z in cs if z["relevance"] >= 60]
         worst = next((z["impact"] for z in cs if z["impact"] in ("risk", "mixed")), cs[0]["impact"])
         items.append({**g, "companies": cs, "relevance": cs[0]["relevance"], "impact": worst,
                       "relevance_tier": cs[0]["relevance_tier"],
                       "strong": len(strong), "rank": cs[0]["relevance"] + 4 * max(0, len(sharp) - 1)})
-    items.sort(key=lambda z: (-z["relevance_tier"], -z["relevance"], -z["rank"]))
+    def portfolio_order(item: dict) -> tuple:
+        relevance = item["relevance"]
+        adjustment = relevance * (item["companies"][0]["feedback_factor"] - 1)
+        half_gap = DIVERSITY_MAX_GAP / 2
+        priority = relevance + max(-half_gap, min(half_gap, adjustment))
+        return -item["relevance_tier"], -priority, -relevance, -item["rank"]
+
+    # Оценки меняют порядок сопоставимых карточек, сохраняя уровни релевантности.
+    items.sort(key=portfolio_order)
     # индикатор по портфелю: худшая компания задаёт уровень, как в светофоре риска
     worst = max(summary, key=lambda z: z["risk"]["index"])["risk"] if summary else None
     out = {"period": period, "companies": summary, "total": len(items), "risk": worst,
@@ -417,6 +437,8 @@ def portfolio_matrix(
     demo: bool = True,
     max_events: int = 8,
     max_factors: int = 7,
+    *,
+    feedback_by_company: Optional[dict[str, dict]] = None,
 ) -> dict:
     """
     Матрица рисков холдинга (AlphaSense Generative Grid / Hebbia Matrix style):
@@ -425,13 +447,12 @@ def portfolio_matrix(
     """
     now = now_utc()
     events = in_window(all_events(include_demo=demo), period, now)
-    pf = portfolio_feed(login, companies, role, period, demo=demo, limit=max(20, max_events * 2))
+    feedback_by_company = feedback_by_company or {}
+    pf = portfolio_feed(login, companies, role, period, demo=demo, limit=max(20, max_events * 2),
+                        feedback_by_company=feedback_by_company)
 
     # Топ-события холдинга (приоритет тем, что задевают несколько компаний)
-    top_events_raw = sorted(
-        pf["items"],
-        key=lambda x: (-x.get("relevance_tier", 0), -x.get("relevance", 0), -x.get("rank", 0)),
-    )[:max_events]
+    top_events_raw = pf["items"][:max_events]
     top_event_ids = [x["event"]["id"] for x in top_events_raw]
 
     ctx_by_cid: dict[str, dict] = {}
@@ -442,7 +463,8 @@ def portfolio_matrix(
         cid = c["id"]
         ctx = build_context(cid, role=role)
         ctx_by_cid[cid] = ctx
-        ranked = rank_events(ctx, events, now=now if period != "all" else None)
+        ranked = rank_events(ctx, events, now=now if period != "all" else None,
+                             feedback_prefs=feedback_by_company.get(cid))
         rel = [x for x in ranked if x["relevance"] >= WEAK_RELEVANCE]
         ranked_by_cid[cid] = rel
         for x in rel:

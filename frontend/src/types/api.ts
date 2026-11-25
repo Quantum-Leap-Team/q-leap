@@ -48,7 +48,7 @@ export interface UserCompanyBrief {
 
 export interface UserMeResponse {
   user: {
-    login: string;
+    id: string;
     name: string;
     short: string;
     initials: string;

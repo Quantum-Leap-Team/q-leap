@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from ....core import usage
 from ....core.companies import counterparty_detail, search_companies, sector_benchmark
 from ....core.context import build_context, get_profile_overrides, save_profile_overrides
 from ....core.feed import invalidate_portfolio_cache, portfolio_feed, portfolio_matrix
@@ -17,6 +19,12 @@ from ....core.users import DEMO_ROLE, norm_role
 from .deps import check_company, current_user, in_thread, user_companies
 
 router = APIRouter()
+
+
+async def _portfolio_feedback(companies: list[dict]) -> dict[str, dict]:
+    ids = [c["id"] for c in companies]
+    prefs = await asyncio.gather(*(usage.load_feedback_adjustments(uid, include_hides=False) for uid in ids))
+    return dict(zip(ids, prefs))
 
 
 @router.get("/companies")
@@ -47,14 +55,16 @@ async def portfolio(
     t0 = time.time()
     user = current_user()
     eff_role = norm_role(role or user.get("role") or DEMO_ROLE)
+    companies = user_companies()
     out = await in_thread(
         portfolio_feed,
         user["login"],
-        user_companies(),
+        companies,
         eff_role,
         norm_period(period),
         demo=demo,
         limit=limit,
+        feedback_by_company=await _portfolio_feedback(companies),
     )
     return {**out, "elapsed_ms": int((time.time() - t0) * 1000)}
 
@@ -71,15 +81,17 @@ async def portfolio_risk_matrix(
     t0 = time.time()
     user = current_user()
     eff_role = norm_role(role or user.get("role") or DEMO_ROLE)
+    companies = user_companies()
     out = await in_thread(
         portfolio_matrix,
         user["login"],
-        user_companies(),
+        companies,
         eff_role,
         norm_period(period),
         demo=demo,
         max_events=max_events,
         max_factors=max_factors,
+        feedback_by_company=await _portfolio_feedback(companies),
     )
     return {**out, "elapsed_ms": int((time.time() - t0) * 1000)}
 
