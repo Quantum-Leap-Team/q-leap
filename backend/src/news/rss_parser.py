@@ -267,7 +267,7 @@ def _npa_entry(title: str, summary: str, published: Optional[str]) -> tuple[str,
 
 
 def parse_one_feed(
-    source_id: str, feed_config: dict, timeout: int = 15
+    source_id: str, feed_config: dict, timeout: int = 15, *, max_entries: int | None = 30
 ) -> list[NewsItem]:
     """Скачивает и парсит один RSS-фид. Возвращает список NewsItem."""
     tag = feed_config["tag"]
@@ -313,7 +313,7 @@ def parse_one_feed(
 
     offtopic = 0
     parse_errors = 0
-    for entry in parsed.entries[:30]:  # берём до 30 последних
+    for entry in parsed.entries[:max_entries]:
         try:
             title = str(entry.get("title") or "").strip()
             link = str(entry.get("link") or "").strip()

@@ -12,9 +12,11 @@ import os
 import threading
 from collections import OrderedDict
 from datetime import datetime, timedelta
+from itertools import islice, zip_longest
 from pathlib import Path
 from typing import Optional
 
+from ..news.archive import archive_key
 from .data import DATA_DIR, get_store
 from .events import classify, event_id, parse_date
 from .periods import set_latest_news
@@ -39,7 +41,11 @@ def _rss_path() -> Path:
     return RSS_CACHE if RSS_CACHE.exists() else RSS_SNAPSHOT
 
 
-def _read_rss(path: Path) -> list[dict]:
+def _rss_paths() -> tuple[Path, ...]:
+    return (_rss_path(), *sorted(RSS_ARCHIVE.parent.glob("backfill_*.jsonl")))
+
+
+def _read_rss_file(path: Path) -> list[dict]:
     rows: list[dict] = []
     if path.suffix == ".jsonl":
         bad = 0
@@ -48,7 +54,7 @@ def _read_rss(path: Path) -> list[dict]:
         except OSError as exc:
             logger.error("Не удалось прочитать архив новостей %s: %s", path, exc)
             return []
-        for idx, line in enumerate(lines, 1):
+        for line in lines:
             if not line.strip():
                 continue
             try:
@@ -71,7 +77,24 @@ def _read_rss(path: Path) -> list[dict]:
         except (OSError, ValueError) as exc:
             logger.error("Ошибка разбора файла новостей %s: %s", path, exc)
             return []
-    dated = sorted(rows, key=lambda x: x.get("published") or "", reverse=True)
+    return rows
+
+
+def _published(row: dict) -> str:
+    value = row.get("published")
+    return value if isinstance(value, str) else ""
+
+
+def _read_rss(path: Path, *backfills: Path) -> list[dict]:
+    primary = _read_rss_file(path)
+    rows = primary
+    if backfills:
+        unique = {archive_key(row): row for row in reversed(primary)}
+        for archive in backfills:
+            for row in _read_rss_file(archive):
+                unique.setdefault(archive_key(row), row)
+        rows = list(unique.values())
+    dated = sorted(rows, key=_published, reverse=True)
     if dated and dated[0].get("published"):
         newest = str(dated[0]["published"])[:10]
         try:
@@ -79,7 +102,18 @@ def _read_rss(path: Path) -> list[dict]:
             dated = [x for x in dated if str(x.get("published") or newest)[:10] >= cutoff]
         except ValueError:
             pass
-    return dated[:FEED_MAX]
+    if len(dated) <= FEED_MAX or not backfills:
+        return dated[:FEED_MAX]
+
+    # Половина лимита сохраняет свежую ленту. Остальные места распределяем
+    # между днями, чтобы высокая активность одного дня не вытеснила весь месяц.
+    recent_count = FEED_MAX // 2
+    by_day: dict[str, list[dict]] = {}
+    for row in dated[recent_count:]:
+        by_day.setdefault(_published(row)[:10], []).append(row)
+    round_robin = (row for batch in zip_longest(*by_day.values()) for row in batch if row is not None)
+    selected = dated[:recent_count] + list(islice(round_robin, FEED_MAX - recent_count))
+    return sorted(selected, key=_published, reverse=True)
 
 
 MAX_CACHE_EVENTS = max(FEED_MAX + 200, 1000)
@@ -89,7 +123,7 @@ MAX_LIVE_EVENTS = 500
 _lock = threading.Lock()
 _cache: OrderedDict[str, dict] = OrderedDict()
 _user_events: OrderedDict[str, dict] = OrderedDict()
-_mtimes: dict[str, float] = {}
+_mtimes: dict[str, int] = {}
 
 
 def _regions() -> list[str]:
@@ -102,9 +136,9 @@ def _regions() -> list[str]:
 
 def _load_raw() -> list[dict]:
     items: list[dict] = []
-    rss = _rss_path()
-    if rss.exists():
-        for x in _read_rss(rss):
+    paths = [path for path in _rss_paths() if path.exists()]
+    if paths:
+        for x in _read_rss(*paths):
             items.append({"title": x.get("title", ""), "summary": x.get("summary", ""),
                           "source": x.get("source_id", ""), "source_tag": x.get("source_tag", ""),
                           "link": x.get("link", ""), "published": x.get("published"), "kind": "rss"})
@@ -153,12 +187,14 @@ def is_noise(card: dict) -> bool:
     return not exempt and not (card.get("factors") or card.get("sectors") or card.get("okved_prefixes"))
 
 
-def _stale() -> bool:
-    for p in (_rss_path(), DEMO_EVENTS, MARKET_EVENTS):
-        m = p.stat().st_mtime if p.exists() else 0.0
-        if _mtimes.get(str(p)) != m:
-            return True
-    return False
+def _source_mtimes() -> dict[str, int]:
+    mtimes = {}
+    for path in (*_rss_paths(), DEMO_EVENTS, MARKET_EVENTS):
+        try:
+            mtimes[str(path)] = path.stat().st_mtime_ns
+        except FileNotFoundError:
+            continue
+    return mtimes
 
 
 SYNTHETIC_KINDS = ("demo", "live")
@@ -171,7 +207,8 @@ def all_events(include_demo: bool = True) -> list[dict]:
 
 def _all_events() -> list[dict]:
     with _lock:
-        if not _cache or _stale():
+        mtimes = _source_mtimes()
+        if not _cache or mtimes != _mtimes:
             regions = _regions()
             _cache.clear()
             for raw in _load_raw():
@@ -185,8 +222,8 @@ def _all_events() -> list[dict]:
                 _cache.move_to_end(card["id"])
                 while len(_cache) > MAX_CACHE_EVENTS:
                     _cache.popitem(last=False)
-            for p in (_rss_path(), DEMO_EVENTS, MARKET_EVENTS):
-                _mtimes[str(p)] = p.stat().st_mtime if p.exists() else 0.0
+            _mtimes.clear()
+            _mtimes.update(mtimes)
             from .dedup import cluster
             cluster(list(_cache.values()))
             real = [parse_date(c.get("published")) for c in _cache.values() if c.get("kind") in ("rss", "market")]
