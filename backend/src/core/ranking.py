@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from datetime import datetime
 from typing import Optional
 
@@ -312,37 +313,56 @@ def score_event(
     }
 
 
-def _signature(item: dict) -> frozenset:
-    ev = item["event"]
-    return frozenset([f["factor"] for f in ev.get("factors", [])[:2]] + ["sec:" + x for x in ev.get("sectors", [])])
+def relevance_order(item: dict) -> tuple:
+    days = item["recency_days"]
+    return -item["relevance_tier"], -item["relevance"], -item["score"], days if days is not None else math.inf
+
+
+def _topics(item: dict) -> tuple[str, ...]:
+    reasons = item.get("reasons")
+    if reasons is None:
+        return tuple(f["factor"] for f in item["event"].get("factors", [])[:2])
+    factors = tuple(r["factor"] for r in reasons if r["type"] == "factor")[:2]
+    return factors or (("activity",) if any(r["type"] == "subsector" for r in reasons) else ())
 
 
 def diversify(items: list[dict], lam: float = DIVERSITY_LAMBDA, pool: int = DIVERSITY_POOL) -> list[dict]:
-    """Разнообразие тем внутри одного уровня доказательности и близких оценок."""
+    """Учитывает похожесть и охват тем, сохраняя порядок уровней доказательности."""
     head, tail = list(items[:pool]), items[pool:]
-    sigs = {id(x): _signature(x) for x in head}
+    topics = {id(x): _topics(x) for x in head}
+    sigs = {key: frozenset(topic) for key, topic in topics.items()}
+    coverage: Counter[str] = Counter()
     chosen: list[dict] = []
     while head:
         tier = head[0].get("relevance_tier", 0)
         peers = [x for x in head if x.get("relevance_tier", 0) == tier]
         max_rem = max(x["relevance"] for x in peers)
 
+        def priority(x):
+            return x.get("score", x["relevance"]) if chosen else x["relevance"]
+
         def adjusted(x):
-            if not chosen:
-                return x["relevance"]
             sx = sigs[id(x)]
+            topic = topics[id(x)]
+            if not topic:
+                return priority(x)
             sim = max((len(sx & sigs[id(c)]) / len(sx | sigs[id(c)]) for c in chosen if sx | sigs[id(c)]), default=0.0)
-            return x.get("score", x["relevance"]) * (1 - lam * sim)
+            # Как в подходах к охвату тем, вклад следующего результата убывает
+            # с каждым уже выбранным результатом, раскрывающим основную тему.
+            remaining = (1 - lam) ** coverage[topic[0]]
+            return priority(x) * min(1 - lam * sim, remaining)
 
         candidates = [x for x in peers if max_rem - x["relevance"] <= DIVERSITY_MAX_GAP]
         best = max(candidates, key=adjusted)
         head.remove(best)
-        if best["relevance"] < max_rem:
+        if best is not max(candidates, key=priority):
             best["diversified"] = True
             best["priority_justification"] = (
                 f"{best.get('priority_justification', '')}, поднято для охвата разных тем".lstrip(", ")
             )
         chosen.append(best)
+        if best_topics := topics[id(best)]:
+            coverage[best_topics[0]] += 1
     return chosen + tail
 
 
@@ -374,8 +394,7 @@ def rank_events(
         if s["relevance"] < min_relevance:
             continue
         out.append({**s, "event": ev})
-    out.sort(key=lambda x: (-x["relevance_tier"], -x["relevance"], -x["score"],
-                            x["recency_days"] if x["recency_days"] is not None else math.inf))
+    out.sort(key=relevance_order)
     if diverse:
         out = diversify(out)
     for i, item in enumerate(out, 1):

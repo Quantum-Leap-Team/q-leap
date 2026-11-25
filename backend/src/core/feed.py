@@ -15,7 +15,7 @@ from .dedup import WINDOW_H, facts_conflict
 from .events import parse_date
 from .news_service import REFRESH_STATUS, all_events, is_noise
 from .periods import counts as period_counts, in_window, now_utc
-from .ranking import rank_events
+from .ranking import diversify, rank_events, relevance_order
 from .risk import assess as assess_risk
 from .taxonomy import FACTORS, ROLE_LENSES
 from .triage_store import importance_for
@@ -262,7 +262,8 @@ def company_feed(
     all_ev = all_events(include_demo=demo)
     now = now_utc()
     events = in_window(all_ev, period, now)
-    ranked_all = rank_events(ctx, events, now=now if period != "all" else None, feedback_prefs=feedback_prefs)
+    ranked_all = rank_events(ctx, events, now=now if period != "all" else None, feedback_prefs=feedback_prefs,
+                             diverse=False)
 
     # Серверный финальный отбор: отсекаем скрытые события и слабый фон (< WEAK_RELEVANCE) на бэкенде,
     # а не только в браузере, чтобы API, сводки и интерфейс видели единую выборку.
@@ -282,7 +283,9 @@ def company_feed(
     stories_merged = 0
     if collapse_stories:
         selected, stories_merged = _attach_living_stories(selected)
+        selected.sort(key=relevance_order)
 
+    selected = diversify(selected)
     for i, item in enumerate(selected, 1):
         item["rank"] = i
 

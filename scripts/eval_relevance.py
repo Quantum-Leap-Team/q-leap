@@ -1,6 +1,7 @@
 """Сравнение рекомендаций на фиксированной разметке реальных новостей из архива.
 
 Передайте --repo с путём к чистому checkout базовой версии, чтобы сравнить выдачу.
+Параметр --visible проверяет карточки в обычной ленте после объединения сюжетов.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ CASES = [
 ]
 
 
-def evaluate() -> dict:
+def evaluate(*, visible: bool = False) -> dict:
     from backend.src.core import feed
     from backend.src.core.events import parse_date
     from backend.src.core.news_service import all_events
@@ -51,12 +52,18 @@ def evaluate() -> dict:
     anchor = max(d for e in events if (d := parse_date(e.get("published"))))
     rows = []
     feeds = {}
+    top_three = {}
     with patch.object(feed, "now_utc", return_value=anchor):
         for profile, uid, event_id, relevant, reason in CASES:
             if uid not in feeds:
                 items = feed.company_feed(uid, "cfo", "week", limit=len(events), demo=False,
-                                          collapse_stories=False)["items"]
+                                          collapse_stories=visible)["items"]
                 feeds[uid] = {x["event"]["id"]: x for x in items}
+                top_three[uid] = [
+                    {"id": x["event"]["id"], "title": x["event"]["title"], "relevance": x["relevance"],
+                     "factor": next((r["factor"] for r in x["reasons"] if r["type"] == "factor"), None)}
+                    for x in items[:3]
+                ]
             shown = feeds[uid].get(event_id)
             rows.append({
                 "profile": profile,
@@ -77,6 +84,8 @@ def evaluate() -> dict:
         "irrelevant_in_top5": sum(not row["relevant"] and 1 <= (row["rank"] or 0) <= 5 for row in rows),
         "relevant_shown": sum(row["relevant"] and row["rank"] is not None for row in rows),
         "relevant_in_top5": sum(row["relevant"] and 1 <= (row["rank"] or 0) <= 5 for row in rows),
+        "collapsed_stories": visible,
+        "top3_by_company": top_three,
         "cases": rows,
     }
 
@@ -84,12 +93,13 @@ def evaluate() -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=ROOT)
+    parser.add_argument("--visible", action="store_true", help="проверить ленту с объединёнными сюжетами")
     args = parser.parse_args()
     sys.path.insert(0, str(args.repo.resolve()))
     with TemporaryDirectory() as runtime:
         os.environ.update(QLEAP_DENSE="0", QLEAP_OFFLINE="1", QLEAP_RSS_REFRESH_MIN="0", QLEAP_RUNTIME_DIR=runtime)
         with redirect_stdout(sys.stderr):
-            report = evaluate()
+            report = evaluate(visible=args.visible)
         print(json.dumps(report, ensure_ascii=False, indent=2))
 
 

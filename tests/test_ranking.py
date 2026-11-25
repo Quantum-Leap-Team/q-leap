@@ -224,6 +224,52 @@ class SemanticAndDiversityTests(unittest.TestCase):
             x["relevance_tier"] = 1
         self.assertEqual(diversify(items)[1]["relevance"], 78)
 
+    def test_coverage_counts_repeated_supported_topics(self):
+        from backend.src.core.ranking import diversify
+
+        rates = [
+            {"relevance": rel, "score": score, "relevance_tier": 2, "reasons": [{"type": "factor", "factor": "key_rate"}]}
+            for rel, score in ((70, 1.2), (69, 1.1), (68, 1.0))
+        ]
+        fuel = {
+            "relevance": 65, "score": 0.6, "relevance_tier": 2, "reasons": [{"type": "subsector"}],
+            "event": {"factors": [{"factor": "key_rate"}]},  # Ставка упомянута, но связь с компанией идёт через отрасль.
+        }
+        self.assertEqual(diversify([*rates, fuel]), [*rates[:2], fuel, rates[2]])
+        self.assertTrue(fuel["diversified"])
+        fuel["relevance_tier"] = 1
+        self.assertEqual(diversify([*rates, fuel])[-1], fuel)
+
+    def test_company_feed_diversifies_after_filtering_and_grouping(self):
+        from backend.src.core import feed
+        from backend.src.core.ranking import diversify
+
+        uid = pick_company(("46.46",))
+        now = datetime(2026, 10, 24, 12)
+        titles = [
+            "Банк России сохранил ключевую ставку на уровне 14%",
+            "ЦБ объяснил сценарии денежно-кредитной политики",
+            "Аналитики предложили пересмотреть ставку по кредитам",
+            "Ветеринарные службы опубликовали статистику",
+        ]
+        events = [classify(title, published=now.isoformat()) for title in titles]
+        ranked = [
+            {"relevance": relevance, "relevance_tier": 2, "score": relevance / 100, "recency_days": 0,
+             "impact": "watch", "event": event, "reasons": []}
+            for relevance, event in zip((70, 65, 60, 0), events)
+        ]
+        with (
+            patch.object(feed, "all_events", return_value=events),
+            patch.object(feed, "now_utc", return_value=now),
+            patch.object(feed, "rank_events", return_value=ranked) as ranking,
+            patch.object(feed, "diversify", wraps=diversify) as diversify_visible,
+            patch.object(feed, "assess_risk", return_value={}),
+        ):
+            result = feed.company_feed(uid, "cfo", "week", feedback_prefs={"hidden_events": {events[2]["id"]}})
+        self.assertFalse(ranking.call_args.kwargs["diverse"])
+        self.assertEqual(result["selection"]["stories_merged"], 1)
+        self.assertEqual([x["event"]["id"] for x in diversify_visible.call_args.args[0]], [events[0]["id"]])
+
     def test_semantic_ties_have_the_same_percentile(self):
         from backend.src.core import semantic
 
