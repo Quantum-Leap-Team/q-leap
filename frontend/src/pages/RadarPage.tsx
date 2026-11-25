@@ -735,7 +735,6 @@ export const RadarPage: React.FC = () => {
 
         <TodoAttentionCard
           items={all}
-          risk={feed.risk}
           asLinks={false}
           onSelectCategory={() => {
             splitRef.current?.scrollIntoView({
