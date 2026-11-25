@@ -471,8 +471,11 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
                     self.assertEqual(non_prod[0].get("owner_role"), "treasurer")
             core_context.reset_overrides_cache()
 
-        f_acc = company_feed(uid, role="accountant", period="all", demo=True, limit=10)
-        f_tr = company_feed(uid, role="treasurer", period="all", demo=True, limit=10)
+        # Проверяем расхождение на фиксированном наборе событий с валютными и отчётными темами.
+        demo_events = [event for event in all_events() if event["kind"] == "demo"]
+        with mock.patch("backend.src.core.feed.all_events", return_value=demo_events):
+            f_acc = company_feed(uid, role="accountant", period="all", demo=True, limit=10)
+            f_tr = company_feed(uid, role="treasurer", period="all", demo=True, limit=10)
         top_acc = [x["event"]["id"] for x in f_acc["items"][:5]]
         top_tr = [x["event"]["id"] for x in f_tr["items"][:5]]
         self.assertNotEqual(top_acc, top_tr)

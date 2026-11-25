@@ -11,11 +11,13 @@ import json
 import os
 import sys
 from contextlib import redirect_stdout
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+LABELED_AS_OF = datetime(2026, 10, 24, 10, 24, 32)
 
 # ID закрепляют одну и ту же пару «профиль × публикация» во всех прогонах.
 CASES = [
@@ -98,7 +100,19 @@ def main() -> None:
     sys.path.insert(0, str(args.repo.resolve()))
     with TemporaryDirectory() as runtime:
         os.environ.update(QLEAP_DENSE="0", QLEAP_OFFLINE="1", QLEAP_RSS_REFRESH_MIN="0", QLEAP_RUNTIME_DIR=runtime)
-        with redirect_stdout(sys.stderr):
+        from backend.src.core import news_service
+        from backend.src.core.events import parse_date
+
+        snapshot = Path(runtime) / "news_archive.jsonl"
+        with news_service.RSS_ARCHIVE.open(encoding="utf-8") as archive, snapshot.open("w", encoding="utf-8") as out:
+            for line in archive:
+                try:
+                    published = parse_date(json.loads(line).get("published"))
+                except (AttributeError, ValueError):
+                    continue
+                if published and published <= LABELED_AS_OF:
+                    out.write(line)
+        with patch.object(news_service, "RSS_ARCHIVE", snapshot), redirect_stdout(sys.stderr):
             report = evaluate(visible=args.visible)
         print(json.dumps(report, ensure_ascii=False, indent=2))
 
