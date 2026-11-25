@@ -5783,67 +5783,6 @@ td.bad { color: var(--red); font-weight: 600; }
   text-decoration: line-through;
 }
 
-/* ============================== TOUR ============================== */
-.tour-btn {
-  margin-top: auto;
-  height: 40px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 12px;
-  background: var(--bg);
-  color: var(--ink-2);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.14s;
-}
-
-.tour-btn:hover {
-  border-color: var(--red);
-  color: var(--red);
-  background: var(--red-tint);
-}
-
-.tour {
-  position: fixed;
-  inset: 0;
-  z-index: 450;
-  pointer-events: none;
-}
-
-.tour__hole {
-  position: fixed;
-  border-radius: 14px;
-  box-shadow: 0 0 0 9999px rgba(11, 31, 53, 0.55);
-  outline: 2px solid var(--red);
-  transition: all 0.25s;
-}
-
-.tour__pop {
-  position: fixed;
-  width: 360px;
-  max-width: calc(100vw - 24px);
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: var(--sp-4);
-  box-shadow: var(--shadow-pop);
-  pointer-events: auto;
-}
-
-.tour__pop p {
-  margin: 6px 0 var(--sp-3);
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--ink-2);
-}
-
-.tour__btns {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
 /* ============================== LOGIN, GLOBE, MONEY & CALENDAR ============================== */
 .login {
   position: fixed;
@@ -6586,43 +6525,6 @@ td.bad { color: var(--red); font-weight: 600; }
   margin: 4px 0 8px;
 }
 
-.sc-list {
-  list-style: none;
-  padding: 0;
-  margin: 12px 0 0;
-  display: grid;
-  gap: 10px;
-}
-
-.sc-item {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 10px 12px;
-}
-
-.sc-item--waiting {
-  opacity: 0.55;
-}
-
-.sc-item__head {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  flex-wrap: wrap;
-  margin-bottom: 4px;
-}
-
-.sc-steps {
-  margin: 4px 0;
-  padding-left: 16px;
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.sc-steps .risk {
-  color: var(--red);
-}
-
 .chip--model {
   background: transparent;
   border: 1px solid var(--line);
@@ -6925,8 +6827,7 @@ img, svg, canvas { max-width: 100%; }
   .side-nav__item > span:not(.side-nav__count),
   .badge-new,
   .side-nav__sep,
-  .side-nav__group,
-  .tour-btn { display: none; }
+  .side-nav__group { display: none; }
   .side-nav__item { position: relative; justify-content: center; width: 44px; height: 44px; padding: 0; }
   .side-nav__item .side-nav__count {
     position: absolute;

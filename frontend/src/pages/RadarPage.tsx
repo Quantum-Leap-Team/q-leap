@@ -10,7 +10,6 @@ import {
   Info,
   Layers,
   MoreHorizontal,
-  Play,
   RefreshCw,
   RotateCcw,
   Search,
@@ -628,25 +627,6 @@ export const RadarPage: React.FC = () => {
               )}
 
               <div className="menu__sep" role="separator" />
-
-              <button
-                className="menu__item"
-                id="scenarioBtn"
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMoreMenuOpen(false);
-                  openDrawer({
-                    kind: "scenario",
-                    title: "Сценарий для эксперта",
-                  });
-                }}
-              >
-                <span className="menu__item-main">
-                  <Play size={15} aria-hidden="true" />
-                  Сценарий для эксперта
-                </span>
-              </button>
 
               <button
                 className="menu__item"

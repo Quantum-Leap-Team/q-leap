@@ -60,7 +60,6 @@ export interface DrawerState {
     | "company_info"
     | "notifications"
     | "bank_request"
-    | "scenario"
     | "counterparty"
     | "profile_refine"
     | "delivery";
@@ -163,8 +162,6 @@ interface AppState {
   chatOpen: boolean;
   chatWide: boolean;
   chatPendingQuestion: { text: string; autoSend: boolean } | null;
-  tourActive: boolean;
-  tourStep: number;
   toast: ToastState | null;
 
   // Actions
@@ -239,9 +236,6 @@ interface AppState {
   closeChat: () => void;
   toggleChatWide: () => void;
   clearChatPendingQuestion: () => void;
-  startTour: () => void;
-  stopTour: () => void;
-  setTourStep: (step: number) => void;
   showToast: (
     message: string,
     isError?: boolean,
@@ -372,8 +366,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   chatOpen: false,
   chatWide: false,
   chatPendingQuestion: null,
-  tourActive: false,
-  tourStep: 0,
   toast: null,
 
   setToken: (token) => {
@@ -708,10 +700,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   closeChat: () => set({ chatOpen: false }),
   toggleChatWide: () => set({ chatWide: !get().chatWide }),
   clearChatPendingQuestion: () => set({ chatPendingQuestion: null }),
-
-  startTour: () => set({ tourActive: true, tourStep: 0 }),
-  stopTour: () => set({ tourActive: false, tourStep: 0 }),
-  setTourStep: (tourStep) => set({ tourStep }),
 
   showToast: (message, isError = false, action) => {
     set({ toast: { message, isError, action } });

@@ -10,7 +10,6 @@ import {
   LayoutGrid,
   MessageSquare,
   Moon,
-  Play,
   Radar,
   Radio,
   Sun,
@@ -52,7 +51,6 @@ export const AppLayout: React.FC = () => {
   const pendingInsights = useAppStore((s) => s.pendingInsights);
   const radarHighCount = useAppStore((s) => s.radarHighCount);
   const openDrawer = useAppStore((s) => s.openDrawer);
-  const startTour = useAppStore((s) => s.startTour);
 
   const { data: pf } = useQuery({
     queryKey: ["portfolio-strip", period, demo],
@@ -403,15 +401,6 @@ export const AppLayout: React.FC = () => {
             <span>Качество и бюджет</span>
           </NavLink>
         </nav>
-
-        <button
-          className="tour-btn"
-          id="tourBtn"
-          type="button"
-          onClick={() => startTour()}
-        >
-          ▶ Тур по сервису
-        </button>
       </aside>
 
       <div className="main">
@@ -931,16 +920,6 @@ export const AppLayout: React.FC = () => {
                   : theme === "dark"
                   ? "тёмная"
                   : "светлая"}
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost btn--small"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  startTour();
-                }}
-              >
-                <Play size={14} aria-hidden="true" /> Тур по сервису
               </button>
             </div>
           </div>

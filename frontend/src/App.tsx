@@ -16,7 +16,6 @@ import { LoginModal } from "./components/Modals/LoginModal";
 import { GlobalDrawer } from "./components/Modals/GlobalDrawer";
 import {
   FloatingChat,
-  ServiceTourOverlay,
   ToastBanner,
 } from "./components/Modals/FloatingChatAndTour";
 import { HomePage } from "./pages/HomePage";
@@ -219,7 +218,6 @@ const AppShell: React.FC = () => {
       </Routes>
       <FloatingChat />
       <GlobalDrawer />
-      <ServiceTourOverlay />
       <ToastBanner />
     </>
   );
