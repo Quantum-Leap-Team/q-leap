@@ -219,6 +219,9 @@ def standardize(sims: dict[str, float]) -> dict[str, dict]:
     if len(vals) < MIN_POOL or float(vals.std()) < 1e-9:
         return {}
     mean, std = float(vals.mean()), float(vals.std())
-    order = vals.argsort().argsort() / (len(vals) - 1)
+    ordered = np.sort(vals)
+    left = ordered.searchsorted(vals, side="left")
+    right = ordered.searchsorted(vals, side="right")
+    order = (left + right - 1) / (2 * (len(vals) - 1))
     return {k: {"sim": s, "z": (s - mean) / std, "pct": float(p)}
             for (k, s), p in zip(sims.items(), order)}

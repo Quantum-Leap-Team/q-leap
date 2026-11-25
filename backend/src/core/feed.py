@@ -11,9 +11,11 @@ from collections import Counter, OrderedDict
 from typing import Optional
 
 from .context import build_context
+from .dedup import WINDOW_H, facts_conflict
+from .events import parse_date
 from .news_service import REFRESH_STATUS, all_events, is_noise
 from .periods import counts as period_counts, in_window, now_utc
-from .ranking import rank_events
+from .ranking import DIVERSITY_MAX_GAP, diversify, rank_events, relevance_order
 from .risk import assess as assess_risk
 from .taxonomy import FACTORS, ROLE_LENSES
 from .triage_store import importance_for
@@ -45,6 +47,10 @@ _FOREIGN_ENTITIES = (
     "великобрит", "британи", "япон", "кита", "кнр", "инди", "казахстан", "беларус",
 )
 _CBR_RATE_MARKERS = ("ключев", "набиуллин", "совета директор", "денежно-кредит", "ставк")
+_CBR_DECISION = re.compile(
+    r"(?:решени\w* (?:сохранить|снизить|повысить)|сохранил\w*|снизил\w*|повысил\w*|оставил\w*)"
+    r"\s+ключев\w* ставк", re.IGNORECASE,
+)
 
 
 def _story_tokens(title: str) -> set[str]:
@@ -111,6 +117,7 @@ def _attach_living_stories(selected: list[dict], max_timeline: int = 5) -> tuple
             _foreign_tags(title),
             bool(ev.get("is_synthetic")),
             _is_cbr_rate_story(title, fset),
+            parse_date(ev.get("published")),
         ))
 
     used = [False] * len(selected)
@@ -121,13 +128,16 @@ def _attach_living_stories(selected: list[dict], max_timeline: int = 5) -> tuple
         if used[i]:
             continue
         used[i] = True
-        f_i, fset_i, tok_i, anc_i, for_i, syn_i, cbr_i = meta[i]
+        f_i, _, tok_i, anc_i, for_i, syn_i, cbr_i, date_i = meta[i]
         group = [(i, head)]
-        if f_i or cbr_i:
+        if date_i and (f_i or cbr_i) and head["relevance"] >= WEAK_RELEVANCE:
             for j in range(i + 1, len(selected)):
                 if used[j]:
                     continue
-                f_j, fset_j, tok_j, anc_j, for_j, syn_j, cbr_j = meta[j]
+                f_j, fset_j, tok_j, anc_j, for_j, syn_j, cbr_j, date_j = meta[j]
+                if (not date_j or abs((date_i - date_j).total_seconds()) > WINDOW_H * 3600
+                        or selected[j]["relevance"] < WEAK_RELEVANCE):
+                    continue
                 # 1. Никогда не смешиваем демо-сценарии и реальные новости
                 if syn_i != syn_j:
                     continue
@@ -152,11 +162,25 @@ def _attach_living_stories(selected: list[dict], max_timeline: int = 5) -> tuple
                         same_story = True
 
                 if same_story:
+                    other_event = selected[j]["event"]
+                    different_decisions = cbr_i and cbr_j and all(
+                        _CBR_DECISION.search(item.get("title", "")) for item in (head["event"], other_event)
+                    )
+                    if (not (cbr_i and cbr_j) or different_decisions) and facts_conflict(head["event"], other_event):
+                        continue
                     used[j] = True
                     group.append((j, selected[j]))
 
         if len(group) > 1:
             merged_count += len(group) - 1
+            if cbr_i:
+                lead_index, head = next(
+                    ((idx, item) for idx, item in group
+                     if str(item["event"].get("source") or "").startswith("cbr")
+                     and _CBR_DECISION.search(item["event"].get("title", ""))),
+                    (i, head),
+                )
+                tok_i = meta[lead_index][2]
             ordered = sorted(
                 group,
                 key=lambda pair: str((pair[1].get("event") or {}).get("published") or ""),
@@ -165,20 +189,21 @@ def _attach_living_stories(selected: list[dict], max_timeline: int = 5) -> tuple
 
             # Убираем почти идентичные пересказы одного и того же факта внутри таймлайна
             distinct: list[dict] = []
-            seen_toks: list[set[str]] = []
+            seen: list[tuple[set[str], dict]] = [(tok_i, head["event"])]
             head_id = head["event"]["id"]
             for idx_item, it in ordered:
                 it_toks = meta[idx_item][2]
                 is_near_dup = False
                 if it["event"]["id"] != head_id:
-                    for prev_toks in seen_toks:
+                    for prev_toks, prev_event in seen:
                         u = it_toks | prev_toks
-                        if u and (len(it_toks & prev_toks) / len(u)) >= 0.55:
+                        if u and (len(it_toks & prev_toks) / len(u)) >= 0.55 and not facts_conflict(it["event"], prev_event):
                             is_near_dup = True
                             break
                 if not is_near_dup:
                     distinct.append(it)
-                    seen_toks.append(it_toks)
+                    if it["event"]["id"] != head_id:
+                        seen.append((it_toks, it["event"]))
 
             other = [it for it in distinct if it["event"]["id"] != head_id]
             if other:
@@ -237,7 +262,8 @@ def company_feed(
     all_ev = all_events(include_demo=demo)
     now = now_utc()
     events = in_window(all_ev, period, now)
-    ranked_all = rank_events(ctx, events, now=now if period != "all" else None, feedback_prefs=feedback_prefs)
+    ranked_all = rank_events(ctx, events, now=now if period != "all" else None, feedback_prefs=feedback_prefs,
+                             diverse=False)
 
     # Серверный финальный отбор: отсекаем скрытые события и слабый фон (< WEAK_RELEVANCE) на бэкенде,
     # а не только в браузере, чтобы API, сводки и интерфейс видели единую выборку.
@@ -257,7 +283,9 @@ def company_feed(
     stories_merged = 0
     if collapse_stories:
         selected, stories_merged = _attach_living_stories(selected)
+        selected.sort(key=relevance_order)
 
+    selected = diversify(selected)
     for i, item in enumerate(selected, 1):
         item["rank"] = i
 
@@ -272,7 +300,7 @@ def company_feed(
         "period": period,
         "period_counts": period_counts(all_ev, now),
         "sources": [{"name": k, "count": v} for k, v in src.most_common(12)],
-        "risk": assess_risk(ranked_all, period, events, now),
+        "risk": assess_risk([x for x in ranked_all if x["event"]["id"] not in hidden_ids], period, events, now),
         "refresh": REFRESH_STATUS,
         "selection": {
             "server_side": True,
@@ -314,11 +342,21 @@ def invalidate_portfolio_cache() -> None:
         _PF_CACHE.clear()
 
 
-def portfolio_feed(login: str, companies: list[dict], role: str, period: str, demo: bool = True, limit: int = 40) -> dict:
+def portfolio_feed(
+    login: str, companies: list[dict], role: str, period: str, demo: bool = True, limit: int = 40,
+    *, feedback_by_company: Optional[dict[str, dict]] = None,
+) -> dict:
     """Сводная лента по компаниям пользователя: одно событие — один раз, с перечнем затронутых компаний."""
     events = in_window(all_events(include_demo=demo), period, now := now_utc())
+    feedback_by_company = feedback_by_company or {}
+    feedback_key = tuple(
+        (uid, frozenset(prefs.get("event_multipliers", {}).items()),
+         frozenset(prefs.get("factor_multipliers", {}).items()))
+        for uid, prefs in feedback_by_company.items()
+    )
     # 7 компаний × ранжирование ≈ 1,5 с: результат кешируем до обновления новостей (и не дольше 5 минут)
-    ckey = (login, role, period, demo, limit, len(events), max((e.get("id") or "" for e in events), default=""))
+    ckey = (login, role, period, demo, limit, tuple(c["id"] for c in companies), feedback_key,
+            len(events), max((e.get("id") or "" for e in events), default=""))
     with _PF_CACHE_LOCK:
         hit = _PF_CACHE.get(ckey)
         if hit and time.time() - hit[0] < 300:
@@ -327,7 +365,8 @@ def portfolio_feed(login: str, companies: list[dict], role: str, period: str, de
     by_event: dict[str, dict] = {}
     summary = []
     for c in companies:
-        ranked = rank_events(build_context(c["id"], role=role), events, now=now if period != "all" else None)
+        ranked = rank_events(build_context(c["id"], role=role), events, now=now if period != "all" else None,
+                             feedback_prefs=feedback_by_company.get(c["id"]))
         rel = [x for x in ranked if x["relevance"] >= WEAK_RELEVANCE]
         r = assess_risk(ranked, period, events, now)
         summary.append({"id": c["id"], "label": c.get("demo_label") or c.get("okved"), "role": role,
@@ -337,16 +376,27 @@ def portfolio_feed(login: str, companies: list[dict], role: str, period: str, de
             ev = x["event"]
             g = by_event.setdefault(ev["id"], {"event": {k: ev.get(k) for k in PORTFOLIO_EVENT_FIELDS}, "companies": []})
             g["companies"].append({"id": c["id"], "label": summary[-1]["label"], "role": role,
-                                   "relevance": x["relevance"], "impact": x["impact"]})
+                                   "relevance": x["relevance"], "relevance_tier": x["relevance_tier"],
+                                   "feedback_factor": x["score_breakdown"]["feedback_factor"],
+                                   "impact": x["impact"]})
     items = []
     for g in by_event.values():
-        cs = sorted(g["companies"], key=lambda z: -z["relevance"])
+        cs = sorted(g["companies"], key=lambda z: (-z["relevance_tier"], -z["relevance"], -z["feedback_factor"]))
         strong = [z for z in cs if z["relevance"] >= STRONG_RELEVANCE]
         sharp = [z for z in cs if z["relevance"] >= 60]
         worst = next((z["impact"] for z in cs if z["impact"] in ("risk", "mixed")), cs[0]["impact"])
         items.append({**g, "companies": cs, "relevance": cs[0]["relevance"], "impact": worst,
+                      "relevance_tier": cs[0]["relevance_tier"],
                       "strong": len(strong), "rank": cs[0]["relevance"] + 4 * max(0, len(sharp) - 1)})
-    items.sort(key=lambda z: -z["rank"])
+    def portfolio_order(item: dict) -> tuple:
+        relevance = item["relevance"]
+        adjustment = relevance * (item["companies"][0]["feedback_factor"] - 1)
+        half_gap = DIVERSITY_MAX_GAP / 2
+        priority = relevance + max(-half_gap, min(half_gap, adjustment))
+        return -item["relevance_tier"], -priority, -relevance, -item["rank"]
+
+    # Оценки меняют порядок сопоставимых карточек, сохраняя уровни релевантности.
+    items.sort(key=portfolio_order)
     # индикатор по портфелю: худшая компания задаёт уровень, как в светофоре риска
     worst = max(summary, key=lambda z: z["risk"]["index"])["risk"] if summary else None
     out = {"period": period, "companies": summary, "total": len(items), "risk": worst,
@@ -387,6 +437,8 @@ def portfolio_matrix(
     demo: bool = True,
     max_events: int = 8,
     max_factors: int = 7,
+    *,
+    feedback_by_company: Optional[dict[str, dict]] = None,
 ) -> dict:
     """
     Матрица рисков холдинга (AlphaSense Generative Grid / Hebbia Matrix style):
@@ -395,13 +447,12 @@ def portfolio_matrix(
     """
     now = now_utc()
     events = in_window(all_events(include_demo=demo), period, now)
-    pf = portfolio_feed(login, companies, role, period, demo=demo, limit=max(20, max_events * 2))
+    feedback_by_company = feedback_by_company or {}
+    pf = portfolio_feed(login, companies, role, period, demo=demo, limit=max(20, max_events * 2),
+                        feedback_by_company=feedback_by_company)
 
     # Топ-события холдинга (приоритет тем, что задевают несколько компаний)
-    top_events_raw = sorted(
-        pf["items"],
-        key=lambda x: (-int(x.get("strong", 0) >= 2), -x.get("rank", 0)),
-    )[:max_events]
+    top_events_raw = pf["items"][:max_events]
     top_event_ids = [x["event"]["id"] for x in top_events_raw]
 
     ctx_by_cid: dict[str, dict] = {}
@@ -412,7 +463,8 @@ def portfolio_matrix(
         cid = c["id"]
         ctx = build_context(cid, role=role)
         ctx_by_cid[cid] = ctx
-        ranked = rank_events(ctx, events, now=now if period != "all" else None)
+        ranked = rank_events(ctx, events, now=now if period != "all" else None,
+                             feedback_prefs=feedback_by_company.get(cid))
         rel = [x for x in ranked if x["relevance"] >= WEAK_RELEVANCE]
         ranked_by_cid[cid] = rel
         for x in rel:

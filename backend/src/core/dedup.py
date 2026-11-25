@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from typing import Optional
+from urllib.parse import parse_qsl, urlsplit
 
 from .events import parse_date
 from .research import _tokens
@@ -62,7 +63,7 @@ def _numbers(sig: set[str]) -> set[str]:
 def _conflict(a: dict, b: dict, sa: set[str], sb: set[str]) -> bool:
     """Заголовки похожи, но описывают разное: разные числа или отрицание только в одном."""
     na, nb = _numbers(sa), _numbers(sb)
-    if na and nb and not na & nb:
+    if na and nb and not (na <= nb or nb <= na):
         return True
     return bool(NEGATION.search(a.get("title", ""))) != bool(NEGATION.search(b.get("title", "")))
 
@@ -77,8 +78,36 @@ def _rank(card: dict) -> tuple:
     return (0 if official else 1, d)
 
 
-def _same_story(c: dict, h: dict, sigs: dict, facs: dict, nums: dict) -> bool:
+def _article_url(card: dict) -> Optional[tuple]:
+    if card.get("kind") != "rss" or not card.get("link"):
+        return None
+    try:
+        url = urlsplit(card["link"])
+    except ValueError:
+        return None
+    path = url.path.rstrip("/")
+    query = tuple(sorted((k, v) for k, v in parse_qsl(url.query, keep_blank_values=True)
+                         if not k.lower().startswith("utm_") and k.lower() not in {"fbclid", "gclid", "yclid"}))
+    if url.scheme not in ("http", "https") or not url.hostname or not (path or query):
+        return None
+    return url.hostname, path, query
+
+
+def facts_conflict(a: dict, b: dict) -> bool:
+    return _conflict(a, b, _sig(a), _sig(b))
+
+
+def _same_story(c: dict, h: dict, sigs: dict, facs: dict, nums: dict, same_url: bool = False) -> bool:
     j = _jacc(sigs[c["id"]], sigs[h["id"]])
+    if not same_url and j < LEXICAL_SEMANTIC:
+        return False
+    if _conflict(c, h, sigs[c["id"]], sigs[h["id"]]):
+        return False
+    sc, sh = set(c.get("countries") or []), set(h.get("countries") or [])
+    if sc and sh and not sc & sh:
+        return False
+    if same_url:
+        return True
     common_factor = bool(facs[c["id"]] & facs[h["id"]])
     if j >= LEXICAL_SAME or (j >= LEXICAL_FACTS and common_factor and nums[c["id"]] & nums[h["id"]]):
         return True
@@ -96,6 +125,7 @@ def cluster(cards: list[dict]) -> None:
     sigs = {c["id"]: _sig(c) for c in pool}
     facs = {c["id"]: {f["factor"] for f in c.get("factors", [])} for c in pool}
     nums = {c["id"]: set(c.get("numbers", [])) for c in pool}
+    urls = {c["id"]: _article_url(c) for c in pool}
     heads: list[dict] = []
     for c in sorted(pool, key=_rank):
         dc = parse_date(c.get("published"))
@@ -104,7 +134,8 @@ def cluster(cards: list[dict]) -> None:
             dh = parse_date(h.get("published"))
             if dc and dh and abs((dc - dh).total_seconds()) > WINDOW_H * 3600:
                 continue
-            if _same_story(c, h, sigs, facs, nums) and not _conflict(c, h, sigs[c["id"]], sigs[h["id"]]):
+            same_url = bool(urls[c["id"]] and urls[c["id"]] == urls[h["id"]])
+            if _same_story(c, h, sigs, facs, nums, same_url):
                 match = h
                 break
         if match is None:
@@ -113,11 +144,6 @@ def cluster(cards: list[dict]) -> None:
             c["duplicate_of"] = match["id"]
             match["also_reported_by"].append({"id": c["id"], "source_tag": c.get("source_tag"),
                                               "title": c.get("title"), "link": c.get("link")})
-    for h in heads:
-        n = len(h["also_reported_by"])
-        if n:
-            # Широко освещаемое событие чуть важнее — но не перекрывает специфичность для компании.
-            h["importance"] = round(min(1.0, h.get("importance", 0.5) + 0.04 * min(n, 4)), 2)
 
 
 def find_duplicate(card: dict, pool: list[dict]) -> Optional[dict]:
@@ -127,10 +153,11 @@ def find_duplicate(card: dict, pool: list[dict]) -> Optional[dict]:
     sigs = {c["id"]: _sig(c) for c in heads + [card]}
     facs = {c["id"]: {f["factor"] for f in c.get("factors", [])} for c in heads + [card]}
     nums = {c["id"]: set(c.get("numbers", [])) for c in heads + [card]}
+    url = _article_url(card)
     for h in sorted(heads, key=_rank):
         dh = parse_date(h.get("published"))
         if dc and dh and abs((dc - dh).total_seconds()) > WINDOW_H * 3600:
             continue
-        if _same_story(card, h, sigs, facs, nums) and not _conflict(card, h, sigs[card["id"]], sigs[h["id"]]):
+        if _same_story(card, h, sigs, facs, nums, bool(url and url == _article_url(h))):
             return h
     return None

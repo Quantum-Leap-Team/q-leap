@@ -247,6 +247,34 @@ class DeduplicationTests(unittest.TestCase):
         cluster(cs)
         self.assertFalse(any(c.get("duplicate_of") for c in cs))
 
+    def test_tracking_urls_are_merged_but_article_ids_and_metrics_are_preserved(self):
+        from backend.src.core.dedup import cluster, find_duplicate
+
+        first, repost, independent = self.cards("Минфин представил проект бюджета",
+                                                 "Кабмин обсудил расходы следующего года",
+                                                 "Комитет утвердил текст законопроекта")
+        first["link"] = "https://example.org/news?id=31&utm_source=rss"
+        repost["link"] = "https://example.org/news/?utm_medium=feed&id=31#content"
+        independent["link"] = "https://example.org/news?id=32"
+        self.assertIs(find_duplicate(repost, [first]), first)
+        cluster([first, repost, independent])
+        self.assertEqual(repost["duplicate_of"], first["id"])
+        self.assertNotIn("duplicate_of", independent)
+
+        first, changed = self.cards("ЦБ снизил ключевую ставку с 18% до 16%",
+                                    "ЦБ снизил ключевую ставку с 17% до 16%")
+        cluster([first, changed])
+        self.assertNotIn("duplicate_of", changed)
+
+    def test_common_market_page_is_not_an_article_identity(self):
+        from backend.src.core.dedup import cluster
+
+        first, second = self.cards("Оборот торговли облигациями", "Рынок фьючерсов закрылся ростом")
+        for card in (first, second):
+            card.update(kind="market", link="https://example.org/data/market")
+        cluster([first, second])
+        self.assertNotIn("duplicate_of", second)
+
     def test_paraphrase_is_merged_only_with_close_vectors(self):
         import numpy as np
         from backend.src.core import semantic

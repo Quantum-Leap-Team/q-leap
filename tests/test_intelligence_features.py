@@ -358,6 +358,10 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
         self.assertEqual(m_noisy, 0)
         self.assertEqual(len(g_noisy), 6)
 
+        older_decision = {**noisy[0], "event": {**noisy[0]["event"], "id": "prior_cbr",
+                                               "published": "2026-09-11T10:30:00"}}
+        self.assertEqual(_attach_living_stories([noisy[0], older_decision])[1], 0)
+
     def test_taxonomy_upgrades_domains_cyber_compliance_fuel_and_countries(self):
         from backend.src.core.events import classify
         from backend.src.core.ranking import score_event
