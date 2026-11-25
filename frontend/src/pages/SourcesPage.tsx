@@ -42,7 +42,7 @@ export const SourcesPage: React.FC = () => {
   }
 
   const r = d.refresh || {};
-  const when = (t?: string) =>
+  const when = (t?: string | null) =>
     t ? String(t).replace("T", " ").slice(5, 16) : "—";
   const num = (v?: number | null) => (v == null ? "—" : v);
   const active = d.items.filter((x) => x.enabled);
@@ -155,6 +155,13 @@ export const SourcesPage: React.FC = () => {
                       <td className={cls}>
                         {label}
                         {note && <div className="small muted">{note}</div>}
+                        {x.fallback && <div className="small muted">Резервная лента</div>}
+                        {x.status === "error" && x.last_success_at && (
+                          <div className="small muted">Последний успешный ответ {when(x.last_success_at)}</div>
+                        )}
+                        {x.latest_published && (
+                          <div className="small muted">Последняя новость {when(x.latest_published)} UTC</div>
+                        )}
                       </td>
                       <td>{when(x.polled_at)}</td>
                       <td>{num(x.received)}</td>

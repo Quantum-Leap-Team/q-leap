@@ -227,6 +227,60 @@ class FeedParsingTests(unittest.TestCase):
         self.assertTrue(rp.FEED_HEALTH["minpromtorg"]["ok"])
         self.assertNotIn("error", rp.FEED_HEALTH["minpromtorg"])
 
+    def test_transient_errors_retry_then_use_published_fallback(self):
+        from unittest import mock
+        import requests
+        from backend.src.news import rss_parser as rp
+
+        cfg = rp.RSS_FEEDS["cnews"]
+        failed = mock.Mock(status_code=503, headers={})
+        success = mock.Mock(status_code=200, content=NPA_RSS)
+        with mock.patch("requests.get", side_effect=[requests.Timeout(), failed, success]) as get, \
+                mock.patch.object(rp.time, "sleep") as delay, mock.patch("builtins.print"):
+            items = rp.parse_one_feed("cnews", cfg)
+        self.assertEqual(len(items), 1)
+        self.assertEqual([call.args[0] for call in get.call_args_list], [cfg["url"], cfg["url"], cfg["alt"][0]])
+        delay.assert_called_once_with(1)
+        self.assertTrue(rp.FEED_HEALTH["cnews"]["fallback"])
+
+    def test_http_restrictions_do_not_retry_same_host(self):
+        from unittest import mock
+        from backend.src.news import rss_parser as rp
+
+        for status, headers in [(403, {}), (429, {"Retry-After": "120"}), (503, {"Retry-After": "120"})]:
+            with self.subTest(status=status), \
+                    mock.patch("requests.get", return_value=mock.Mock(status_code=status, headers=headers)) as get, \
+                    mock.patch("builtins.print"):
+                self.assertEqual(rp.parse_one_feed("ria", rp.RSS_FEEDS["ria"]), [])
+                get.assert_called_once()
+                self.assertEqual(rp.FEED_HEALTH["ria"]["error"], f"HTTP {status}")
+
+    def test_failed_poll_keeps_cached_feed_and_last_success_in_health(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from backend.src.news import rss_parser as rp
+
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            health_path = base / "feed_health.json"
+            good = mock.Mock(status_code=200, content=NPA_RSS)
+            unavailable = mock.Mock(status_code=403, headers={})
+            with mock.patch.multiple(rp, NEWS_CACHE_DIR=base, FEED_HEALTH_FILE=health_path,
+                                     NEWS_ARCHIVE=base / "archive.jsonl", FEED_HEALTH={}), \
+                    mock.patch("requests.get", side_effect=[good, unavailable]), mock.patch("builtins.print"):
+                rp.fetch_all_feeds(["regulation"])
+                before = json.loads(health_path.read_text())["regulation"]
+                cache = (base / "feed_regulation.json").read_bytes()
+                self.assertEqual(rp.fetch_all_feeds(["regulation"]), [])
+                after = json.loads(health_path.read_text())["regulation"]
+                self.assertEqual((base / "feed_regulation.json").read_bytes(), cache)
+            self.assertFalse(after["ok"])
+            self.assertEqual(after["error"], "HTTP 403")
+            self.assertEqual(after["last_success_at"], before["last_success_at"])
+            self.assertEqual(after["latest_published"], "2026-11-07T00:00:00")
+
 
 class DeduplicationTests(unittest.TestCase):
     @staticmethod

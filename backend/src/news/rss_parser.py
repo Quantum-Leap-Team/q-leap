@@ -30,8 +30,10 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 import feedparser
+import requests
 
 from ..repositories.file_store import atomic_write_json
 
@@ -188,7 +190,8 @@ RSS_FEEDS = {
     "vedomosti_agro": _feed(f"{_VED}/rss/rubric/business/agriculture", "Ведомости", "media", "Ведомости — агробизнес",
                             home=_VED),
     "cnews": _feed("https://www.cnews.ru/inc/rss/news.xml", "CNews", "media", "CNews — ИТ-рынок",
-                   home="https://www.cnews.ru"),
+                   home="https://www.cnews.ru",
+                   alt=["https://www.cnews.ru/inc/rss/news_line.xml"]),
     "stroygaz": _feed("https://www.stroygaz.ru/rss/", "Строительная газета", "media", home="https://www.stroygaz.ru"),
     # ---- Мировые (англоязычные): для ВЭД — Китай и ОАЭ. Выключены: правила классификатора русскоязычные,
     # включать вместе с LLM-переводом заголовка (QLEAP_ENABLED_FEEDS=scmp_economy,...) ----
@@ -266,6 +269,20 @@ def _npa_entry(title: str, summary: str, published: Optional[str]) -> tuple[str,
     return " ".join(title.split()), " ".join(summary.split()), published
 
 
+def _download_feed(url: str, timeout: int) -> requests.Response:
+    try:
+        response = requests.get(url, timeout=timeout, headers=HEADERS)
+    except requests.exceptions.SSLError:
+        raise
+    except (requests.ConnectionError, requests.Timeout):
+        pass
+    else:
+        if response.status_code < 500 or response.headers.get("Retry-After"):
+            return response
+    time.sleep(1)
+    return requests.get(url, timeout=timeout, headers=HEADERS)
+
+
 def parse_one_feed(
     source_id: str, feed_config: dict, timeout: int = 15, *, max_entries: int | None = 30
 ) -> list[NewsItem]:
@@ -274,25 +291,26 @@ def parse_one_feed(
     category = feed_config["category"]
     items: list[NewsItem] = []
 
-    # feedparser сам делает HTTP-запрос без таймаута, поэтому скачиваем requests'ом.
-    import requests
-
     parsed, error = None, None
+    stop_hosts: set[str | None] = set()
     t0 = time.time()
     health = {"polled_at": datetime.now().isoformat(timespec="seconds"), "ok": False}
     for url in [feed_config["url"]] + list(feed_config.get("alt", [])):
+        host = urlsplit(url).hostname
+        if host in stop_hosts:
+            continue
         try:
-            r = requests.get(url, timeout=feed_config.get("timeout", timeout), headers=HEADERS, allow_redirects=True)
-            if r.status_code >= 500:  # временный сбой сайта — одна повторная попытка
-                time.sleep(1)
-                r = requests.get(url, timeout=feed_config.get("timeout", timeout), headers=HEADERS, allow_redirects=True)
+            r = _download_feed(url, feed_config.get("timeout", timeout))
             if r.status_code != 200:
                 error = f"HTTP {r.status_code}"
+                if r.status_code in (401, 403, 429) or (r.status_code == 503 and r.headers.get("Retry-After")):
+                    stop_hosts.add(host)
                 print(f"  [{source_id}] {error}: {url}")
                 continue
             candidate = _parse_feed(r.content)
             if candidate.entries:
                 parsed = candidate
+                health["fallback"] = url != feed_config["url"]
                 break
             error = "пустой фид"
             print(f"  [{source_id}] пустой фид: {url}")
@@ -364,6 +382,11 @@ def parse_one_feed(
             continue
 
     health.update(ok=True, received=len(items) + offtopic, offtopic=offtopic, parse_errors=parse_errors)
+    health["last_success_at"] = health["polled_at"]
+    health["latest_published"] = max(
+        (item.published for item in items if item.published and re.match(r"^\d{4}-\d{2}-\d{2}", item.published)),
+        default=None,
+    )
     print(f"  [{source_id}] OK: {len(items)} новостей" + (f" (ошибок разбора: {parse_errors})" if parse_errors else ""))
     return items
 
@@ -374,6 +397,7 @@ def fetch_all_feeds(sources: Optional[list[str]] = None) -> list[NewsItem]:
     targets = sources or [k for k in RSS_FEEDS if feed_enabled(k)]
 
     all_items: list[NewsItem] = []
+    previous_health = load_feed_health()
     FEED_HEALTH.clear()
     print(f"\n=== Загрузка RSS из {len(targets)} источников ===\n")
     from concurrent.futures import ThreadPoolExecutor
@@ -382,12 +406,19 @@ def fetch_all_feeds(sources: Optional[list[str]] = None) -> list[NewsItem]:
         results = list(pool.map(lambda sid: (sid, parse_one_feed(sid, RSS_FEEDS[sid])), known))
     for sid, items in results:
         all_items.extend(items)
+        status = FEED_HEALTH[sid]
+        previous = previous_health.get(sid)
+        if not status["ok"] and isinstance(previous, dict):
+            status["last_success_at"] = previous.get("last_success_at") or (
+                previous.get("polled_at") if previous.get("ok") else None
+            )
+            status["latest_published"] = previous.get("latest_published")
         # Атомарный кеш отдельно по каждому источнику (ошибки записи не подавляются).
         if items:
             cache_path = NEWS_CACHE_DIR / f"feed_{sid}.json"
             atomic_write_json(cache_path, [it.to_dict() for it in items], indent=2)
 
-    atomic_write_json(FEED_HEALTH_FILE, FEED_HEALTH, indent=1)
+    atomic_write_json(FEED_HEALTH_FILE, {**previous_health, **FEED_HEALTH}, indent=1)
     # Общий файл со всеми новостями. Если сеть недоступна — старый кеш не затираем.
     all_path = NEWS_CACHE_DIR / "all_news.json"
     if not all_items:
