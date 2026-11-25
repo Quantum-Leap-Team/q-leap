@@ -728,6 +728,7 @@ export interface AssistSourceItem {
   n: number;
   title: string;
   quote: string;
+  type?: string;
   source?: string;
   date?: string;
   event_id?: string;
