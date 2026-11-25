@@ -119,10 +119,13 @@ export const SourcesPage: React.FC = () => {
               </thead>
               <tbody>
                 {list.map((x) => {
+                  const accessDenied = x.status === "error" && /^HTTP (401|403)$/.test(x.error || "");
                   const [cls, label] =
                     SRC_STATUS[x.status] || SRC_STATUS.wait;
                   const note =
-                    x.status === "error"
+                    accessDenied
+                      ? `${x.error}: источник запретил доступ. Требуется разрешение издателя.`
+                      : x.status === "error"
                       ? x.error
                       : x.status === "off"
                       ? x.off_reason || "не ответил при проверке"
@@ -153,7 +156,7 @@ export const SourcesPage: React.FC = () => {
                         <span className="small muted">{x.id}</span>
                       </td>
                       <td className={cls}>
-                        {label}
+                        {accessDenied ? "Доступ запрещён" : label}
                         {note && <div className="small muted">{note}</div>}
                         {x.fallback && <div className="small muted">Резервная лента</div>}
                         {x.status === "error" && x.last_success_at && (
