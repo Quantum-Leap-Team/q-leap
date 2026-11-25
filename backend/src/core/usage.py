@@ -16,6 +16,8 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as insert_postgresql
+from sqlalchemy.dialects.sqlite import insert as insert_sqlite
 
 from ..db.engine import session
 from ..db.models import Feedback, UsageEvent
@@ -28,16 +30,21 @@ USAGE_KINDS = {"page", "insight_open", "brief_open", "hide", "pdf", "ask", "noti
 # Ограниченный потокобезопасный LRU-кеш предпочтений компании по обратной связи (max 512 компаний, TTL 60 с).
 _FB_CACHE_MAX = 512
 _FB_CACHE_TTL_SEC = 60.0
-_FB_CACHE: OrderedDict[str, tuple[float, dict]] = OrderedDict()
+_FB_CACHE: OrderedDict[tuple[str, int, bool], tuple[float, dict]] = OrderedDict()
 _FB_LOCK = threading.Lock()
+_FB_GENERATION = 0
 
 
 def invalidate_feedback_cache(company_id: Optional[str] = None) -> None:
+    global _FB_GENERATION
     with _FB_LOCK:
+        _FB_GENERATION += 1
         if company_id is None:
             _FB_CACHE.clear()
         else:
-            _FB_CACHE.pop(company_id, None)
+            for key in list(_FB_CACHE):
+                if key[0] == company_id:
+                    _FB_CACHE.pop(key)
 
 
 def _ts(r) -> str:
@@ -53,13 +60,26 @@ async def record_usage(user: str, event: dict) -> None:
         invalidate_feedback_cache(event.get("company_id"))
 
 
-async def record_feedback(feedback: dict) -> None:
+async def feedback_rating(login: str, insight_id: str) -> int | None:
     async with session() as s:
-        s.add(Feedback(ts=datetime.now().replace(microsecond=0), **feedback))
+        return await s.scalar(select(Feedback.rating).where(
+            Feedback.voter_login == login, Feedback.insight_id == insight_id
+        ))
+
+
+async def record_feedback(login: str, feedback: dict) -> None:
+    async with session() as s:
+        insert = insert_sqlite if s.get_bind().dialect.name == "sqlite" else insert_postgresql
+        vote = insert(Feedback).values(voter_login=login, ts=datetime.now(), **feedback)
+        await s.execute(vote.on_conflict_do_update(
+            index_elements=[Feedback.voter_login, Feedback.insight_id],
+            set_={key: getattr(vote.excluded, key) for key in ("rating", "ts", "section", "comment")},
+            where=Feedback.rating != vote.excluded.rating,
+        ))
     invalidate_feedback_cache(feedback.get("company_id"))
 
 
-async def load_feedback_adjustments(company_id: str, days: int = 90) -> dict:
+async def load_feedback_adjustments(company_id: str, days: int = 90, *, include_hides: bool = True) -> dict:
     """Агрегирует обратную связь и скрытия компании для учёта в серверном скоринге ленты.
 
     Возвращает:
@@ -68,11 +88,13 @@ async def load_feedback_adjustments(company_id: str, days: int = 90) -> dict:
       * `factor_multipliers`: dict[str, float] — мягкий сдвиг [0.75..1.15] по факторам из истории оценок;
       * `samples`: int — сколько сигналов обратной связи учтено.
     """
-    now_ts = time.time()
+    now_ts = time.monotonic()
+    cache_key = (company_id, days, include_hides)
     with _FB_LOCK:
-        hit = _FB_CACHE.get(company_id)
+        generation = _FB_GENERATION
+        hit = _FB_CACHE.get(cache_key)
         if hit and now_ts - hit[0] < _FB_CACHE_TTL_SEC:
-            _FB_CACHE.move_to_end(company_id)
+            _FB_CACHE.move_to_end(cache_key)
             return hit[1]
 
     since_dt = datetime.now() - timedelta(days=days)
@@ -83,30 +105,31 @@ async def load_feedback_adjustments(company_id: str, days: int = 90) -> dict:
             fb_rows = list(
                 (
                     await s.scalars(
-                        select(Feedback).where(Feedback.company_id == company_id, Feedback.ts >= since_dt)
+                        select(Feedback).where(
+                            Feedback.company_id == company_id,
+                            Feedback.ts >= since_dt,
+                            Feedback.voter_login.is_not(None),
+                        ).order_by(Feedback.ts, Feedback.id)
                     )
                 ).all()
             )
-            hide_rows = list(
-                (
-                    await s.scalars(
-                        select(UsageEvent).where(
-                            UsageEvent.company_id == company_id,
-                            UsageEvent.kind == "hide",
-                            UsageEvent.ts >= since_dt,
-                        )
-                    )
-                ).all()
-            )
+            if include_hides:
+                hide_rows = list((await s.scalars(select(UsageEvent).where(
+                    UsageEvent.company_id == company_id,
+                    UsageEvent.kind == "hide",
+                    UsageEvent.ts >= since_dt,
+                ))).all())
     except Exception as exc:
         logger.warning("Не удалось загрузить обратную связь для скоринга %s: %s", company_id, exc)
         return {"hidden_events": set(), "event_multipliers": {}, "factor_multipliers": {}, "samples": 0}
 
     hidden_events = {r.event_id for r in hide_rows if r.event_id}
     event_scores: dict[str, int] = defaultdict(int)
-    for r in fb_rows:
-        if r.event_id and r.rating:
-            event_scores[r.event_id] += int(r.rating)
+    # Один пользователь может открыть разные версии разбора одного события.
+    # В ленту от него поступает последний подтверждённый сигнал по событию.
+    latest = {(r.voter_login, r.event_id): r.rating for r in fb_rows if r.event_id}
+    for (_, event_id), rating in latest.items():
+        event_scores[event_id] += rating
 
     event_multipliers: dict[str, float] = {}
     for eid, net in event_scores.items():
@@ -143,19 +166,22 @@ async def load_feedback_adjustments(company_id: str, days: int = 90) -> dict:
         "hidden_events": hidden_events,
         "event_multipliers": event_multipliers,
         "factor_multipliers": factor_multipliers,
-        "samples": len(fb_rows) + len(hide_rows),
+        "samples": len(latest) + len(hide_rows),
     }
     with _FB_LOCK:
-        _FB_CACHE[company_id] = (now_ts, prefs)
-        _FB_CACHE.move_to_end(company_id)
-        while len(_FB_CACHE) > _FB_CACHE_MAX:
-            _FB_CACHE.popitem(last=False)
+        if generation == _FB_GENERATION:
+            _FB_CACHE[cache_key] = (now_ts, prefs)
+            _FB_CACHE.move_to_end(cache_key)
+            while len(_FB_CACHE) > _FB_CACHE_MAX:
+                _FB_CACHE.popitem(last=False)
     return prefs
 
 
 async def load_feedback(since: datetime = datetime.min) -> list[dict]:
     async with session() as s:
-        rows = (await s.scalars(select(Feedback).where(Feedback.ts >= since))).all()
+        rows = (await s.scalars(select(Feedback).where(
+            Feedback.ts >= since, Feedback.voter_login.is_not(None)
+        ))).all()
     return [{"ts": _ts(r), "rating": r.rating, "section": r.section, "insight_id": r.insight_id} for r in rows]
 
 
