@@ -114,9 +114,12 @@ def score_event(
                                         f"({hit[0].get('section_name')})")
 
     members = comp.get("group", {}).get("members", [])
+    gsize = int(comp.get("group", {}).get("size") or 1)
     gh = [m for m in members if m.get("section") in ev_secs and m.get("section") != sec]
-    if gh:
-        contribs.append({"type": "group", "label": "Группа компаний", "value": 0.25, "impact": "uncertain",
+    # Не поднимаем несвязанный бытовой/внешний шум без экономических факторов через огромные группы (>30 юрлиц)
+    if gh and (event.get("factors") or gsize <= 25):
+        g_val = 0.25 if (event.get("factors") and gsize <= 25) else (0.12 if event.get("factors") else 0.08)
+        contribs.append({"type": "group", "label": "Группа компаний", "value": g_val, "impact": "uncertain",
                          "text": f"Касается отрасли компаний вашей группы: {', '.join(m['id'] for m in gh[:3])}",
                          "evidence": ["GROUP_ID"]})
 
@@ -213,7 +216,7 @@ def score_event(
     else:
         overall = "watch"
 
-    priority_level = "high" if relevance >= 60 else "medium" if relevance >= 40 else "low"
+    priority_level = "high" if relevance >= 78 else "medium" if relevance >= 48 else "low"
     prio_ru = {"high": "Высокий приоритет", "medium": "Средний приоритет", "low": "Низкий приоритет"}[priority_level]
     top_chan = contribs[0]["label"] if contribs else "слабый фон"
     just_parts = [f"{prio_ru} ({relevance}/100): ведущий канал — {top_chan}"]
@@ -260,13 +263,19 @@ def diversify(items: list[dict], lam: float = DIVERSITY_LAMBDA, pool: int = DIVE
     sigs = {id(x): _signature(x) for x in head}
     chosen: list[dict] = []
     while head:
+        max_rem = max(x["relevance"] for x in head)
         def adj(x):
             sx = sigs[id(x)]
             sim = max((len(sx & sigs[id(c)]) / len(sx | sigs[id(c)]) for c in chosen if sx | sigs[id(c)]), default=0.0)
             return x["relevance"] * (1 - lam * sim)
         best = max(head, key=adj)
-        chosen.append(best)
         head.remove(best)
+        if best["relevance"] < max_rem:
+            best["diversified"] = True
+            best["priority_justification"] = (
+                f"{best.get('priority_justification', '')}, поднято для охвата разных тем".lstrip(", ")
+            )
+        chosen.append(best)
     return chosen + tail
 
 

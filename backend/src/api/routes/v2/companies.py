@@ -39,16 +39,19 @@ async def demo_companies():
 @router.get("/portfolio")
 async def portfolio(
     period: str = Query(DEFAULT_PERIOD),
+    role: Optional[str] = None,
     demo: bool = True,
     limit: int = Query(40, ge=1, le=100),
 ):
     """Сводная лента по всем компаниям пользователя: одно событие — один раз, с перечнем затронутых компаний."""
     t0 = time.time()
+    user = current_user()
+    eff_role = norm_role(role or user.get("role") or DEMO_ROLE)
     out = await in_thread(
         portfolio_feed,
-        current_user()["login"],
+        user["login"],
         user_companies(),
-        DEMO_ROLE,
+        eff_role,
         norm_period(period),
         demo=demo,
         limit=limit,
@@ -59,17 +62,20 @@ async def portfolio(
 @router.get("/portfolio/matrix")
 async def portfolio_risk_matrix(
     period: str = Query("week"),
+    role: Optional[str] = None,
     demo: bool = True,
     max_events: int = Query(8, ge=3, le=15),
     max_factors: int = Query(7, ge=3, le=12),
 ):
     """Матрица рисков холдинга (Companies × Events и Companies × Macro Factors с оценкой ₽ под риском)."""
     t0 = time.time()
+    user = current_user()
+    eff_role = norm_role(role or user.get("role") or DEMO_ROLE)
     out = await in_thread(
         portfolio_matrix,
-        current_user()["login"],
+        user["login"],
         user_companies(),
-        DEMO_ROLE,
+        eff_role,
         norm_period(period),
         demo=demo,
         max_events=max_events,
@@ -94,6 +100,7 @@ class ProfileOverridesIn(BaseModel):
     currencies: list[str] = Field(default_factory=list)
     trade_countries: list[str] = Field(default_factory=list)
     import_share_pct: Optional[int] = Field(None, ge=0, le=100)
+    fx_revenue_share_pct: Optional[int] = Field(None, ge=0, le=100)
     key_costs: list[str] = Field(default_factory=list)
     note: str = Field("", max_length=300)
 

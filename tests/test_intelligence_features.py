@@ -289,6 +289,75 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
         self.assertEqual(grouped[0]["story"]["count"], 2)
         self.assertEqual(grouped[0]["story"]["updates"][0]["id"], "e2")
 
+        # Не склеиваем: демо + реал, зарубежный ЦБ + ЦБ РФ, общие слова («товаров и услуг»)
+        noisy = [
+            {
+                "relevance": 80,
+                "impact": "risk",
+                "event": {
+                    "id": "ru_cbr",
+                    "title": "Банк России сохранил ключевую ставку на уровне 14%",
+                    "published": "2026-10-23T10:30:00",
+                    "factors": [{"factor": "key_rate"}],
+                },
+            },
+            {
+                "relevance": 60,
+                "impact": "watch",
+                "event": {
+                    "id": "tr_cbr",
+                    "title": "Центробанк Турции снизил ключевую ставку до 36%",
+                    "published": "2026-10-22T11:20:00",
+                    "factors": [{"factor": "key_rate"}],
+                },
+            },
+            {
+                "relevance": 70,
+                "impact": "risk",
+                "event": {
+                    "id": "demo_cny",
+                    "title": "Курс юаня превысил 12,5 рубля",
+                    "published": "2026-10-21T15:30:00",
+                    "is_synthetic": True,
+                    "factors": [{"factor": "fx_cny"}],
+                },
+            },
+            {
+                "relevance": 65,
+                "impact": "watch",
+                "event": {
+                    "id": "real_cny",
+                    "title": "Вмененная ставка валютного свопа овернайт в юанях",
+                    "published": "2026-10-23T14:00:00",
+                    "is_synthetic": False,
+                    "factors": [{"factor": "fx_cny"}],
+                },
+            },
+            {
+                "relevance": 50,
+                "impact": "watch",
+                "event": {
+                    "id": "mp_1",
+                    "title": "Комитет СФ обсудит проблему некачественных товаров и услуг на маркетплейсах",
+                    "published": "2026-10-24T08:50:00",
+                    "factors": [{"factor": "competition"}],
+                },
+            },
+            {
+                "relevance": 48,
+                "impact": "watch",
+                "event": {
+                    "id": "ai_2",
+                    "title": "Названо число россиян, доверяющих нейросетям при выборе товаров и услуг",
+                    "published": "2026-10-24T10:07:00",
+                    "factors": [{"factor": "competition"}],
+                },
+            },
+        ]
+        g_noisy, m_noisy = _attach_living_stories(noisy)
+        self.assertEqual(m_noisy, 0)
+        self.assertEqual(len(g_noisy), 6)
+
     def test_taxonomy_upgrades_domains_cyber_compliance_fuel_and_countries(self):
         from backend.src.core.events import classify
         from backend.src.core.ranking import score_event
@@ -333,6 +402,76 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
         sc = score_event(mock_ctx, ev_tr)
         self.assertTrue(any(r["type"] == "country" for r in sc["reasons"]))
         self.assertTrue(sc["specific"])
+
+    def test_p0_pdf_disclaimer_portfolio_role_and_group_revenue(self):
+        from backend.src.core.bank_view import rate_view
+        from backend.src.core.context import build_context
+        from backend.src.core.feed import portfolio_feed
+        from backend.src.core.pdf_report import insight_pdf
+
+        uid = demo_users()[0]["companies"][0]["id"]
+        ctx = build_context(uid, role="ceo")
+        self.assertIn("effective_revenue", ctx["company"])
+        self.assertGreater(ctx["company"]["effective_revenue"], 0)
+
+        pf_ceo = portfolio_feed("ivanov", demo_users()[0]["companies"][:2], "ceo", "week", demo=True, limit=10)
+        pf_acc = portfolio_feed("ivanov", demo_users()[0]["companies"][:2], "accountant", "week", demo=True, limit=10)
+        self.assertEqual(pf_ceo["companies"][0]["role"], "ceo")
+        self.assertEqual(pf_acc["companies"][0]["role"], "accountant")
+
+        rv = rate_view()
+        if rv:
+            self.assertIn("Позиция ЦМИ Альфа-Банка", rv)
+
+        ev = next(e for e in all_events(include_demo=True) if e.get("factors"))
+        ins = InsightAgent().run(uid, ev["id"], role="cfo")
+        pdf_bytes = insight_pdf(ins)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+
+    def test_p1_role_divergence_and_fx_revenue_override(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from backend.src.core import context as core_context
+        from backend.src.core.feed import company_feed
+
+        uid = demo_users()[0]["companies"][0]["id"]
+        fx_ev = next(
+            e
+            for e in all_events(include_demo=True)
+            if any(f.get("factor") in ("fx_rub", "fx_cny") for f in (e.get("factors") or []))
+        )
+        with tempfile.TemporaryDirectory() as d:
+            tmp_file = Path(d) / "overrides.json"
+            core_context.reset_overrides_cache()
+            with mock.patch.object(core_context, "OVERRIDES_FILE", tmp_file):
+                core_context.save_profile_overrides(
+                    uid,
+                    {
+                        "trade_mode": "export",
+                        "currencies": ["CNY", "USD"],
+                        "fx_revenue_share_pct": 40,
+                    },
+                )
+                ctx = core_context.build_context(uid, role="treasurer")
+                self.assertEqual(
+                    ctx["company"]["user_overrides"]["fx_revenue_share_pct"], 40
+                )
+                ins_tr = InsightAgent().run(uid, fx_ev["id"], role="treasurer")
+                self.assertNotIn(
+                    "Какая доля выручки валютная?",
+                    ins_tr.get("open_questions") or [],
+                )
+                non_prod = [a for a in ins_tr.get("actions", []) if not a.get("product")]
+                if any(a.get("owner_role") == "treasurer" for a in non_prod):
+                    self.assertEqual(non_prod[0].get("owner_role"), "treasurer")
+            core_context.reset_overrides_cache()
+
+        f_acc = company_feed(uid, role="accountant", period="all", demo=True, limit=10)
+        f_tr = company_feed(uid, role="treasurer", period="all", demo=True, limit=10)
+        top_acc = [x["event"]["id"] for x in f_acc["items"][:5]]
+        top_tr = [x["event"]["id"] for x in f_tr["items"][:5]]
+        self.assertNotEqual(top_acc, top_tr)
 
 
 if __name__ == "__main__":

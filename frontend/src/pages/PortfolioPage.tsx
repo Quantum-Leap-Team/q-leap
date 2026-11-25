@@ -20,6 +20,7 @@ import { RiskGauge } from "../components/Widgets/RiskGauge";
 export const PortfolioPage: React.FC = () => {
   const navigate = useNavigate();
   const me = useAppStore((s) => s.me);
+  const role = useAppStore((s) => s.role);
   const period = useAppStore((s) => s.period);
   const setPeriod = useAppStore((s) => s.setPeriod);
   const demo = useAppStore((s) => s.demo);
@@ -31,18 +32,22 @@ export const PortfolioPage: React.FC = () => {
   const [matrixMode, setMatrixMode] = useState<"factors" | "events">("factors");
 
   const { data: d, isLoading } = useQuery({
-    queryKey: ["portfolio", effectivePeriod, demo],
+    queryKey: ["portfolio", effectivePeriod, role, demo],
     queryFn: () =>
       api<PortfolioResponse>(
-        `/api/v2/portfolio?period=${effectivePeriod}&demo=${demo}&limit=60`
+        `/api/v2/portfolio?period=${effectivePeriod}&role=${encodeURIComponent(
+          role
+        )}&demo=${demo}&limit=60`
       ),
   });
 
   const { data: matrix } = useQuery({
-    queryKey: ["portfolio-matrix", effectivePeriod, demo],
+    queryKey: ["portfolio-matrix", effectivePeriod, role, demo],
     queryFn: () =>
       api<PortfolioMatrixResponse>(
-        `/api/v2/portfolio/matrix?period=${effectivePeriod}&demo=${demo}&max_events=6&max_factors=6`
+        `/api/v2/portfolio/matrix?period=${effectivePeriod}&role=${encodeURIComponent(
+          role
+        )}&demo=${demo}&max_events=6&max_factors=6`
       ),
   });
 

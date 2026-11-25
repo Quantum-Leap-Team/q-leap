@@ -80,6 +80,7 @@ export interface ProfileOverrides {
   currencies?: string[];
   trade_countries?: string[];
   import_share_pct?: number;
+  fx_revenue_share_pct?: number;
   key_costs?: string[];
   note?: string;
 }
@@ -91,8 +92,10 @@ export interface CompanyDetail {
   okved_code: string;
   region: string;
   size_band?: string;
-  revenue: number;
+  revenue: number | null;
   revenue_fmt: string;
+  effective_revenue?: number;
+  effective_revenue_basis?: "company" | "group" | "none" | string;
   fts_countries: string[];
   products: string[];
   user_overrides?: ProfileOverrides;
@@ -131,6 +134,9 @@ export interface CompanyContextResponse {
   payments: CompanyPayments;
   exposures: CompanyExposure[];
   features?: Array<{ key: string; label?: string; value?: unknown }>;
+  role?: string | null;
+  role_label?: string | null;
+  role_focus?: string | null;
   data_quality: string[];
   counterparties: {
     graph_source?: string;
@@ -202,6 +208,9 @@ export interface ScoredEventItem {
   event: EventCard;
   relevance: number;
   impact: "risk" | "opportunity" | "mixed" | "watch" | "uncertain" | string;
+  priority_level?: "high" | "medium" | "low" | string;
+  priority_justification?: string;
+  diversified?: boolean;
   why?: string;
   reasons?: RelevanceReason[];
   model_importance?: ModelImportance | null;
@@ -235,8 +244,17 @@ export interface FeedResponse {
   risk: RiskGaugeData;
   period_counts: Record<string, number>;
   sources: Array<{ name: string; count: number }>;
+  selection?: {
+    server_side?: boolean;
+    min_relevance?: number;
+    filtered_weak?: number;
+    filtered_hidden?: number;
+    stories_merged?: number;
+  };
   summary: {
     merged_duplicates?: number;
+    weak?: number;
+    total_events?: number;
   };
 }
 

@@ -132,18 +132,50 @@ export const MoneyAtStakeWidget: React.FC<{
   ctx?: CompanyContextResponse | null;
 }> = ({ items, ctx }) => {
   const [infoOpen, setInfoOpen] = useState(false);
-  if (!ctx?.company?.revenue) return null;
+  const openDrawer = useAppStore((s) => s.openDrawer);
+  if (!ctx?.company) return null;
 
   const c = ctx.company;
-  const rev = c.revenue;
+  const effRev = c.effective_revenue ?? c.revenue ?? 0;
+  if (effRev < 1_000_000) {
+    return (
+      <section className="w money">
+        <div className="w__head">
+          <h3>Деньги на кону</h3>
+        </div>
+        <p className="small muted" style={{ marginTop: 4 }}>
+          В профиле юрлица нет подтверждённых данных о выручке — укажите
+          параметры бизнеса для оценки чувствительности в ₽.
+        </p>
+        <button
+          type="button"
+          className="btn btn--ghost btn--small"
+          style={{ marginTop: 8 }}
+          onClick={() =>
+            openDrawer({
+              kind: "profile_refine",
+              title: "Уточнить профиль бизнеса",
+              eyebrow: c.demo_label || c.okved || c.id,
+              profileCompanyId: c.id,
+            })
+          }
+        >
+          Уточнить профиль бизнеса
+        </button>
+      </section>
+    );
+  }
+
   const mln = (v: number) =>
     (v / 1e6).toLocaleString("ru-RU", {
       maximumFractionDigits: v >= 1e9 ? 0 : 1,
     });
-  const credit = (c.products || []).some((p) =>
-    /кредит|лизинг|овердрафт|гарант/i.test(p)
-  );
-  const fts = (c.fts_countries || []).length > 0;
+  const flags = (c.profile_flags || {}) as Record<string, boolean>;
+  const credit =
+    Boolean(flags.has_credit) ||
+    (c.products || []).some((p) => /кредит|лизинг|овердрафт|гарант/i.test(p));
+  const fts = Boolean(flags.has_fts) || (c.fts_countries || []).length > 0;
+  const impShare = (c.user_overrides?.import_share_pct ?? 20) / 100;
   const cnt = (re: RegExp) =>
     items.filter(
       (x) =>
@@ -153,22 +185,30 @@ export const MoneyAtStakeWidget: React.FC<{
         (x.impact === "risk" || x.impact === "mixed")
     ).length;
 
-  const rows: Array<[string, number, string, number]> = [];
+  const rawRows: Array<[string, number, string, number]> = [];
   if (credit)
-    rows.push(["Ставка +1 п.п.", -rev * 0.15 * 0.01, "долг ≈15% выручки", cnt(/key_rate|bond/)]);
-  if (fts)
-    rows.push([
+    rawRows.push([
+      "Ставка +1 п.п.",
+      -effRev * 0.15 * 0.01,
+      "долг ≈15% оборота",
+      cnt(/key_rate|bond/),
+    ]);
+  if (fts && impShare > 0)
+    rawRows.push([
       "Рубль слабее на 10%",
-      -rev * 0.2 * 0.1,
-      "импорт ≈20% выручки",
+      -effRev * impShare * 0.1,
+      `валютный поток ≈${Math.round(impShare * 100)}%`,
       cnt(/fx_|import/),
     ]);
-  rows.push([
+  rawRows.push([
     "Спрос −5%",
-    -rev * 0.05 * 0.1,
+    -effRev * 0.05 * 0.1,
     "маржа ≈10%",
     cnt(/demand|growth/),
   ]);
+
+  const rows = rawRows.filter(([, v]) => Math.abs(v) >= 100_000);
+  if (!rows.length) return null;
 
   return (
     <section className="w money">
@@ -184,11 +224,17 @@ export const MoneyAtStakeWidget: React.FC<{
           i
         </button>
       </div>
+      {c.effective_revenue_basis === "group" && (
+        <div className="small muted" style={{ marginBottom: 6 }}>
+          Оценка с учётом масштаба группы ({c.group.revenue_fmt})
+        </div>
+      )}
       {infoOpen && (
         <div className="gauge__info">
-          Чувствительность прибыли компании за год к типовым сдвигам. Долг,
-          импорт и маржа — допущения от выручки (в данных кейса их нет);
-          подставьте свои цифры в калькуляторе «Что если» в разборе события.
+          Чувствительность прибыли за год к типовым макросдвигам. Доли долга,
+          ВЭД и маржи — расчётные ориентиры; точные параметры можно задать в
+          «Уточнить профиль бизнеса» или в калькуляторе «Что если» внутри
+          разбора.
         </div>
       )}
       <ul className="money__list">

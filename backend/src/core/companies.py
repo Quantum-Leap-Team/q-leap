@@ -156,12 +156,23 @@ def sector_benchmark(company_id: str) -> dict:
     stats = _section_peer_stats(store.source, sec, is_large)
 
     rev = float(comp.get("revenue") or 0.0)
+    grev = float((comp.get("group") or {}).get("revenue") or 0.0)
+    gsize = int((comp.get("group") or {}).get("size") or 1)
     revs = stats["revs_sorted"]
-    if revs and rev > 0:
-        below = sum(1 for r in revs if r <= rev)
+    # Если у юрлица заглушка/символическая выручка внутри крупного холдинга (>15 млрд ₽ по группе),
+    # сравниваем с отраслью с учётом масштаба группы, а не технических 88 тыс. ₽ отдельного баланса.
+    use_group_scale = is_large and rev < 10_000_000 and grev >= 15e9
+    bench_rev = (grev / max(min(gsize, 10), 1)) if use_group_scale else rev
+    if revs and bench_rev > 0:
+        below = sum(1 for r in revs if r <= bench_rev)
         rev_pct = int(round(100.0 * below / len(revs)))
     else:
         rev_pct = 50
+    comp_rev_label = (
+        f"{comp.get('revenue_fmt', 'н/д')} (группа {fmt_rub(grev)})"
+        if use_group_scale
+        else comp.get("revenue_fmt", "—")
+    )
 
     my_products = {p.lower() for p in (comp.get("products") or [])}
     prod_rows = [
@@ -211,7 +222,7 @@ def sector_benchmark(company_id: str) -> dict:
         "section_name": SECTION_NAMES.get(sec, comp.get("okved") or "Отрасль"),
         "size_band": "крупный бизнес" if is_large else "средний и малый бизнес",
         "peer_count": stats["peer_count"],
-        "company_revenue_fmt": comp.get("revenue_fmt", "—"),
+        "company_revenue_fmt": comp_rev_label,
         "median_revenue_fmt": fmt_rub(stats["median_rev"]) if stats["median_rev"] else "—",
         "revenue_percentile": rev_pct,
         "fts_peer_share_pct": stats["fts_peer_share_pct"],

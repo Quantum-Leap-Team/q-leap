@@ -48,17 +48,24 @@ def forecasts(company_id: str, limit_topics: int = 6) -> dict:
 
 
 def rate_view() -> Optional[str]:
-    """Свежий тезис Альфа-Банка о ключевой ставке — целыми предложениями, не длиннее ~220 символов."""
+    """Свежий тезис Альфа-Банка о ключевой ставке — целыми предложениями, с явной датой выпуска отчёта ЦМИ."""
     hit = next((b for b in search_corpus("ключевая ставка прогноз", kind="bank")["bank"]
                 if b.get("has_view") and not b.get("stale")), None)
     if not hit:
         return None
     text, out = re.sub(r"\s+", " ", hit["snippet"]).strip(), ""
     for sent in re.split(r"(?<=[.!?])\s+", text):
-        if out and len(out) + len(sent) > 220:
+        if out and len(out) + len(sent) > 210:
             break
         out = f"{out} {sent}".strip()
-    return f"Альфа-Банк, {hit.get('date')}: {out[:240]}"
+    raw_date = str(hit.get("date") or "")[:10]
+    try:
+        y, m, d = raw_date.split("-")
+        date_fmt = f"{d}.{m}.{y}"
+    except ValueError:
+        date_fmt = raw_date
+    prefix = f"Позиция ЦМИ Альфа-Банка (выпуск от {date_fmt})" if date_fmt else "Позиция ЦМИ Альфа-Банка"
+    return f"{prefix}: {out[:230]}"
 
 
 def digest(company_id: str, role: str, period: str = "week", demo: bool = True) -> dict:

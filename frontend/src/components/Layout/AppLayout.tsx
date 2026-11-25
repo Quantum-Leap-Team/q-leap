@@ -55,13 +55,13 @@ export const AppLayout: React.FC = () => {
   const startTour = useAppStore((s) => s.startTour);
 
   const { data: pf } = useQuery({
-    queryKey: ["portfolio-strip", period, demo],
+    queryKey: ["portfolio-strip", period, role, demo],
     enabled: Boolean(me),
     queryFn: () =>
       api<PortfolioResponse>(
         `/api/v2/portfolio?period=${
           period === "hour" ? "day" : period
-        }&demo=${demo}&limit=60`
+        }&role=${encodeURIComponent(role)}&demo=${demo}&limit=60`
       ),
   });
 
@@ -371,47 +371,56 @@ export const AppLayout: React.FC = () => {
             )}
           </NavLink>
 
-          <div className="side-nav__group">Для команды банка</div>
-
-          <NavLink
-            to="/sources"
-            data-route="sources"
-            className={({ isActive }) =>
-              `side-nav__item side-nav__item--muted ${
-                isActive ? "side-nav__item--active" : ""
-              }`
-            }
-          >
-            <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 19a14 14 0 0 0-1-14M9 17a9 9 0 0 0-1-9M13 15a4 4 0 0 0 0-5" />
-            </svg>
-            <span>Источники новостей</span>
-          </NavLink>
-
-          <NavLink
-            to="/quality"
-            data-route="quality"
-            className={({ isActive }) =>
-              `side-nav__item side-nav__item--muted ${
-                isActive ? "side-nav__item--active" : ""
-              }`
-            }
-          >
-            <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 12.5 9 17 20 6" />
-            </svg>
-            <span>Качество и бюджет</span>
-          </NavLink>
         </nav>
 
-        <button
-          className="tour-btn"
-          id="tourBtn"
-          type="button"
-          onClick={() => startTour()}
+        <details
+          className="side-jury"
+          open={
+            location.pathname === "/sources" || location.pathname === "/quality"
+          }
         >
-          ▶ Тур по сервису
-        </button>
+          <summary className="side-jury__sum">Демо и метрики жюри</summary>
+          <div className="side-jury__body">
+            <NavLink
+              to="/sources"
+              data-route="sources"
+              className={({ isActive }) =>
+                `side-nav__item side-nav__item--muted ${
+                  isActive ? "side-nav__item--active" : ""
+                }`
+              }
+            >
+              <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 19a14 14 0 0 0-1-14M9 17a9 9 0 0 0-1-9M13 15a4 4 0 0 0 0-5" />
+              </svg>
+              <span>Источники новостей</span>
+            </NavLink>
+
+            <NavLink
+              to="/quality"
+              data-route="quality"
+              className={({ isActive }) =>
+                `side-nav__item side-nav__item--muted ${
+                  isActive ? "side-nav__item--active" : ""
+                }`
+              }
+            >
+              <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 12.5 9 17 20 6" />
+              </svg>
+              <span>Качество и бюджет</span>
+            </NavLink>
+
+            <button
+              className="tour-btn side-jury__tour"
+              id="tourBtn"
+              type="button"
+              onClick={() => startTour()}
+            >
+              ▶ Тур по сервису
+            </button>
+          </div>
+        </details>
       </aside>
 
       <div className="main">

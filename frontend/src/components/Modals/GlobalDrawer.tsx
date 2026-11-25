@@ -130,6 +130,7 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
           currencies: initCurrencies,
           trade_countries: initCountries,
           import_share_pct: ovr.import_share_pct ?? 25,
+          fx_revenue_share_pct: ovr.fx_revenue_share_pct ?? 30,
           key_costs: ovr.key_costs ?? [],
           note: ovr.note ?? "",
         });
@@ -171,6 +172,10 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
     setSaving(true);
     try {
       const isDomestic = form.trade_mode === "domestic";
+      const hasImport =
+        form.trade_mode === "import" || form.trade_mode === "both";
+      const hasExport =
+        form.trade_mode === "export" || form.trade_mode === "both";
       const payload: ProfileOverrides = {
         has_credit: form.has_credit,
         floating_rate: form.floating_rate,
@@ -178,7 +183,8 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
         trade_mode: form.trade_mode,
         currencies: isDomestic ? [] : form.currencies || [],
         trade_countries: isDomestic ? [] : form.trade_countries || [],
-        import_share_pct: isDomestic ? undefined : form.import_share_pct,
+        import_share_pct: hasImport ? form.import_share_pct : undefined,
+        fx_revenue_share_pct: hasExport ? form.fx_revenue_share_pct : undefined,
         key_costs: form.key_costs || [],
         note: form.note || "",
       };
@@ -337,27 +343,55 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
                   </button>
                 </div>
 
-                <div className="pref__slider">
-                  <div className="pref__slider-head">
-                    <span className="small">
-                      Примерная доля валютных операций / импорта
-                    </span>
-                    <b>{form.import_share_pct ?? 25}%</b>
+                {(form.trade_mode === "import" ||
+                  form.trade_mode === "both") && (
+                  <div className="pref__slider">
+                    <div className="pref__slider-head">
+                      <span className="small">
+                        Примерная доля импорта в закупках
+                      </span>
+                      <b>{form.import_share_pct ?? 25}%</b>
+                    </div>
+                    <input
+                      type="range"
+                      min={5}
+                      max={100}
+                      step={5}
+                      value={form.import_share_pct ?? 25}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          import_share_pct: Number(e.target.value),
+                        }))
+                      }
+                    />
                   </div>
-                  <input
-                    type="range"
-                    min={5}
-                    max={100}
-                    step={5}
-                    value={form.import_share_pct ?? 25}
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        import_share_pct: Number(e.target.value),
-                      }))
-                    }
-                  />
-                </div>
+                )}
+
+                {(form.trade_mode === "export" ||
+                  form.trade_mode === "both") && (
+                  <div className="pref__slider">
+                    <div className="pref__slider-head">
+                      <span className="small">
+                        Примерная доля валютной выручки
+                      </span>
+                      <b>{form.fx_revenue_share_pct ?? 30}%</b>
+                    </div>
+                    <input
+                      type="range"
+                      min={5}
+                      max={100}
+                      step={5}
+                      value={form.fx_revenue_share_pct ?? 30}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          fx_revenue_share_pct: Number(e.target.value),
+                        }))
+                      }
+                    />
+                  </div>
+                )}
               </>
             )}
           </div>
