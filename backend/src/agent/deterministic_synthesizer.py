@@ -27,6 +27,9 @@ def map_company_fields_to_evidence(fields: list[str], evidence: dict[str, dict])
     """Сопоставляет имена полей скоринга с идентификаторами доказательств (F:*, C:*)."""
     out: list[str] = []
     for f in fields:
+        # В карточке профиля код и название деятельности хранятся в одном доказательстве.
+        if f == "MAINOKVED_NAME":
+            f = "MAINOKVED_CODE"
         if f.startswith("payments:"):
             cid = "C:" + f.split(":", 1)[1]
             if cid in evidence:
@@ -144,6 +147,8 @@ def synthesize_deterministic(st: dict) -> dict:
         ev_ids = map_company_fields_to_evidence(r.get("evidence", []), E)
         if r.get("factor") and f"X:{r['factor']}" in E:
             ev_ids.append(f"X:{r['factor']}")
+        if r["type"] == "subsector" and "N1" in E:
+            ev_ids.append("N1")
         txt = r["text"]
         if r.get("type") == "factor" and "ОКВЭД" not in txt and r.get("channel_kind") == "sector":
             txt = f"{txt} (привязка к деятельности: {okved_desc})"
@@ -218,6 +223,17 @@ def synthesize_deterministic(st: dict) -> dict:
                 "evidence": [f"C:{h['id']}" for h in hs[:3]] + ["N1"],
             }
         )
+
+    if not risks and not opps and "F:okved" in E and any(r["type"] == "subsector" for r in rel["reasons"]):
+        risks.append({
+            "text": "Если событие затронет операции по указанному виду деятельности, "
+                    "компании может потребоваться пересмотреть порядок этих операций и оценить расходы на изменения.",
+            "mechanism": "событие в подотрасли → применимость к операциям → расходы на адаптацию",
+            "origin": "ai",
+            "severity": "low",
+            "horizon": "после уточнения применимости",
+            "evidence": ["N1", "F:okved"],
+        })
 
     bank_items = []
     for k, v in E.items():
