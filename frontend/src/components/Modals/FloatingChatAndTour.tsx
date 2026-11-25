@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import {
   ArrowUp,
   Building2,
+  Check,
   ExternalLink,
   Folder,
   Pencil,
@@ -326,6 +327,8 @@ export function saveCompanyChatLog(
 export const ChatAnswerBlock: React.FC<{ entry: ChatLogEntry }> = ({
   entry,
 }) => {
+  const openDrawer = useAppStore((s) => s.openDrawer);
+
   if (entry.error) {
     return (
       <div className="chat__a chat__a--err">
@@ -340,6 +343,38 @@ export const ChatAnswerBlock: React.FC<{ entry: ChatLogEntry }> = ({
     (r.sources || []).map((x) => [String(x.n), x])
   );
 
+  // Контекст утверждения вокруг цитаты — чтобы шторка подсветила
+  // относящееся к вопросу предложение источника
+  const claimAround = (n: string, len = 240) => {
+    const text = unent(r.answer);
+    const i = text.indexOf(`[${n}]`);
+    if (i < 0) return text.slice(0, len);
+    const start = Math.max(0, i - Math.floor(len / 2));
+    return text.slice(start, start + len);
+  };
+
+  // Клик/Enter по [n] открывает первоисточник в шторке — тот же UX,
+  // что у цитат в разборе события (InlineCitations)
+  const openSource = (n: string) => {
+    const src = byN[n];
+    if (!src) return;
+    openDrawer({
+      kind: "evidence",
+      title: unent(src.title),
+      evidenceId: `Чат · источник ${src.n}`,
+      evidence: {
+        type: src.type === "bank" ? "bank_research" : "news",
+        title: src.title,
+        text: src.quote,
+        source: src.source,
+        date: src.date ? String(src.date).slice(0, 10) : undefined,
+        link: src.link,
+        event_id: src.event_id,
+      },
+      claimText: claimAround(n),
+    });
+  };
+
   // Split answer by [n] citation markers and newlines
   const parts = unent(r.answer).split(/(\[\d+\])/g);
 
@@ -350,13 +385,24 @@ export const ChatAnswerBlock: React.FC<{ entry: ChatLogEntry }> = ({
           const m = part.match(/^\[(\d+)\]$/);
           if (m) {
             const src = byN[m[1]];
-            if (!src) return null;
+            // маркер без источника не прячем — оставляем как текст
+            if (!src) {
+              return <React.Fragment key={idx}>{part}</React.Fragment>;
+            }
             return (
               <sup
                 key={idx}
-                className="cite"
+                className={`cite cite--${src.type === "bank" ? "bank" : "news"}`}
                 tabIndex={0}
-                title={`${short(src.title, 90)}\n«${short(src.quote, 240)}»`}
+                role="button"
+                title={`${short(src.title, 90)} — нажмите, чтобы открыть источник`}
+                onClick={() => openSource(m[1])}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openSource(m[1]);
+                  }
+                }}
               >
                 {m[1]}
               </sup>
@@ -372,7 +418,21 @@ export const ChatAnswerBlock: React.FC<{ entry: ChatLogEntry }> = ({
           <ol>
             {r.sources.map((x) => (
               <li key={x.n}>
-                <span className="cite">{x.n}</span>{" "}
+                <span
+                  className={`cite cite--${x.type === "bank" ? "bank" : "news"}`}
+                  title="Открыть источник"
+                  tabIndex={0}
+                  role="button"
+                  onClick={() => openSource(String(x.n))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openSource(String(x.n));
+                    }
+                  }}
+                >
+                  {x.n}
+                </span>{" "}
                 {x.event_id ? (
                   <a href={`#/event/${x.event_id}`}>{short(x.title, 90)}</a>
                 ) : (
@@ -401,6 +461,59 @@ export const ChatAnswerBlock: React.FC<{ entry: ChatLogEntry }> = ({
           </ol>
         </details>
       )}
+    </div>
+  );
+};
+
+// ------------------------------------------------------------- Ход ответа агента
+// Поэтапные статусы вместо одного спиннера (хаб-задача #14, обратная связь
+// с демо). Формулировки честно описывают реальный конвейер /api/v2/assist
+// (поиск новостей и отчётов ЦМИ -> отбор релевантных источников -> синтез
+// ответа со ссылками); появление строк по времени — это индикатор процесса
+// ожидания, а не отчёт о фактах, поэтому без выдуманных данных и цифр.
+const THINKING_STEPS: Array<[string, number]> = [
+  ["Ищу новости и аналитику Альфа-Банка по вопросу", 0],
+  ["Отбираю релевантные источники", 4],
+  ["Формулирую ответ со ссылками", 9],
+];
+
+export const AgentThinking: React.FC<{ startedAt: number }> = ({
+  startedAt,
+}) => {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const elapsed = Math.max(0, Math.round((nowMs - startedAt) / 1000));
+  const activeIdx = THINKING_STEPS.reduce(
+    (acc, [, after], i) => (elapsed >= after ? i : acc),
+    0
+  );
+
+  return (
+    <div className="chat__steps" role="status" aria-live="polite">
+      {THINKING_STEPS.slice(0, activeIdx + 1).map(([label], i) => {
+        const done = i < activeIdx;
+        return (
+          <div
+            key={label}
+            className={`chat__steps-row${done ? " chat__steps-row--done" : ""}`}
+          >
+            <span className={`chat__steps-ico${done ? " chat__steps-ico--done" : ""}`}>
+              {done ? (
+                <Check size={13} aria-hidden="true" />
+              ) : (
+                <span className="spinner" aria-hidden="true" />
+              )}
+            </span>
+            <span>{label}</span>
+            {!done && <span className="chat__steps-t">{elapsed} с</span>}
+          </div>
+        );
+      })}
     </div>
   );
 };
@@ -445,6 +558,7 @@ export const ChatBox: React.FC<{
   const [entries, setEntries] = useState<ChatLogEntry[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [busySince, setBusySince] = useState(0);
   const logRef = useRef<HTMLDivElement | null>(null);
   const reqGenRef = useRef(0);
 
@@ -490,6 +604,7 @@ export const ChatBox: React.FC<{
     setEntries(next);
     setInput("");
     setBusy(true);
+    setBusySince(Date.now());
     track("ask");
     onLogUpdate?.();
 
@@ -750,7 +865,7 @@ export const ChatBox: React.FC<{
 
           {busy && (
             <div className="chat__a chat__a--busy">
-              <span className="spinner" /> Ищу в новостях и отчётах банка…
+              <AgentThinking startedAt={busySince} />
             </div>
           )}
         </div>

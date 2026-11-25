@@ -1,13 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
   ArrowUpRight,
   CalendarPlus,
   Check,
   ChevronDown,
-  Copy,
   Download,
   ExternalLink,
   MessageSquare,
@@ -17,6 +16,7 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import { api } from "../api/client";
+import { PdfDownloadLink } from "../components/Widgets/PdfDownloadLink";
 import type {
   BankRequestRecord,
   CompanyContextResponse,
@@ -98,31 +98,8 @@ function buildRequestDraft(
   return lines.join(" ");
 }
 
-function formatExecutiveCopy(d: InsightReport, compLabel: string): string {
-  const lines: string[] = [];
-  lines.push(`📌 ${unent(d.headline)}`);
-  lines.push(`Компания: ${compLabel} (${d.role_label || "руководитель"})`);
-  if (d.what_happened?.summary) {
-    lines.push(`\nСуть: ${unent(d.what_happened.summary)}`);
-  }
-  const topWhy = d.why_it_matters?.[0]?.text;
-  if (topWhy) {
-    lines.push(`Почему важно: ${unent(topWhy)}`);
-  }
-  const topRisk = d.consequences?.risks?.[0]?.text;
-  const topOpp = d.consequences?.opportunities?.[0]?.text;
-  if (topRisk) lines.push(`Риск: ${unent(topRisk)}`);
-  else if (topOpp) lines.push(`Возможность: ${unent(topOpp)}`);
-  const topBank = d.bank_view?.items?.[0]?.text;
-  if (topBank) lines.push(`Позиция Альфа-Банка: ${unent(topBank)}`);
-  const acts = (d.actions || []).filter((a) => !a.product).slice(0, 2);
-  if (acts.length) {
-    lines.push(
-      `Действия:\n` + acts.map((a) => `• ${unent(a.text)}`).join("\n")
-    );
-  }
-  return lines.join("\n");
-}
+type FeedbackRating = 1 | -1;
+type FeedbackState = { rating: FeedbackRating | null };
 
 export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   mode,
@@ -149,7 +126,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   const [report, setReport] = useState<InsightReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [copied, setCopied] = useState(false);
   const [reminded, setReminded] = useState(false);
 
   // Inline Q&A chat state
@@ -164,7 +140,41 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   const [wiFx, setWiFx] = useState<number>(10);
   const [wiCov, setWiCov] = useState<number>(60);
 
-  const [feedbackRating, setFeedbackRating] = useState<number | null>(null);
+  const feedbackId = report?.id;
+  const feedbackUser = me?.user.id;
+  const canRate = Boolean(feedbackId && feedbackUser && me?.companies.some((c) => c.id === report?.company_id));
+  const feedbackQuery = useQuery({
+    queryKey: ["insight-feedback", feedbackUser, feedbackId],
+    enabled: canRate,
+    staleTime: 0,
+    retry: false,
+    queryFn: ({ signal }) =>
+      api<FeedbackState>(`/api/v2/feedback/${encodeURIComponent(feedbackId!)}`, { signal }),
+  });
+  const feedbackRating = feedbackQuery.data?.rating ?? null;
+  const feedbackInFlight = useRef(false);
+  const feedbackMutation = useMutation({
+    mutationFn: ({ insightId, rating }: { insightId: string; login: string; rating: FeedbackRating }) =>
+      api<FeedbackState>("/api/v2/feedback", {
+        method: "POST",
+        body: { insight_id: insightId, rating },
+      }),
+    onMutate: (vote) => queryClient.cancelQueries({ queryKey: ["insight-feedback", vote.login, vote.insightId] }),
+    onSuccess: (result, vote) => {
+      queryClient.setQueryData(["insight-feedback", vote.login, vote.insightId], result);
+      const affected = ["feed", "portfolio", "portfolio-matrix", "quality-dashboard"];
+      void queryClient.invalidateQueries({ predicate: ({ queryKey }) => affected.some((key) => key === queryKey[0]) });
+      showToast("Оценка сохранена");
+    },
+    onError: (err, vote) => {
+      void queryClient.invalidateQueries({ queryKey: ["insight-feedback", vote.login, vote.insightId] });
+      showToast(`Не удалось сохранить оценку: ${err.message}`, true);
+    },
+    onSettled: () => {
+      feedbackInFlight.current = false;
+    },
+  });
+  const feedbackDisabled = !canRate || feedbackQuery.isPending || feedbackQuery.isError || feedbackMutation.isPending;
 
   // Stage animation timer while loading
   useEffect(() => {
@@ -183,8 +193,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     setLoading(true);
     setError("");
     setReport(null);
-    setFeedbackRating(null);
-    setCopied(false);
     setReminded(false);
     setQaItems([]);
     setQaInput("");
@@ -485,39 +493,10 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     }
   };
 
-  const handleFeedback = async (rating: 1 | -1) => {
-    setFeedbackRating(rating);
-    try {
-      await api("/api/v2/feedback", {
-        method: "POST",
-        body: {
-          insight_id: d.id,
-          company_id: d.company_id,
-          event_id: ev.id,
-          rating,
-          role: d.role,
-        },
-      });
-      showToast(
-        rating === 1
-          ? "Спасибо! Похожие разборы получат выше приоритет"
-          : "Учли оценку — скоринг похожих тем скорректирован"
-      );
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleCopyBrief = async () => {
-    const text = formatExecutiveCopy(d, compHumanName);
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      showToast("Краткое резюме скопировано в буфер обмена");
-      setTimeout(() => setCopied(false), 2400);
-    } catch {
-      showToast("Не удалось скопировать текст", true);
-    }
+  const handleFeedback = (rating: FeedbackRating) => {
+    if (feedbackDisabled || feedbackInFlight.current || feedbackRating === rating || !feedbackUser) return;
+    feedbackInFlight.current = true;
+    feedbackMutation.mutate({ insightId: d.id, login: feedbackUser, rating });
   };
 
   const handleRemindCalendar = async () => {
@@ -795,30 +774,14 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
 
         {/* Заметная панель действий внутри шапки документа */}
         <div className="ins-doc-head__toolbar no-print">
-          <a
+          <PdfDownloadLink
             className="btn ins-doc-btn ins-doc-btn--primary"
             id="reportBtn"
             href={`/api/v2/insights/${encodeURIComponent(d.id)}/pdf`}
-            download
           >
             <Download size={16} aria-hidden="true" />
             <span>Скачать отчёт PDF</span>
-          </a>
-
-          <button
-            type="button"
-            className="ins-doc-btn"
-            onClick={handleCopyBrief}
-          >
-            {copied ? (
-              <Check size={16} aria-hidden="true" />
-            ) : (
-              <Copy size={16} aria-hidden="true" />
-            )}
-            <span>
-              {copied ? "Резюме скопировано" : "Скопировать резюме"}
-            </span>
-          </button>
+          </PdfDownloadLink>
 
           <button
             type="button"
@@ -1185,18 +1148,28 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           <div className="ins-feedback-card no-print">
             <div className="ins-feedback-card__copy">
               <b>Был ли этот разбор полезен для вас?</b>
-              <span>
-                Оценка обучает персональный скоринг ленты для компании «
-                {compHumanName}»
-              </span>
+              <span>{canRate
+                ? `Оценка влияет на порядок рекомендаций для компании «${compHumanName}»`
+                : "Оценивать можно разборы по компаниям из своего профиля."}</span>
+              {canRate && feedbackQuery.isError && (
+                <span role="status">
+                  Не удалось загрузить оценку.{" "}
+                  <button type="button" className="btn btn--ghost" onClick={() => void feedbackQuery.refetch()}>
+                    Повторить
+                  </button>
+                </span>
+              )}
             </div>
             <div
               className="ins-feedback-card__btns"
               role="group"
               aria-label="Оценить полезность разбора"
+              aria-busy={canRate && (feedbackQuery.isPending || feedbackMutation.isPending)}
             >
               <button
                 type="button"
+                aria-pressed={feedbackRating === 1}
+                disabled={feedbackDisabled}
                 className={`ins-fb-btn ${
                   feedbackRating === 1 ? "is-good" : ""
                 }`}
@@ -1207,6 +1180,8 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={feedbackRating === -1}
+                disabled={feedbackDisabled}
                 className={`ins-fb-btn ${
                   feedbackRating === -1 ? "is-bad" : ""
                 }`}

@@ -48,7 +48,7 @@ export interface UserCompanyBrief {
 
 export interface UserMeResponse {
   user: {
-    login: string;
+    id: string;
     name: string;
     short: string;
     initials: string;
@@ -222,8 +222,10 @@ export interface ScoredEventItem {
 export interface RiskGaugeData {
   level: "high" | "mid" | "low" | string;
   index: number;
-  percentile?: number;
+  percentile?: number | null;
   calibrated?: boolean;
+  events?: number;
+  min_relevance?: number;
   attention: {
     threshold: number;
     risk: number;
@@ -234,6 +236,7 @@ export interface RiskGaugeData {
     factor?: string;
     label: string;
     events: number;
+    share?: number;
   }>;
 }
 
@@ -731,6 +734,7 @@ export interface AssistSourceItem {
   n: number;
   title: string;
   quote: string;
+  type?: string;
   source?: string;
   date?: string;
   event_id?: string;
@@ -791,6 +795,9 @@ export interface SourcesResponse {
     off_reason?: string;
     ms?: number;
     polled_at?: string;
+    last_success_at?: string | null;
+    latest_published?: string | null;
+    fallback?: boolean;
     received?: number;
     events: number;
     merged: number;
