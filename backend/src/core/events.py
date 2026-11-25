@@ -19,6 +19,7 @@ import hashlib
 import html
 import re
 from datetime import datetime
+from functools import lru_cache
 from typing import Iterable, Optional
 
 from .dates import effective_dates
@@ -30,6 +31,41 @@ HOLD = r"сохранил|сохранить|оставил|оставить|б�
 
 NUM_RE = re.compile(
     r"[-+−]?\d+(?:[.,]\d+)?\s?(?:%|п\.\s?п\.|б\.\s?п\.|млрд|млн|трлн|тыс\.?|руб|₽|\$|долл|евро|юан)",
+    re.IGNORECASE,
+)
+BUSINESS_ACTION = re.compile(
+    r"регулиров|законопроект|правил\w*|стандарт\w*|требовани|пошлин|сбор\w*|санкц|"
+    r"(?:^|\W)(?:цен[аыуе]|стоимост|тариф|спрос|дефицит|продаж|поставк|логист|контракт|"
+    r"локализ|производств|инвестиц|запуск|закрыт|банкрот|расшир|откры|мощност|ассортимент)\w*",
+    re.IGNORECASE,
+)
+_ACTIVITY_QUANTITY = re.compile(
+    r"\b\d+(?:[.,]\d+)?\s*(?:%|(?:тыс\.?|млн|млрд|трлн)?\s*(?:₽|\$|руб\b|рубл\w*|долл\w*|евро|юан\w*))",
+    re.IGNORECASE,
+)
+FOREIGN_RATE = re.compile(
+    r"\b(?:ФРС|ЕЦБ)\b|(?:(?:центробанк|центральн\w* банк\w*|регулятор)\w*\s+"
+    r"(?:турци|сша|кита|индии|казахстан|еврозон|япони|англи|швейцари))|"
+    r"ставк\w*\s+(?:ФРС|ЕЦБ|в США|в еврозоне|в Турции)",
+    re.IGNORECASE,
+)
+DOMESTIC_FOCUS = re.compile(r"\bросси(?:[ияюе]|йск\w*)\b|(?-i:\bРФ\b)", re.IGNORECASE)
+TRADE_ACTION = re.compile(
+    r"\b(?:импорт(?!озамещ)|экспорт|таможн|пошлин|фрахт|товарооборот|трансграничн|"
+    r"торгов\w* ограничен|внешн\w* торгов|маршрут\w* перевоз|грузоперевоз|"
+    r"транзит|перевоз\w* груз)\w*",
+    re.IGNORECASE,
+)
+FREIGHT_MARKET = re.compile(
+    r"(?:тариф|индексаци|ставк|цен|объ[её]м|стоимост|дефицит)\w*[^.]{0,100}"
+    r"(?:грузов\w* перевоз|грузоперевоз|фрахт)|"
+    r"(?:грузов\w* перевоз|грузоперевоз|фрахт)\w*[^.]{0,65}"
+    r"(?:тариф|индексаци|ставк|цен|объ[её]м|стоимост|дефицит)",
+    re.IGNORECASE,
+)
+CNY_MARKET = re.compile(
+    r"(?:курс|ставк|расч[её]т|плат[её]ж|своп|ликвидност|котировк)\w*[^.]{0,55}(?:юан|\bCNY\b)|"
+    r"(?:юан\w*|\bCNY\b)[^.]{0,40}(?:вырос|упал|подорож|подешев|укреп|ослаб|торгу|ликвидност|котировк)",
     re.IGNORECASE,
 )
 
@@ -123,41 +159,50 @@ def clean_text(s: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s)).strip()
 
 
+@lru_cache(maxsize=4096)
+def first_sentence(text: str) -> str:
+    return re.split(r"(?<=[.!?])\s+(?=[А-ЯЁA-Z«\"])", text, maxsplit=1)[0]
+
+
 def classify(title: str, summary: str = "", *, source: str = "", source_tag: str = "",
              link: str = "", published: Optional[str] = None, kind: str = "rss",
              regions: Iterable[str] = (), extra: Optional[dict] = None) -> dict:
     raw_title = title  # идентификатор события считается по исходному заголовку: ссылки на него не меняются
     title, summary = clean_text(title), clean_text(summary)
     text = f"{title}. {summary}".strip()
-    low = text.lower()
+    lead = first_sentence(summary)
+    focus = f"{title}. {lead}".strip()
 
     factors: dict[str, dict] = {}
     for pattern, factor in FACTOR_PATTERNS:
         for m in re.finditer(pattern, text, re.IGNORECASE):
-            ctx = _window(text, m.start(), m.end())
+            in_title = m.end() <= len(title)
+            in_focus = m.end() <= len(focus)
+            ctx = _window(title if in_title else focus if in_focus else text, m.start(), m.end())
             direction, why = _direction(factor, ctx)
             f = factors.setdefault(factor, {"factor": factor, "label": FACTORS[factor]["short"],
                                             "hits": 0, "direction": 0.0, "rationale": why,
-                                            "matched": []})
+                                            "matched": [], "in_title": False, "in_focus": False})
             f["hits"] += 1
-            if abs(direction) > abs(f["direction"]):
+            if (in_title and not f["in_title"]) or (in_focus and not f["in_focus"]) or (
+                (in_title, in_focus) == (f["in_title"], f["in_focus"]) and abs(direction) > abs(f["direction"])
+            ):
                 f["direction"], f["rationale"] = direction, why
+            f["in_title"] |= in_title
+            f["in_focus"] |= in_focus
             term = m.group(0)
             if term not in f["matched"] and len(f["matched"]) < 4:
                 f["matched"].append(term)
 
-    title_low = title.lower()
     intensity = 0.0
-    if re.search(r"рекорд|резк|существенн|впервые|максимал|минимал|обвал|скач", low):
+    if re.search(r"рекорд|резк|существенн|впервые|максимал|минимал|обвал|скач", focus, re.IGNORECASE):
         intensity += 0.15
     numbers = list(dict.fromkeys(m.group(0).strip() for m in NUM_RE.finditer(text)))[:8]
-    if numbers:
+    if NUM_RE.search(focus):
         intensity += 0.1
 
     for f in factors.values():
-        in_title = any(t.lower() in title_low for t in f["matched"])
-        f["strength"] = round(min(1.0, 0.45 + 0.12 * f["hits"] + (0.25 if in_title else 0) + intensity), 2)
-        f["in_title"] = in_title
+        f["strength"] = round(min(1.0, 0.45 + 0.12 * f["hits"] + (0.25 if f["in_title"] else 0) + intensity), 2)
 
     # Отрасли.
     sectors: list[str] = []
@@ -182,7 +227,17 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
         cname for cname, pat in TRADE_COUNTRIES.items()
         if re.search(pat, text, re.IGNORECASE)
     ]
+    focus_countries = [c for c in found_countries if re.search(TRADE_COUNTRIES[c], focus, re.IGNORECASE)]
+    trade_countries = [
+        c for c in focus_countries
+        if any(TRADE_ACTION.search(part) and re.search(TRADE_COUNTRIES[c], part, re.IGNORECASE)
+               for part in (title, lead))
+    ]
+    focus_prefixes = [p for p in okved_prefixes if any(re.search(k, title, re.IGNORECASE) for k in OKVED_KEYWORDS[p])]
+    if not focus_prefixes:
+        focus_prefixes = [p for p in okved_prefixes if any(re.search(k, lead, re.IGNORECASE) for k in OKVED_KEYWORDS[p])]
 
+    title_action, lead_action = bool(BUSINESS_ACTION.search(title)), bool(BUSINESS_ACTION.search(lead))
     flist = sorted(factors.values(), key=lambda f: -f["strength"])
     base = max([f["strength"] for f in flist], default=0.0)
     has_signal = bool(flist or sectors or okved_prefixes)
@@ -218,6 +273,21 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
         "okved_prefixes": okved_prefixes,
         "regions": found_regions,
         "countries": found_countries,
+        "ranking_evidence": {
+            "prefixes": focus_prefixes,
+            "sections": [s for s in sectors if any(re.search(k, focus, re.IGNORECASE) for k in SECTION_KEYWORDS[s])],
+            "countries": focus_countries,
+            "trade_countries": trade_countries,
+            "foreign_rate": bool(FOREIGN_RATE.search(title)),
+            "money_market": bool(re.search(r"\b(?:своп\w*|овернайт|RUONIA)\b", title, re.IGNORECASE)),
+            "cny_market": bool(CNY_MARKET.search(focus)),
+            "domestic_focus": bool(DOMESTIC_FOCUS.search(focus)),
+            "trade": bool(TRADE_ACTION.search(focus)),
+            "freight_market": bool(FREIGHT_MARKET.search(focus)),
+            "business_action": title_action or lead_action,
+            "title_context": title_action or bool(_ACTIVITY_QUANTITY.search(title)),
+            "lead_context": lead_action or bool(_ACTIVITY_QUANTITY.search(lead)),
+        },
         "numbers": numbers,
         "key_facts": sents[:3],
         "importance": importance,

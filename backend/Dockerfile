@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # Stage 1: Build React 18 + TypeScript + Vite + @alfalab/core-components UI
 # ---------------------------------------------------------------------------
-FROM node:20-alpine AS frontend-build
+FROM public.ecr.aws/docker/library/node:20-alpine AS frontend-build
 
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
@@ -13,7 +13,7 @@ RUN npm run build
 # ---------------------------------------------------------------------------
 # Stage 2: FastAPI Python 3.12 Backend + Built Frontend Static Bundle
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim
+FROM public.ecr.aws/docker/library/python:3.12-slim
 
 WORKDIR /app
 

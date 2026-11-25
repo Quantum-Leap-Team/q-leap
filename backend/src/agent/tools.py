@@ -145,13 +145,15 @@ def find_related_events(event: dict, context: dict, k: int = 3) -> list[dict]:
     for ev in all_events(include_demo=allow_demo):
         if ev["id"] == event["id"] or ev.get("duplicate_of"):
             continue
-        common = fset & {f["factor"] for f in ev.get("factors", [])}
-        if not common:
+        if not fset.intersection(f["factor"] for f in ev.get("factors", [])):
             continue
         s = score_event(context, ev)
+        common = fset & {r["factor"] for r in s["reasons"] if r.get("type") == "factor"}
+        if not common:
+            continue
         out.append({"event": ev, "common_factors": sorted(common), "relevance": s["relevance"],
                     "impact": s["impact"]})
-    out.sort(key=lambda x: (-len(x["common_factors"]), -x["relevance"]))
+    out.sort(key=lambda x: (-x["relevance"], -len(x["common_factors"])))
     return out[:k]
 
 
