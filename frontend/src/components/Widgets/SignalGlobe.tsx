@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
-import type { CompanyContextResponse, ScoredEventItem } from "../../types/api";
+import React, { useEffect, useRef } from "react";
 
 export interface GlobePoint {
   name: string;
@@ -41,39 +40,6 @@ const REGION_HOME: Record<string, [number, number]> = {
   "Свердловская область": [56.8, 60.6],
   "Краснодарский край": [45, 39],
 };
-
-export function extractGlobePoints(
-  items: ScoredEventItem[],
-  ctx?: CompanyContextResponse | null
-): GlobePoint[] {
-  const pts = new Map<string, GlobePoint>();
-  for (const x of items) {
-    const t = `${x.event.title} ${x.event.summary || ""}`;
-    for (const [re, name, lat, lon] of PLACES) {
-      if (re.test(t)) {
-        const p = pts.get(name) || { name, lat, lon, n: 0, risk: 0 };
-        p.n++;
-        if (x.impact === "risk" || x.impact === "mixed") p.risk++;
-        pts.set(name, p);
-        break;
-      }
-    }
-  }
-  for (const c of ctx?.company?.fts_countries || []) {
-    const hit = PLACES.find(([re]) => re.test(c));
-    if (hit && !pts.has(hit[1])) {
-      pts.set(hit[1], {
-        name: hit[1],
-        lat: hit[2],
-        lon: hit[3],
-        n: 0,
-        risk: 0,
-        partner: true,
-      });
-    }
-  }
-  return Array.from(pts.values());
-}
 
 export function getDemoGlobePoints(): GlobePoint[] {
   return PLACES.slice(0, 9).map(([, name, lat, lon], i) => ({
@@ -253,57 +219,5 @@ export const GlobeCanvas: React.FC<{
         points.map((p) => p.name).join(", ") || "нет"
       }`}
     />
-  );
-};
-
-export const SignalGlobeWidget: React.FC<{
-  items: ScoredEventItem[];
-  ctx?: CompanyContextResponse | null;
-}> = ({ items, ctx }) => {
-  const [infoOpen, setInfoOpen] = useState(false);
-  const points = extractGlobePoints(items, ctx);
-
-  return (
-    <section className="w globe">
-      <div className="w__head">
-        <h3>Глобус сигналов</h3>
-        <button
-          className="info-btn"
-          type="button"
-          aria-expanded={infoOpen}
-          aria-label="Что на глобусе"
-          onClick={() => setInfoOpen(!infoOpen)}
-        >
-          i
-        </button>
-      </div>
-      {infoOpen && (
-        <div className="gauge__info">
-          Страны, о которых идут события ленты, и страны ВЭД компании (данные
-          ФТС). Дуги ведут к вашей компании; размер точки — число событий.
-        </div>
-      )}
-      <div className="globe__center">
-        <GlobeCanvas
-          points={points}
-          region={ctx?.company?.region}
-          size={260}
-        />
-      </div>
-      <div className="globe__legend small muted">
-        <span>
-          <i style={{ background: "#EF3124" }} />
-          риск
-        </span>
-        <span>
-          <i style={{ background: "#F0A000" }} />
-          наблюдение
-        </span>
-        <span>
-          <i style={{ background: "#2F80ED" }} />
-          партнёры ВЭД
-        </span>
-      </div>
-    </section>
   );
 };

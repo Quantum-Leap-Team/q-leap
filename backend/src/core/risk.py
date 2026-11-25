@@ -110,6 +110,7 @@ def assess(ranked: list[dict], period: str, events: list[dict], now) -> dict:
     lvl = "high" if r["index"] > bands["p90"] else "mid" if r["index"] > bands["p50"] else "low"
     strong = [x for x in ranked if x["relevance"] >= ATTENTION]
     return {**r, "level": lvl, "percentile": pct, "bands": bands, "calibrated": calibrated,
+            "min_relevance": MIN_RISK_REL,
             "attention": {"threshold": ATTENTION,
                           "risk": sum(1 for x in strong if x["impact"] in ("risk", "mixed")),
                           "opportunity": sum(1 for x in strong if x["impact"] == "opportunity"),

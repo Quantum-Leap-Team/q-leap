@@ -471,18 +471,25 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
                     self.assertEqual(non_prod[0].get("owner_role"), "treasurer")
             core_context.reset_overrides_cache()
 
-        # Проверяем веса на двух фиксированных событиях до фильтрации и объединения карточек.
-        demo_events = {event["id"]: event for event in all_events() if event["kind"] == "demo"}
-        fx_event = demo_events["ev_648f394db5"]
-        retail_event = demo_events["ev_6f9d06d42a"]
-        acc = core_context.build_context(uid, role="accountant")
-        tr = core_context.build_context(uid, role="treasurer")
+        # Задаём одинаковые экспозиции для обеих ролей до применения ролевых весов.
+        fixture = core_context._ExposureBuilder()
+        for factor in ("labor", "bond_market"):
+            fixture.add(factor, 0.6, -1, "user_profile", "Подтверждённая чувствительность", ["USER_PROFILE"])
+        with mock.patch.object(core_context._ExposureBuilder, "build", side_effect=fixture.build):
+            accountant = core_context.build_context(uid, role="accountant")
+            treasurer = core_context.build_context(uid, role="treasurer")
 
-        def role_weight(ctx, event):
-            return score_event(ctx, event)["score_breakdown"]["role_channel_raw"]
-
-        self.assertGreater(role_weight(tr, fx_event), role_weight(acc, fx_event))
-        self.assertGreater(role_weight(acc, retail_event), role_weight(tr, retail_event))
+        for factor, more_weighted, less_weighted in (
+            ("labor", accountant, treasurer),
+            ("bond_market", treasurer, accountant),
+        ):
+            with self.subTest(factor=factor):
+                event = {"id": factor, "factors": [{"factor": factor, "strength": 1.0, "direction": 1.0}]}
+                strong = score_event(more_weighted, event)["score_breakdown"]
+                weak = score_event(less_weighted, event)["score_breakdown"]
+                self.assertGreater(strong["channel_raw"], 0)
+                self.assertEqual(strong["channel_raw"], weak["channel_raw"])
+                self.assertGreater(strong["role_channel_raw"], weak["role_channel_raw"])
 
 
 if __name__ == "__main__":
