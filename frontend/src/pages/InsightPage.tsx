@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -124,6 +124,9 @@ function formatExecutiveCopy(d: InsightReport, compLabel: string): string {
   return lines.join("\n");
 }
 
+type FeedbackRating = 1 | -1;
+type FeedbackState = { rating: FeedbackRating | null };
+
 export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   mode,
 }) => {
@@ -164,7 +167,41 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   const [wiFx, setWiFx] = useState<number>(10);
   const [wiCov, setWiCov] = useState<number>(60);
 
-  const [feedbackRating, setFeedbackRating] = useState<number | null>(null);
+  const feedbackId = report?.id;
+  const feedbackUser = me?.user.id;
+  const canRate = Boolean(feedbackId && feedbackUser && me?.companies.some((c) => c.id === report?.company_id));
+  const feedbackQuery = useQuery({
+    queryKey: ["insight-feedback", feedbackUser, feedbackId],
+    enabled: canRate,
+    staleTime: 0,
+    retry: false,
+    queryFn: ({ signal }) =>
+      api<FeedbackState>(`/api/v2/feedback/${encodeURIComponent(feedbackId!)}`, { signal }),
+  });
+  const feedbackRating = feedbackQuery.data?.rating ?? null;
+  const feedbackInFlight = useRef(false);
+  const feedbackMutation = useMutation({
+    mutationFn: ({ insightId, rating }: { insightId: string; login: string; rating: FeedbackRating }) =>
+      api<FeedbackState>("/api/v2/feedback", {
+        method: "POST",
+        body: { insight_id: insightId, rating },
+      }),
+    onMutate: (vote) => queryClient.cancelQueries({ queryKey: ["insight-feedback", vote.login, vote.insightId] }),
+    onSuccess: (result, vote) => {
+      queryClient.setQueryData(["insight-feedback", vote.login, vote.insightId], result);
+      const affected = ["feed", "portfolio", "portfolio-matrix", "quality-dashboard"];
+      void queryClient.invalidateQueries({ predicate: ({ queryKey }) => affected.some((key) => key === queryKey[0]) });
+      showToast("Оценка сохранена");
+    },
+    onError: (err, vote) => {
+      void queryClient.invalidateQueries({ queryKey: ["insight-feedback", vote.login, vote.insightId] });
+      showToast(`Не удалось сохранить оценку: ${err.message}`, true);
+    },
+    onSettled: () => {
+      feedbackInFlight.current = false;
+    },
+  });
+  const feedbackDisabled = !canRate || feedbackQuery.isPending || feedbackQuery.isError || feedbackMutation.isPending;
 
   // Stage animation timer while loading
   useEffect(() => {
@@ -183,7 +220,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     setLoading(true);
     setError("");
     setReport(null);
-    setFeedbackRating(null);
     setCopied(false);
     setReminded(false);
     setQaItems([]);
@@ -485,27 +521,10 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     }
   };
 
-  const handleFeedback = async (rating: 1 | -1) => {
-    setFeedbackRating(rating);
-    try {
-      await api("/api/v2/feedback", {
-        method: "POST",
-        body: {
-          insight_id: d.id,
-          company_id: d.company_id,
-          event_id: ev.id,
-          rating,
-          role: d.role,
-        },
-      });
-      showToast(
-        rating === 1
-          ? "Спасибо! Похожие разборы получат выше приоритет"
-          : "Учли оценку — скоринг похожих тем скорректирован"
-      );
-    } catch {
-      // ignore
-    }
+  const handleFeedback = (rating: FeedbackRating) => {
+    if (feedbackDisabled || feedbackInFlight.current || feedbackRating === rating || !feedbackUser) return;
+    feedbackInFlight.current = true;
+    feedbackMutation.mutate({ insightId: d.id, login: feedbackUser, rating });
   };
 
   const handleCopyBrief = async () => {
@@ -1185,18 +1204,28 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           <div className="ins-feedback-card no-print">
             <div className="ins-feedback-card__copy">
               <b>Был ли этот разбор полезен для вас?</b>
-              <span>
-                Оценка обучает персональный скоринг ленты для компании «
-                {compHumanName}»
-              </span>
+              <span>{canRate
+                ? `Оценка влияет на порядок рекомендаций для компании «${compHumanName}»`
+                : "Оценивать можно разборы по компаниям из своего профиля."}</span>
+              {canRate && feedbackQuery.isError && (
+                <span role="status">
+                  Не удалось загрузить оценку.{" "}
+                  <button type="button" className="btn btn--ghost" onClick={() => void feedbackQuery.refetch()}>
+                    Повторить
+                  </button>
+                </span>
+              )}
             </div>
             <div
               className="ins-feedback-card__btns"
               role="group"
               aria-label="Оценить полезность разбора"
+              aria-busy={canRate && (feedbackQuery.isPending || feedbackMutation.isPending)}
             >
               <button
                 type="button"
+                aria-pressed={feedbackRating === 1}
+                disabled={feedbackDisabled}
                 className={`ins-fb-btn ${
                   feedbackRating === 1 ? "is-good" : ""
                 }`}
@@ -1207,6 +1236,8 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={feedbackRating === -1}
+                disabled={feedbackDisabled}
                 className={`ins-fb-btn ${
                   feedbackRating === -1 ? "is-bad" : ""
                 }`}

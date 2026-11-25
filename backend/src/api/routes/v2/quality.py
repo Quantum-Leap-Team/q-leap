@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from ....agent import quality
+from ....agent.insight_agent import load_insight
 from ....agent.llm import AgentLLM
 from ....agent.tools import AUDIT_FILE, REGISTRY
 from ....core import usage
@@ -19,7 +20,7 @@ from ....core.periods import news_as_of
 from ....core.research import get_research
 from ....core.semantic import mode as semantic_mode
 from ....core.taxonomy import ROLE_LENSES
-from .deps import current_user, in_thread
+from .deps import CURRENT_USER, current_user, in_thread
 
 router = APIRouter()
 
@@ -66,20 +67,50 @@ async def track(body: TrackIn):
 
 
 class FeedbackIn(BaseModel):
-    insight_id: Optional[str] = None
-    company_id: Optional[str] = None
-    event_id: Optional[str] = None
-    rating: int = Field(..., ge=-1, le=1)
+    insight_id: str = Field(..., min_length=1, max_length=80)
+    company_id: Optional[str] = Field(None, max_length=20)
+    event_id: Optional[str] = Field(None, max_length=80)
+    rating: int = Field(..., strict=True, ge=-1, le=1)
     section: Optional[str] = Field(None, max_length=50)
     comment: Optional[str] = Field(None, max_length=1000)
-    role: Optional[str] = None
+    role: Optional[str] = Field(None, max_length=20)
+
+
+async def _feedback_insight(insight_id: str) -> tuple[str, dict]:
+    login = CURRENT_USER.get()
+    if not login:
+        raise HTTPException(401, "Войдите, чтобы оценить разбор")
+    user = current_user()
+    if user["login"] != login:
+        raise HTTPException(401, "Сессия недействительна")
+    insight = await in_thread(load_insight, insight_id)
+    if not insight:
+        raise HTTPException(404, "Разбор не найден")
+    # Режим просмотра всей базы разрешает чтение, а оценки меняют ленту компании.
+    if insight["company_id"] not in {c["id"] for c in user["companies"]}:
+        raise HTTPException(403, "Вы можете оценивать разборы только по своим компаниям")
+    return login, insight
+
+
+@router.get("/feedback/{insight_id}")
+async def read_feedback(insight_id: str, response: Response):
+    login, _ = await _feedback_insight(insight_id)
+    response.headers["Cache-Control"] = "no-store"
+    return {"rating": await usage.feedback_rating(login, insight_id)}
 
 
 @router.post("/feedback")
 async def feedback(body: FeedbackIn):
-    await usage.record_feedback(body.model_dump())
+    login, insight = await _feedback_insight(body.insight_id)
+    if body.rating not in (-1, 1):
+        raise HTTPException(422, "Оценка должна быть -1 или 1")
+    details = {"company_id": insight["company_id"], "event_id": insight["event"]["id"], "role": insight["role"]}
+    if any(getattr(body, k) is not None and getattr(body, k) != v for k, v in details.items()):
+        raise HTTPException(422, "Оценка не соответствует указанному разбору")
+    await usage.record_feedback(login, {"insight_id": body.insight_id, "rating": body.rating,
+                                        "section": body.section, "comment": body.comment, **details})
     invalidate_portfolio_cache()
-    return {"ok": True}
+    return {"ok": True, "rating": body.rating}
 
 
 @router.get("/metrics")
