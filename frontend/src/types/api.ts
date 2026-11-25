@@ -258,6 +258,12 @@ export interface FeedResponse {
   };
 }
 
+export interface WeakFeedResponse {
+  items: ScoredEventItem[];
+  total: number;
+  next_offset: number | null;
+}
+
 export interface PortfolioCompanyStat {
   id: string;
   label: string;

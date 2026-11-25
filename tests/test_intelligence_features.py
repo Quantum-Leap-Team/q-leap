@@ -437,7 +437,7 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
         from pathlib import Path
         from unittest import mock
         from backend.src.core import context as core_context
-        from backend.src.core.feed import company_feed
+        from backend.src.core.ranking import score_event
 
         uid = demo_users()[0]["companies"][0]["id"]
         fx_ev = next(
@@ -471,17 +471,18 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
                     self.assertEqual(non_prod[0].get("owner_role"), "treasurer")
             core_context.reset_overrides_cache()
 
-        # Роль меняет вес каналов. Приоритет сильной связи с бизнесом сохраняется.
-        demo_events = [event for event in all_events() if event["kind"] == "demo"]
-        with mock.patch("backend.src.core.feed.all_events", return_value=demo_events):
-            f_acc = company_feed(uid, role="accountant", period="all", demo=True, limit=10)
-            f_tr = company_feed(uid, role="treasurer", period="all", demo=True, limit=10)
-        acc_scores = {x["event"]["title"]: x["score_breakdown"]["role_channel_raw"] for x in f_acc["items"]}
-        tr_scores = {x["event"]["title"]: x["score_breakdown"]["role_channel_raw"] for x in f_tr["items"]}
-        fx_title = "Курс юаня превысил 12,5 рубля впервые с весны"
-        retail_title = "Розничные продажи в сентябре замедлились до 1,5% г/г"
-        self.assertGreater(tr_scores[fx_title], acc_scores[fx_title])
-        self.assertGreater(acc_scores[retail_title], tr_scores[retail_title])
+        # Проверяем веса на двух фиксированных событиях до фильтрации и объединения карточек.
+        demo_events = {event["id"]: event for event in all_events() if event["kind"] == "demo"}
+        fx_event = demo_events["ev_648f394db5"]
+        retail_event = demo_events["ev_6f9d06d42a"]
+        acc = core_context.build_context(uid, role="accountant")
+        tr = core_context.build_context(uid, role="treasurer")
+
+        def role_weight(ctx, event):
+            return score_event(ctx, event)["score_breakdown"]["role_channel_raw"]
+
+        self.assertGreater(role_weight(tr, fx_event), role_weight(acc, fx_event))
+        self.assertGreater(role_weight(acc, retail_event), role_weight(tr, retail_event))
 
 
 if __name__ == "__main__":

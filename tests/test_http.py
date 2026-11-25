@@ -1,6 +1,7 @@
 """HTTP API целиком, как его вызывает интерфейс: вход, доступ к компаниям, лента, разбор, действия, банк, метрики."""
 
 import unittest
+from unittest import mock
 
 import helpers
 
@@ -52,6 +53,49 @@ class HttpApiTests(unittest.TestCase):
         rel = [x["relevance"] for x in d["items"]]
         self.assertTrue(rel)
         self.assertEqual(rel[0], max(rel))  # дальше лента разнообразится по темам — строгого убывания нет
+
+    def test_weak_feed_pages_and_search_are_independent_of_main_feed_limit(self):
+        from backend.src.core import feed as core_feed
+        from backend.src.core import usage
+
+        def scored(prefix, index, relevance, title):
+            return {
+                "relevance": relevance, "event": {"id": f"{prefix}_{index}", "title": title},
+                "impact": "watch", "reasons": [], "why": "", "score": relevance / 100,
+                "relevance_tier": int(relevance >= core_feed.WEAK_RELEVANCE), "recency_days": None,
+            }
+
+        ranked = [
+            *[scored("regular", i, 75, f"Значимая новость {i}") for i in range(85)],
+            *[scored("weak", i, 10, f"Фоновая публикация {i}") for i in range(20)],
+            scored("weak", 20, 10, "Локальный проект &amp; Инновации"),
+            scored("hidden", 0, 10, "Локальный проект за пределами выдачи"),
+        ]
+        params = {"company_id": self.uid, "period": "month"}
+        prefs = {"hidden_events": {"hidden_0"}}
+        with mock.patch.object(core_feed, "rank_events", return_value=ranked), \
+                mock.patch.object(usage, "load_feedback_adjustments", return_value=prefs):
+            def get_json(path, **extra):
+                res = self.get(path, params={**params, **extra})
+                self.assertEqual(res.status_code, 200, res.text)
+                return res.json()
+
+            main = get_json("/feed", limit=80)
+            first = get_json("/feed/weak")
+            second = get_json("/feed/weak", offset=first["next_offset"])
+            found = get_json("/feed/weak", q="ПРОЕКТ & Инновации")
+            hidden = get_json("/feed/weak", q="за пределами")
+            invalid = self.get("/feed/weak", params={**params, "offset": -1})
+        self.assertEqual(len(main["items"]), 80)
+        self.assertGreaterEqual(min(x["relevance"] for x in main["items"]), core_feed.WEAK_RELEVANCE)
+        self.assertEqual(first["total"], 21)
+        self.assertEqual(first["next_offset"], 20)
+        self.assertEqual([x["event"]["id"] for x in first["items"]], [f"weak_{i}" for i in range(20)])
+        self.assertEqual([x["event"]["id"] for x in second["items"]], ["weak_20"])
+        self.assertIsNone(second["next_offset"])
+        self.assertEqual([x["event"]["id"] for x in found["items"]], ["weak_20"])
+        self.assertEqual(hidden["total"], 0)
+        self.assertEqual(invalid.status_code, 422)
 
     def test_insight_draft_comes_back_with_six_blocks(self):
         ev = self.get("/feed", params={"company_id": self.uid, "limit": 1, "period": "month"}).json()["items"][0]["event"]

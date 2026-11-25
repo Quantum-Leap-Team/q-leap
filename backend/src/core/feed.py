@@ -8,6 +8,7 @@ import re
 import threading
 import time
 from collections import Counter, OrderedDict
+from html import unescape
 from typing import Optional
 
 from .context import build_context
@@ -320,9 +321,47 @@ def company_feed(
             "opportunities": impacts.get("opportunity", 0),
             "mixed": impacts.get("mixed", 0),
         },
-        "items": [{**{k: v for k, v in x.items() if k != "event"},
-                   "event": {k: x["event"].get(k) for k in FEED_EVENT_FIELDS},
-                   "model_importance": _model_importance(company_id, x["event"]["id"])} for x in top],
+        "items": [_feed_item(company_id, item) for item in top],
+    }
+
+
+def company_weak_feed(
+    company_id: str, role: str, period: str, *, demo: bool = True, offset: int = 0,
+    limit: int = 20, query: str = "", feedback_prefs: Optional[dict] = None,
+) -> dict:
+    ctx = build_context(company_id, role=role)
+    all_ev = all_events(include_demo=demo)
+    now = now_utc()
+    events = in_window(all_ev, period, now)
+    ranked = rank_events(ctx, events, now=now if period != "all" else None,
+                         feedback_prefs=feedback_prefs, diverse=False)
+    hidden = set((feedback_prefs or {}).get("hidden_events") or ())
+    needle = query.strip().casefold()
+    weak = []
+    for item in ranked:
+        event = item["event"]
+        if item["relevance"] >= WEAK_RELEVANCE or event["id"] in hidden:
+            continue
+        if needle:
+            fields = [event.get("title"), event.get("summary"), event.get("source_tag"), item.get("why")]
+            if needle not in unescape(" ".join(field or "" for field in fields)).casefold():
+                continue
+        weak.append(item)
+    page = weak[offset:offset + limit]
+    end = offset + len(page)
+    return {
+        "items": [_feed_item(company_id, {**item, "rank": offset + i}) for i, item in enumerate(page, 1)],
+        "total": len(weak),
+        "next_offset": end if end < len(weak) else None,
+    }
+
+
+def _feed_item(company_id: str, item: dict) -> dict:
+    event = item["event"]
+    return {
+        **item,
+        "event": {key: event.get(key) for key in FEED_EVENT_FIELDS},
+        "model_importance": _model_importance(company_id, event["id"]),
     }
 
 

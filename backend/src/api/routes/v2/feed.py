@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from ....agent import triage
 from ....core.context import build_context
-from ....core.feed import company_feed, sources_report
+from ....core.feed import company_feed, company_weak_feed, sources_report
 from ....core.news_service import add_user_event, all_events, refresh_rss
 from ....core.periods import DEFAULT_PERIOD, normalize as norm_period
 from ....core.ranking import score_event
@@ -57,6 +57,25 @@ async def feed(
     if pending:
         tasks.add_task(in_thread, triage.assess_feed, company_id, pending)
     return {**out, "elapsed_ms": int((time.time() - t0) * 1000)}
+
+
+@router.get("/feed/weak")
+async def weak_feed(
+    company_id: str,
+    role: Optional[str] = None,
+    period: str = Query(DEFAULT_PERIOD),
+    demo: bool = Query(True),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=100),
+    q: str = Query("", max_length=200),
+):
+    """Страница слабого фона компании. Поиск применяется до разбиения на страницы."""
+    check_company(company_id)
+    prefs = await usage.load_feedback_adjustments(company_id)
+    return await in_thread(
+        company_weak_feed, company_id, norm_role(role), norm_period(period),
+        demo=demo, offset=offset, limit=limit, query=q, feedback_prefs=prefs,
+    )
 
 
 def _trends(company_id: str, period: str, demo: bool) -> list[dict]:

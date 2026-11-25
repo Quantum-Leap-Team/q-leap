@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Calendar,
   Check,
@@ -30,6 +30,7 @@ import type {
   ScoredEventItem,
   StatusResponse,
   TaskRecord,
+  WeakFeedResponse,
 } from "../types/api";
 import {
   BRIEF_LABEL,
@@ -126,7 +127,8 @@ export const RadarPage: React.FC = () => {
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState("");
   const [includeWeak, setIncludeWeak] = useState(false);
-  const [weakShown, setWeakShown] = useState(20);
+  const q = search.trim().toLowerCase().slice(0, 200);
+  const [weakQuery, setWeakQuery] = useState(q);
   const [revisionsOpen, setRevisionsOpen] = useState(false);
 
   const prefetchedKeys = useRef<Set<string>>(new Set());
@@ -189,14 +191,37 @@ export const RadarPage: React.FC = () => {
   }, [previewEventId, setPreviewEventId]);
 
   const { data: feed, isLoading: feedLoading } = useQuery({
-    queryKey: ["feed", companyId, role, demo, period, includeWeak],
+    queryKey: ["feed", companyId, role, demo, period],
     enabled: Boolean(companyId),
     queryFn: () =>
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}`
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}`
       ),
+  });
+
+  useEffect(() => {
+    const timer = setTimeout(() => setWeakQuery(q), 250);
+    return () => clearTimeout(timer);
+  }, [q]);
+
+  const weakFeed = useInfiniteQuery({
+    queryKey: ["feed", "weak", companyId, role, demo, period, weakQuery],
+    enabled: Boolean(companyId && includeWeak && weakQuery === q),
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({
+        company_id: companyId,
+        role,
+        demo: String(demo),
+        period,
+        offset: String(pageParam),
+        q: weakQuery,
+      });
+      return api<WeakFeedResponse>(`/api/v2/feed/weak?${params}`, { signal });
+    },
+    getNextPageParam: (page) => page.next_offset ?? undefined,
   });
 
   const { data: forecastsData } = useQuery({
@@ -248,13 +273,6 @@ export const RadarPage: React.FC = () => {
     }
   }, [feed, status, companyId, period, role, applyHidden]);
 
-  // Смена периода/компании или повторное включение фона — секция слабых с нуля
-  useEffect(() => {
-    setWeakShown(20);
-  }, [period, companyId, includeWeak]);
-
-  // Плавный переход к секции слабого фона после включения «Показать отсеянные»:
-  // срабатывает, когда данные с include_weak уже пришли и секция смонтирована
   useEffect(() => {
     if (includeWeak && !wasWeakOpen.current && weakSectionRef.current) {
       wasWeakOpen.current = true;
@@ -342,20 +360,15 @@ export const RadarPage: React.FC = () => {
   const c = ctx.company;
   // Re-evaluate when hiddenRevision changes
   void hiddenRevision;
-  // Основная лента — только значимые события (>= WEAK_RELEVANCE): счётчики, hero
-  // и категории не «разбавляются» слабым фоном. Слабые события (< 20/100) при
-  // includeWeak показываются отдельной секцией после основной ленты — тогда кнопка
-  // «Показать отсеянные» даёт видимый эффект сразу, а не после прокрутки хвоста ленты.
-  const all = applyHidden(
-    feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE),
-    companyId
-  );
-  const weakItems = includeWeak
-    ? applyHidden(
-        feed.items.filter((x) => x.relevance < WEAK_RELEVANCE),
-        companyId
-      )
-    : [];
+  const all = applyHidden(feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE), companyId);
+  const weakPages = includeWeak && weakQuery === q ? weakFeed.data?.pages || [] : [];
+  const weakUnique = new Map(weakPages.flatMap((page) =>
+    page.items.map((item) => [item.event.id, item] as const)
+  ));
+  const weakItems = applyHidden(Array.from(weakUnique.values()), companyId);
+  const weakTotal = weakPages[0]?.total ?? 0;
+  const weakLoading = weakQuery !== q || weakFeed.isPending;
+  const weakLoadError = weakQuery === q && weakFeed.isError && !weakFeed.data;
   const weakFilteredCount =
     feed.selection?.filtered_weak ?? feed.summary?.weak ?? 0;
   const bankRevisions = forecastsData?.changed || [];
@@ -400,7 +413,6 @@ export const RadarPage: React.FC = () => {
   const hiddenCount = Object.keys(getHidden(companyId).events).length;
 
   // Filter items by selected tab & search query
-  const q = search.trim().toLowerCase();
   let byCat: ScoredEventItem[];
   if (filter === "saved") {
     byCat = Object.values(savedEvents).sort((a, b) =>
@@ -424,9 +436,6 @@ export const RadarPage: React.FC = () => {
   const filteredItems = q ? byCat.filter(matchesQuery) : byCat;
 
   const shownItems = filteredItems.slice(0, shown);
-  // Секция слабого фона применяет тот же поиск, что и основная лента
-  const weakFilteredItems = q ? weakItems.filter(matchesQuery) : weakItems;
-  const weakShownItems = weakFilteredItems.slice(0, weakShown);
   const previewItem = previewEventId
     ? all.find((x) => x.event.id === previewEventId) ||
       weakItems.find((x) => x.event.id === previewEventId) ||
@@ -874,6 +883,7 @@ export const RadarPage: React.FC = () => {
             placeholder="Поиск по событиям, источникам и темам…"
             aria-label="Поиск по событиям"
             value={search}
+            maxLength={200}
             onChange={(e) => setSearch(e.target.value)}
           />
           {search && (
@@ -1160,10 +1170,9 @@ export const RadarPage: React.FC = () => {
           ) : !filteredItems.length ? (
             q ? (
               <div className="state">
-                <h3>Ничего не найдено</h3>
+                <h3>В основной ленте ничего не найдено</h3>
                 <p>
-                  По запросу «{search.trim()}» событий нет. Попробуйте другое
-                  слово.
+                  По запросу «{search.trim()}» значимых событий нет.
                 </p>
                 <button
                   className="btn btn--ghost"
@@ -1534,108 +1543,113 @@ export const RadarPage: React.FC = () => {
                 </div>
               )}
 
-              {includeWeak && (
-                <section
-                  className="radar-weak-section"
-                  id="weakBox"
-                  ref={weakSectionRef}
-                  aria-label="Слабый информационный фон"
-                >
-                  <div className="radar-weak-section__head">
-                    <span className="radar-weak-section__title">
-                      Слабый информационный фон (&lt; 20/100)
-                    </span>
-                    <span className="radar-weak-section__note">
-                      {weakFilteredItems.length > 0
-                        ? `${weakFilteredItems.length} ${plural(
-                            weakFilteredItems.length,
-                            "новость",
-                            "новости",
-                            "новостей"
-                          )} со слабой связью с вашим бизнесом — скоринг ниже порога значимости`
+            </>
+          )}
+
+          {includeWeak && (
+            <section
+              className="radar-weak-section"
+              id="weakBox"
+              ref={weakSectionRef}
+              aria-label="Слабый информационный фон"
+              aria-busy={weakLoading || weakFeed.isFetchingNextPage}
+            >
+              <div className="radar-weak-section__head">
+                <span className="radar-weak-section__title">
+                  Слабый информационный фон (&lt; 20/100)
+                </span>
+                <span className="radar-weak-section__note" role="status">
+                  {weakLoading
+                    ? "Загружаю слабые события…"
+                    : weakLoadError
+                      ? "Не удалось загрузить слабые события"
+                      : weakTotal > 0
+                        ? `${weakTotal} ${plural(weakTotal, "новость", "новости", "новостей")}`
                         : q
                           ? "По вашему запросу слабых событий нет"
                           : "Слабых событий за этот период нет"}
-                    </span>
-                  </div>
-                  {weakShownItems.length > 0 && (
-                    <>
-                      <div className="feed feed--weak">
-                        {weakShownItems.map((x) => {
-                          const ev = x.event;
-                          return (
-                            <article
-                              key={ev.id}
-                              className="item item--watch item--weak"
-                              onClick={(e) => handleCardClick(e, ev.id)}
-                            >
-                              <div className="item__top">
-                                <ScoreBadge score={x.relevance} />
-                                {!ev.is_synthetic && (
-                                  <span>{ev.source_tag || ""}</span>
-                                )}
-                                <span>{fmtDate(ev.published)}</span>
-                                {ev.is_synthetic && (
-                                  <span
-                                    className="demo-tag"
-                                    title="Синтетическое событие для демонстрации"
-                                  >
-                                    Демо
-                                  </span>
-                                )}
-                              </div>
-                              <a
-                                className="item__title"
-                                href={`#/event/${ev.id}`}
-                              >
-                                {unent(ev.title)}
-                              </a>
-                              <div className="item__why">{whyLine(x)}</div>
-                            </article>
-                          );
-                        })}
-                      </div>
-                      {weakFilteredItems.length > weakShownItems.length && (
-                        <div className="more">
-                          <button
-                            className="btn btn--ghost btn--small"
-                            type="button"
-                            onClick={() => setWeakShown((v) => v + 20)}
-                          >
-                            Показать ещё{" "}
-                            {Math.min(
-                              20,
-                              weakFilteredItems.length - weakShownItems.length
-                            )}{" "}
-                            из{" "}
-                            {weakFilteredItems.length - weakShownItems.length}
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </section>
+                </span>
+              </div>
+              {weakLoadError && (
+                <button className="btn btn--ghost btn--small" type="button" onClick={() => void weakFeed.refetch()}>
+                  Повторить загрузку
+                </button>
               )}
-
-              {(weakFilteredCount > 0 || includeWeak) && (
-                <div className="radar-weak-bar">
-                  <span>
-                    {includeWeak
-                      ? "Показана полная лента, включая слабый информационный фон (< 20/100)"
-                      : `Отсеяно фоновых новостей со слабой связью с бизнесом (< 20/100): ${weakFilteredCount}`}
-                  </span>
+              {weakItems.length > 0 && (
+                <>
+                  <div className="feed feed--weak">
+                    {weakItems.map((x) => {
+                      const ev = x.event;
+                      return (
+                        <article
+                          key={ev.id}
+                          className="item item--watch item--weak"
+                          onClick={(e) => handleCardClick(e, ev.id)}
+                        >
+                          <div className="item__top">
+                            <ScoreBadge score={x.relevance} />
+                            {!ev.is_synthetic && (
+                              <span>{ev.source_tag || ""}</span>
+                            )}
+                            <span>{fmtDate(ev.published)}</span>
+                            {ev.is_synthetic && (
+                              <span
+                                className="demo-tag"
+                                title="Синтетическое событие для демонстрации"
+                              >
+                                Демо
+                              </span>
+                            )}
+                          </div>
+                          <a
+                            className="item__title"
+                            href={`#/event/${ev.id}`}
+                          >
+                            {unent(ev.title)}
+                          </a>
+                          <div className="item__why">{whyLine(x)}</div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+              {!weakLoading && weakFeed.hasNextPage && (
+                <div className="more">
                   <button
-                    type="button"
                     className="btn btn--ghost btn--small"
-                    onClick={() => setIncludeWeak((v) => !v)}
+                    type="button"
+                    disabled={weakFeed.isFetchingNextPage}
+                    onClick={() => void weakFeed.fetchNextPage()}
                   >
-                    {includeWeak
-                      ? "Скрыть слабый фон"
-                      : `Показать отсеянные (${weakFilteredCount})`}
+                    {weakFeed.isFetchingNextPage
+                      ? "Загружаю…"
+                      : weakFeed.isFetchNextPageError ? "Повторить загрузку" : "Показать ещё"}
                   </button>
                 </div>
               )}
-            </>
+            </section>
+          )}
+
+          {(weakFilteredCount > 0 || includeWeak) && (
+            <div className="radar-weak-bar">
+              <span>
+                {includeWeak
+                  ? "Слабый информационный фон открыт"
+                  : `Отсеяно фоновых новостей со слабой связью с бизнесом (< 20/100): ${weakFilteredCount}`}
+              </span>
+              <button
+                type="button"
+                className="btn btn--ghost btn--small"
+                aria-expanded={includeWeak}
+                aria-controls={includeWeak ? "weakBox" : undefined}
+                onClick={() => setIncludeWeak((v) => !v)}
+              >
+                {includeWeak
+                  ? "Скрыть слабый фон"
+                  : `Показать отсеянные (${weakFilteredCount})`}
+              </button>
+            </div>
           )}
         </div>
 
