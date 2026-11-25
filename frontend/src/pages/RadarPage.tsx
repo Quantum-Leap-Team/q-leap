@@ -1237,15 +1237,6 @@ export const RadarPage: React.FC = () => {
                           </span>
                         )}
                         <span className="item__right">
-                          {x.diversified && (
-                            <span
-                              className="mmr-pill"
-                              title="Карточка поднята выше однотипных новостей для охвата разных факторов риска"
-                            >
-                              Разные темы
-                            </span>
-                          )}
-                          <ScoreBadge score={x.relevance} />
                           <button
                             type="button"
                             className={`star${saved ? " is-on" : ""}`}
