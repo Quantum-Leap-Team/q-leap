@@ -1190,94 +1190,103 @@ export const RadarPage: React.FC = () => {
                       </a>
                       <div className="item__why">{whyLine(x)}</div>
 
-                      {x.story && x.story.count > 1 && (
-                        <div
-                          className="story-box"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            className={`story-box__toggle ${
-                              expandedStories[ev.id] ? "is-open" : ""
-                            }`}
-                            aria-expanded={Boolean(expandedStories[ev.id])}
-                            onClick={() =>
-                              setExpandedStories((prev) => ({
-                                ...prev,
-                                [ev.id]: !prev[ev.id],
-                              }))
-                            }
-                          >
-                            <span className="story-box__badge">
-                              <Layers size={12} aria-hidden="true" />
-                              Живой сюжет
-                            </span>
-                            <span className="story-box__cnt">
-                              {x.story.count}{" "}
-                              {plural(
-                                x.story.count,
-                                "обновление",
-                                "обновления",
-                                "обновлений"
-                              )}
-                            </span>
-                            <span className="story-box__delta">
-                              {short(unent(x.story.delta), 96)}
-                            </span>
-                            <ChevronDown
-                              size={14}
-                              className="story-box__chev"
-                              aria-hidden="true"
-                            />
-                          </button>
+                      {x.story &&
+                        (() => {
+                          const otherUpdates = (x.story.updates || []).filter(
+                            (u) => u.id !== ev.id
+                          );
+                          if (!otherUpdates.length) return null;
+                          return (
+                            <div
+                              className="story-box"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                className={`story-box__toggle ${
+                                  expandedStories[ev.id] ? "is-open" : ""
+                                }`}
+                                aria-expanded={Boolean(expandedStories[ev.id])}
+                                onClick={() =>
+                                  setExpandedStories((prev) => ({
+                                    ...prev,
+                                    [ev.id]: !prev[ev.id],
+                                  }))
+                                }
+                              >
+                                <span className="story-box__badge">
+                                  <Layers size={12} aria-hidden="true" />
+                                  Живой сюжет
+                                </span>
+                                <span className="story-box__cnt">
+                                  ещё {otherUpdates.length}{" "}
+                                  {plural(
+                                    otherUpdates.length,
+                                    "событие",
+                                    "события",
+                                    "событий"
+                                  )}
+                                </span>
+                                <span className="story-box__delta">
+                                  {short(unent(x.story.delta), 96)}
+                                </span>
+                                <ChevronDown
+                                  size={14}
+                                  className="story-box__chev"
+                                  aria-hidden="true"
+                                />
+                              </button>
 
-                          {expandedStories[ev.id] && (
-                            <ol className="story-tl">
-                              {x.story.updates.map((u, uIdx) => (
-                                <li
-                                  key={u.id}
-                                  className={`story-tl__item ${
-                                    uIdx === 0 ? "is-latest" : ""
-                                  }`}
-                                >
-                                  <span
-                                    className={`story-tl__dot story-tl__dot--${
-                                      u.impact === "risk"
-                                        ? "risk"
-                                        : u.impact === "opportunity"
-                                        ? "opp"
-                                        : "watch"
-                                    }`}
-                                    aria-hidden="true"
-                                  />
-                                  <div className="story-tl__body">
-                                    <div className="story-tl__meta">
-                                      <span>{fmtDate(u.published)}</span>
-                                      {u.source_tag && (
-                                        <span>{u.source_tag}</span>
-                                      )}
-                                      {uIdx === 0 && (
-                                        <span className="story-tl__new">
-                                          Новое
-                                        </span>
-                                      )}
-                                    </div>
-                                    <a
-                                      className="story-tl__link"
-                                      href={`#/event/${u.id}`}
+                              {expandedStories[ev.id] && (
+                                <ol className="story-tl">
+                                  {otherUpdates.map((u, uIdx) => (
+                                    <li
+                                      key={u.id}
+                                      className={`story-tl__item ${
+                                        uIdx === 0 ? "is-latest" : ""
+                                      }`}
                                     >
-                                      {unent(u.title)}
-                                    </a>
-                                  </div>
-                                  <span className="story-tl__score">
-                                    {u.relevance}
-                                  </span>
-                                </li>
-                              ))}
-                            </ol>
-                          )}
-                        </div>
-                      )}
+                                      <span
+                                        className={`story-tl__dot story-tl__dot--${
+                                          u.impact === "risk"
+                                            ? "risk"
+                                            : u.impact === "opportunity"
+                                            ? "opp"
+                                            : "watch"
+                                        }`}
+                                        aria-hidden="true"
+                                      />
+                                      <div className="story-tl__body">
+                                        <div className="story-tl__meta">
+                                          <span>{fmtDate(u.published)}</span>
+                                          {u.source_tag && (
+                                            <span>{u.source_tag}</span>
+                                          )}
+                                          {uIdx === 0 &&
+                                            String(u.published || "") >
+                                              String(ev.published || "") && (
+                                              <span className="story-tl__new">
+                                                Новое
+                                              </span>
+                                            )}
+                                        </div>
+                                        <a
+                                          className="story-tl__link"
+                                          href={`#/event/${u.id}`}
+                                        >
+                                          {unent(u.title)}
+                                        </a>
+                                      </div>
+                                      <span className="story-tl__score">
+                                        {u.relevance}
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ol>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                       <div className="item__foot">
                         <div className="chips">

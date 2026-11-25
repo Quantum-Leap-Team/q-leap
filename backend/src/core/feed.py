@@ -27,16 +27,24 @@ PORTFOLIO_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "publi
 
 
 _STORY_STOPWORDS = frozenset({
-    "россии", "россия", "российск", "бизнес", "компан", "рынок", "рынка", "рынке",
+    "россии", "россия", "российск", "россиян", "бизнес", "компан", "рынок", "рынка", "рынке",
     "рублей", "рубля", "году", "года", "может", "могут", "стало", "после", "также",
     "через", "более", "менее", "около", "между", "новых", "новые", "новый", "новая",
     "сообщил", "заявил", "назвал", "оценил", "рассказал", "объяснил", "предупред",
+    "товаров", "товары", "товар", "услуг", "услуги", "услуга", "выбор", "выборе",
+    "число", "проблем", "уровн", "уровне", "уровень", "главн", "главное", "итог", "итогам",
+    "прогноз", "данны", "данных", "оценк", "мнение", "решен", "принял", "обсуд", "обсудит",
 })
 _STORY_ANCHORS = (
-    "ключев", "цб", "юан", "доллар", "евро", "ндс", "пошлин", "утильсбор",
+    "ключев", "цб", "набиуллин", "юан", "доллар", "евро", "ндс", "пошлин", "утильсбор",
     "нефт", "газ", "ипотек", "санкц", "инфляц", "офз", "тариф", "логист",
     "зарплат", "кадр", "топлив", "бензин", "металл", "сталь", "зерн", "импорт", "экспорт",
 )
+_FOREIGN_ENTITIES = (
+    "турц", "турецк", "фрс", "сша", "америк", "ецб", "еврозон", "евросоюз",
+    "великобрит", "британи", "япон", "кита", "кнр", "инди", "казахстан", "беларус",
+)
+_CBR_RATE_MARKERS = ("ключев", "набиуллин", "совета директор", "денежно-кредит", "ставк")
 
 
 def _story_tokens(title: str) -> set[str]:
@@ -54,21 +62,56 @@ def _story_anchors(title: str) -> set[str]:
     return {a for a in _STORY_ANCHORS if a in low}
 
 
+def _foreign_tags(title: str) -> set[str]:
+    low = (title or "").lower()
+    return {f for f in _FOREIGN_ENTITIES if f in low}
+
+
+def _is_cbr_rate_story(title: str, factors: set[str]) -> bool:
+    low = (title or "").lower()
+    if _foreign_tags(low):
+        return False
+    has_cbr = "цб" in low or "банка россии" in low or "банк россии" in low or "набиуллин" in low
+    return has_cbr and ("key_rate" in factors or any(m in low for m in _CBR_RATE_MARKERS))
+
+
+def _event_factors(item: dict) -> set[str]:
+    ev = item.get("event") or {}
+    return {f["factor"] for f in (ev.get("factors") or []) if f.get("factor")}
+
+
 def _primary_factor(item: dict) -> Optional[str]:
     ev = item.get("event") or {}
     fs = ev.get("factors") or []
     return fs[0]["factor"] if fs else None
 
 
-def _attach_living_stories(selected: list[dict], max_per_story: int = 5) -> tuple[list[dict], int]:
-    """Склеивает развивающиеся новости по одному сюжету в «Живой сюжет» с хронологией обновлений."""
+def _attach_living_stories(selected: list[dict], max_timeline: int = 5) -> tuple[list[dict], int]:
+    """Склеивает развивающиеся новости по одному сюжету в «Живой сюжет» с хронологией обновлений.
+
+    Правила:
+    - демо-события не смешиваются с реальными новостями;
+    - зарубежные события (ЦБ Турции, ФРС, ЕЦБ) не клеятся к российским;
+    - для склейки требуется строгая смысловая близость (не случайное совпадение 1-2 общих слов);
+    - почти идентичные пересказы одного и того же факта внутри сюжета схлопываются, чтобы не дублировать ленту.
+    """
     if len(selected) < 2:
         return selected, 0
 
     meta = []
     for x in selected:
-        title = (x.get("event") or {}).get("title") or ""
-        meta.append((_primary_factor(x), _story_tokens(title), _story_anchors(title)))
+        ev = x.get("event") or {}
+        title = ev.get("title") or ""
+        fset = _event_factors(x)
+        meta.append((
+            _primary_factor(x),
+            fset,
+            _story_tokens(title),
+            _story_anchors(title),
+            _foreign_tags(title),
+            bool(ev.get("is_synthetic")),
+            _is_cbr_rate_story(title, fset),
+        ))
 
     used = [False] * len(selected)
     out: list[dict] = []
@@ -78,53 +121,101 @@ def _attach_living_stories(selected: list[dict], max_per_story: int = 5) -> tupl
         if used[i]:
             continue
         used[i] = True
-        f_i, tok_i, anc_i = meta[i]
-        group = [head]
-        if f_i:
+        f_i, fset_i, tok_i, anc_i, for_i, syn_i, cbr_i = meta[i]
+        group = [(i, head)]
+        if f_i or cbr_i:
             for j in range(i + 1, len(selected)):
-                if used[j] or len(group) >= max_per_story:
+                if used[j]:
                     continue
-                f_j, tok_j, anc_j = meta[j]
-                if f_j != f_i:
+                f_j, fset_j, tok_j, anc_j, for_j, syn_j, cbr_j = meta[j]
+                # 1. Никогда не смешиваем демо-сценарии и реальные новости
+                if syn_i != syn_j:
                     continue
+                # 2. Не клеим зарубежный сюжет (Турция/США/Китай) к российскому
+                if for_i != for_j:
+                    continue
+
                 inter = tok_i & tok_j
                 union = tok_i | tok_j
                 jacc = (len(inter) / len(union)) if union else 0.0
-                if len(inter) >= 2 or jacc >= 0.18 or bool(anc_i & anc_j):
+                shared_anc = anc_i & anc_j
+
+                same_story = False
+                if cbr_i and cbr_j:
+                    # Единый сюжет вокруг заседания/ставки ЦБ РФ (решение + Набиуллина + пресс-конференция + реакции)
+                    same_story = True
+                elif f_i and (f_j == f_i or (f_i in fset_j)):
+                    # Строгое совпадение: либо высокий Jaccard, либо общий якорь + минимум 2 значимых общих слова
+                    if len(inter) >= 2 and jacc >= 0.25:
+                        same_story = True
+                    elif shared_anc and len(inter) >= 2:
+                        same_story = True
+
+                if same_story:
                     used[j] = True
-                    group.append(selected[j])
+                    group.append((j, selected[j]))
 
         if len(group) > 1:
             merged_count += len(group) - 1
-            ordered = sorted(group, key=lambda x: str((x.get("event") or {}).get("published") or ""), reverse=True)
-            newest = ordered[0]["event"]
-            prev = ordered[1]["event"]
-            factor_label = (FACTORS.get(f_i) or {}).get("short") or f_i
-            delta_txt = (
-                f"Новое по теме «{factor_label}»: {newest.get('title', '')[:120]}"
-                if newest["id"] != head["event"]["id"]
-                else f"Развитие сюжета ({len(ordered)} соб.): ранее — {prev.get('title', '')[:100]}"
+            ordered = sorted(
+                group,
+                key=lambda pair: str((pair[1].get("event") or {}).get("published") or ""),
+                reverse=True,
             )
-            head = {
-                **head,
-                "story": {
-                    "topic": factor_label,
-                    "count": len(ordered),
-                    "latest_at": newest.get("published"),
-                    "delta": delta_txt,
-                    "updates": [
-                        {
-                            "id": it["event"]["id"],
-                            "title": it["event"]["title"],
-                            "published": it["event"].get("published"),
-                            "source_tag": it["event"].get("source_tag"),
-                            "relevance": it["relevance"],
-                            "impact": it["impact"],
-                        }
-                        for it in ordered
-                    ],
-                },
-            }
+
+            # Убираем почти идентичные пересказы одного и того же факта внутри таймлайна
+            distinct: list[dict] = []
+            seen_toks: list[set[str]] = []
+            head_id = head["event"]["id"]
+            for idx_item, it in ordered:
+                it_toks = meta[idx_item][2]
+                is_near_dup = False
+                if it["event"]["id"] != head_id:
+                    for prev_toks in seen_toks:
+                        u = it_toks | prev_toks
+                        if u and (len(it_toks & prev_toks) / len(u)) >= 0.55:
+                            is_near_dup = True
+                            break
+                if not is_near_dup:
+                    distinct.append(it)
+                    seen_toks.append(it_toks)
+
+            other = [it for it in distinct if it["event"]["id"] != head_id]
+            if other:
+                # Оставляем до max_timeline самых свежих этапов сюжета
+                shown_updates = distinct[:max_timeline]
+                if not any(it["event"]["id"] == other[0]["event"]["id"] for it in shown_updates):
+                    shown_updates = [other[0], *shown_updates[: max_timeline - 1]]
+
+                newest = distinct[0]["event"]
+                lead_other = other[0]["event"]
+                factor_key = "key_rate" if cbr_i else f_i
+                factor_label = (FACTORS.get(factor_key) or {}).get("short") or factor_key or "Сюжет"
+                delta_txt = (
+                    f"Новое по теме «{factor_label}»: {lead_other.get('title', '')[:110]}"
+                    if str(lead_other.get("published") or "") >= str(head["event"].get("published") or "")
+                    else f"Ранее по теме «{factor_label}»: {lead_other.get('title', '')[:110]}"
+                )
+                head = {
+                    **head,
+                    "story": {
+                        "topic": factor_label,
+                        "count": len(distinct),
+                        "latest_at": newest.get("published"),
+                        "delta": delta_txt,
+                        "updates": [
+                            {
+                                "id": it["event"]["id"],
+                                "title": it["event"]["title"],
+                                "published": it["event"].get("published"),
+                                "source_tag": it["event"].get("source_tag"),
+                                "relevance": it["relevance"],
+                                "impact": it["impact"],
+                            }
+                            for it in shown_updates
+                        ],
+                    },
+                }
         out.append(head)
     return out, merged_count
 

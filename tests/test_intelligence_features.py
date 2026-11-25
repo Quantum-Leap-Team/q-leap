@@ -289,6 +289,75 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
         self.assertEqual(grouped[0]["story"]["count"], 2)
         self.assertEqual(grouped[0]["story"]["updates"][0]["id"], "e2")
 
+        # Не склеиваем: демо + реал, зарубежный ЦБ + ЦБ РФ, общие слова («товаров и услуг»)
+        noisy = [
+            {
+                "relevance": 80,
+                "impact": "risk",
+                "event": {
+                    "id": "ru_cbr",
+                    "title": "Банк России сохранил ключевую ставку на уровне 14%",
+                    "published": "2026-10-23T10:30:00",
+                    "factors": [{"factor": "key_rate"}],
+                },
+            },
+            {
+                "relevance": 60,
+                "impact": "watch",
+                "event": {
+                    "id": "tr_cbr",
+                    "title": "Центробанк Турции снизил ключевую ставку до 36%",
+                    "published": "2026-10-22T11:20:00",
+                    "factors": [{"factor": "key_rate"}],
+                },
+            },
+            {
+                "relevance": 70,
+                "impact": "risk",
+                "event": {
+                    "id": "demo_cny",
+                    "title": "Курс юаня превысил 12,5 рубля",
+                    "published": "2026-10-21T15:30:00",
+                    "is_synthetic": True,
+                    "factors": [{"factor": "fx_cny"}],
+                },
+            },
+            {
+                "relevance": 65,
+                "impact": "watch",
+                "event": {
+                    "id": "real_cny",
+                    "title": "Вмененная ставка валютного свопа овернайт в юанях",
+                    "published": "2026-10-23T14:00:00",
+                    "is_synthetic": False,
+                    "factors": [{"factor": "fx_cny"}],
+                },
+            },
+            {
+                "relevance": 50,
+                "impact": "watch",
+                "event": {
+                    "id": "mp_1",
+                    "title": "Комитет СФ обсудит проблему некачественных товаров и услуг на маркетплейсах",
+                    "published": "2026-10-24T08:50:00",
+                    "factors": [{"factor": "competition"}],
+                },
+            },
+            {
+                "relevance": 48,
+                "impact": "watch",
+                "event": {
+                    "id": "ai_2",
+                    "title": "Названо число россиян, доверяющих нейросетям при выборе товаров и услуг",
+                    "published": "2026-10-24T10:07:00",
+                    "factors": [{"factor": "competition"}],
+                },
+            },
+        ]
+        g_noisy, m_noisy = _attach_living_stories(noisy)
+        self.assertEqual(m_noisy, 0)
+        self.assertEqual(len(g_noisy), 6)
+
     def test_taxonomy_upgrades_domains_cyber_compliance_fuel_and_countries(self):
         from backend.src.core.events import classify
         from backend.src.core.ranking import score_event
