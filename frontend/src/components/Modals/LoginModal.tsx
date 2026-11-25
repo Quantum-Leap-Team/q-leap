@@ -4,14 +4,12 @@ import type { DemoUsersResponse } from "../../types/api";
 import { useAppStore } from "../../store/useAppStore";
 import { getDemoGlobePoints, GlobeCanvas } from "../Widgets/SignalGlobe";
 
-export const LoginModal: React.FC<{ onSuccess: () => void }> = ({
-  onSuccess,
-}) => {
+export const LoginModal: React.FC = () => {
   const setToken = useAppStore((s) => s.setToken);
   const setRole = useAppStore((s) => s.setRole);
   const [data, setData] = useState<DemoUsersResponse | null>(null);
   const [login, setLogin] = useState("ivanov");
-  const [password, setPassword] = useState("alfa");
+  const [password, setPassword] = useState("");
   const [selectedRole, setSelectedRole] = useState("cfo");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -47,7 +45,6 @@ export const LoginModal: React.FC<{ onSuccess: () => void }> = ({
       }
       setRole(selectedRole);
       setToken(r.token);
-      onSuccess();
     } catch (err) {
       setError((err as Error).message || "Ошибка входа");
     } finally {
@@ -72,7 +69,7 @@ export const LoginModal: React.FC<{ onSuccess: () => void }> = ({
         <h1>Вход в интернет-банк</h1>
         <p className="small muted">
           Демо-учётки: выберите пользователя — у каждого свои компании и роль.
-          Пароль для всех: <b>{data?.password_hint || "alfa"}</b>.
+          {data?.password_hint && <> Пароль для демо: <b>{data.password_hint}</b>.</>}
         </p>
 
         {data?.items && (

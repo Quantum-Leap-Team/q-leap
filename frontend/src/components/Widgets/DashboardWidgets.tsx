@@ -1,3 +1,4 @@
+import { PdfDownload } from "./PdfDownload";
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -734,13 +735,10 @@ export const PeriodBriefPanel: React.FC<{
                 Обновить
               </button>
             )}
-            <a
-              className="btn btn--small"
-              href={`/api/v2/briefs/${encodeURIComponent(brief.id)}/pdf`}
-              download
-            >
+            <PdfDownload
+              className="btn btn--small" path={`/api/v2/briefs/${encodeURIComponent(brief.id)}/pdf`}>
               Скачать PDF
-            </a>
+            </PdfDownload>
           </span>
         </div>
         <div style={{ marginTop: 12 }}>

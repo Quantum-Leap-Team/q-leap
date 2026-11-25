@@ -404,7 +404,7 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
         self.assertTrue(sc["specific"])
 
     def test_p0_pdf_disclaimer_portfolio_role_and_group_revenue(self):
-        from backend.src.core.bank_view import rate_view
+        from backend.src.core.bank_view import meeting_view
         from backend.src.core.context import build_context
         from backend.src.core.feed import portfolio_feed
         from backend.src.core.pdf_report import insight_pdf
@@ -419,9 +419,7 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
         self.assertEqual(pf_ceo["companies"][0]["role"], "ceo")
         self.assertEqual(pf_acc["companies"][0]["role"], "accountant")
 
-        rv = rate_view()
-        if rv:
-            self.assertIn("Позиция ЦМИ Альфа-Банка", rv)
+        self.assertIsNone(meeting_view({"date": "2026-12-18"}))
 
         ev = next(e for e in all_events(include_demo=True) if e.get("factors"))
         ins = InsightAgent().run(uid, ev["id"], role="cfo")

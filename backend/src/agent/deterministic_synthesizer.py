@@ -346,9 +346,9 @@ def synthesize_deterministic(st: dict) -> dict:
         ql = q.lower()
         if ("has_credit" in ovr or "floating_rate" in ovr) and re.search(r"кредит|плавающ|лизинг", ql):
             continue
-        if (ovr.get("trade_mode") or ovr.get("import_share_pct") is not None) and re.search(r"доля (?:закупок|импорта)|прямые или косвенные валютные", ql):
+        if (ovr.get("import_share_pct") is not None or ovr.get("trade_mode") == "domestic") and re.search(r"доля (?:закупок|импорта)|прямые или косвенные валютные", ql):
             continue
-        if (ovr.get("currencies") or ovr.get("fx_revenue_share_pct") is not None or ovr.get("trade_mode") == "domestic") and re.search(r"номинирован\w* в валют|валютн\w* выручк|доля выручки валютн", ql):
+        if (ovr.get("fx_revenue_share_pct") is not None or ovr.get("trade_mode") == "domestic") and re.search(r"номинирован\w* в валют|валютн\w* выручк|доля выручки валютн", ql):
             continue
         filtered_q.append(q)
 

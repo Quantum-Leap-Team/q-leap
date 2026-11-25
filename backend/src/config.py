@@ -83,6 +83,7 @@ class Settings:
     rss_refresh_min: float = field(default_factory=lambda: _env_float("QLEAP_RSS_REFRESH_MIN", 30.0))
 
     # Auth
+    demo_tools: bool = field(default_factory=lambda: os.environ.get("QLEAP_DEMO_TOOLS") == "1")
     demo_password: str = field(default_factory=lambda: os.environ.get("QLEAP_DEMO_PASSWORD", "alfa2026"))
 
 

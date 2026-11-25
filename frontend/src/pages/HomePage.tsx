@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileText, Radar } from "lucide-react";
 import { api } from "../api/client";
-import type { CompanyContextResponse, FeedResponse } from "../types/api";
+import type { CompanyContextResponse, FeedResponse, ForecastsResponse } from "../types/api";
 import {
   BRIEF_LABEL,
   fmtDate,
@@ -16,10 +16,9 @@ import {
 import { useAppStore } from "../store/useAppStore";
 import { ImpactTag } from "../components/Widgets/Badges";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
-import { SignalGlobeWidget } from "../components/Widgets/SignalGlobe";
+import { BusinessBrief } from "../components/Widgets/BusinessBrief";
 import {
   BankStoriesWidget,
-  MoneyAtStakeWidget,
   SectorBenchmarkWidget,
   TodoAttentionCard,
   UpcomingDatesWidget,
@@ -29,14 +28,16 @@ export const HomePage: React.FC = () => {
   const navigate = useNavigate();
   const companyId = useAppStore((s) => s.companyId);
   const role = useAppStore((s) => s.role);
+  const newsAsOf = useAppStore((s) => s.status?.news_as_of);
   const period = useAppStore((s) => s.period);
   const setPeriod = useAppStore((s) => s.setPeriod);
   const demo = useAppStore((s) => s.demo);
   const setAutoBrief = useAppStore((s) => s.setAutoBrief);
   const checkNewRisks = useAppStore((s) => s.checkNewRisks);
 
-  const { data: feed, isLoading: feedLoading } = useQuery({
+  const { data: feed, isLoading: feedLoading, error: feedError, refetch: refetchFeed } = useQuery({
     queryKey: ["feed", companyId, role, demo, period],
+    refetchInterval: 60_000,
     enabled: Boolean(companyId),
     queryFn: () =>
       api<FeedResponse>(
@@ -46,7 +47,7 @@ export const HomePage: React.FC = () => {
       ),
   });
 
-  const { data: ctx, isLoading: ctxLoading } = useQuery({
+  const { data: ctx, isLoading: ctxLoading, error: ctxError, refetch: refetchCtx } = useQuery({
     queryKey: ["company-context", companyId, role],
     enabled: Boolean(companyId),
     queryFn: () =>
@@ -55,11 +56,25 @@ export const HomePage: React.FC = () => {
       ),
   });
 
+  const { data: forecasts } = useQuery({
+    queryKey: ["forecasts", companyId],
+    enabled: Boolean(companyId),
+    queryFn: () => api<ForecastsResponse>(`/api/v2/forecasts?company_id=${encodeURIComponent(companyId)}`),
+  });
+
   useEffect(() => {
     if (feed) {
       checkNewRisks(feed);
     }
   }, [feed, checkNewRisks]);
+
+  if (feedError || ctxError) {
+    return <div className="state state--error" role="alert">
+      <h2>Не удалось загрузить бриф</h2>
+      <p>{(feedError || ctxError)?.message}</p>
+      <button type="button" className="btn" onClick={() => { void refetchFeed(); void refetchCtx(); }}>Повторить</button>
+    </div>;
+  }
 
   if (feedLoading || ctxLoading || !feed || !ctx) {
     return (
@@ -79,6 +94,10 @@ export const HomePage: React.FC = () => {
 
   return (
     <div>
+      <BusinessBrief key={`${companyId}:${role}`} company={c} role={role}
+        roleLabel={ctx.role_label || role} items={feed.brief_signals || []}
+        newsAsOf={newsAsOf} period={period} onPeriodChange={setPeriod}
+        revisions={(forecasts?.changed || []).filter((revision) => revision.date && !revision.stale)} />
       <div className="actions actions--scroll">
         <a className="act" href="#/radar">
           <Radar size={16} aria-hidden="true" /> Бизнес-радар
@@ -95,6 +114,8 @@ export const HomePage: React.FC = () => {
           <FileText size={16} aria-hidden="true" /> Сводка за{" "}
           {BRIEF_LABEL[period] || BRIEF_LABEL.month}
         </button>
+        <a className="act" href="#/search">Поиск по новостям и аналитике</a>
+        <a className="act" href="#/digest">Дайджест</a>
         <a className="act" href="#/history">
           <Download size={16} aria-hidden="true" /> Отчёты в PDF
         </a>
@@ -209,7 +230,7 @@ export const HomePage: React.FC = () => {
                       {x.event.is_synthetic
                         ? "Демо"
                         : x.event.source_tag || ""},
-{fmtDate(x.event.published)}
+                      {fmtDate(x.event.published)}
                     </span>
                     <span>
                       <ImpactTag impact={x.impact} />
@@ -235,9 +256,7 @@ export const HomePage: React.FC = () => {
 
         <aside className="widgets">
           <RiskGauge risk={feed.risk} />
-          <MoneyAtStakeWidget items={items} ctx={ctx} />
           <SectorBenchmarkWidget companyId={companyId} />
-          <SignalGlobeWidget items={items} ctx={ctx} />
           <UpcomingDatesWidget />
           <BankStoriesWidget ctx={ctx} />
         </aside>

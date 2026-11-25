@@ -10,6 +10,7 @@ import re
 from collections import Counter
 from datetime import datetime, timedelta
 from typing import Optional
+from urllib.parse import urlsplit
 
 from . import actions as acts
 from .context import build_context
@@ -18,6 +19,7 @@ from .feed import STRONG_RELEVANCE
 from .news_service import all_events
 from .periods import in_window, now_utc
 from .ranking import rank_events
+from .research import get_research
 from .search import search_corpus
 from .taxonomy import ROLE_LENSES
 
@@ -43,29 +45,25 @@ def forecasts(company_id: str, limit_topics: int = 6) -> dict:
             views.sort(key=lambda v: str(v.get("date") or ""), reverse=True)
             topics.append({"factor": e["factor"], "label": e["label"], "short": e.get("short"), "weight": e["weight"],
                            "direction": e.get("direction_text"), "views": views[:4]})
-    return {"company_id": company_id, "topics": topics,
-            "changed": [{"topic": t["short"] or t["label"], **v} for t in topics for v in t["views"] if v["changed"]][:5]}
+    changed = {}
+    for topic in topics:
+        for view in topic["views"]:
+            if view["changed"]:
+                changed.setdefault(view["title"], {"topic": topic["short"] or topic["label"], **view})
+    return {"company_id": company_id, "topics": topics, "changed": list(changed.values())[:5]}
 
 
-def rate_view() -> Optional[str]:
-    """Свежий тезис Альфа-Банка о ключевой ставке — целыми предложениями, с явной датой выпуска отчёта ЦМИ."""
-    hit = next((b for b in search_corpus("ключевая ставка прогноз", kind="bank")["bank"]
-                if b.get("has_view") and not b.get("stale")), None)
-    if not hit:
+def meeting_view(meeting: dict) -> Optional[str]:
+    """Для заседания показываем только явно сопоставленный с ним выпуск ЦМИ."""
+    if not (chunk_id := meeting.get("cmi_chunk_id")):
         return None
-    text, out = re.sub(r"\s+", " ", hit["snippet"]).strip(), ""
-    for sent in re.split(r"(?<=[.!?])\s+", text):
-        if out and len(out) + len(sent) > 210:
-            break
-        out = f"{out} {sent}".strip()
-    raw_date = str(hit.get("date") or "")[:10]
-    try:
-        y, m, d = raw_date.split("-")
-        date_fmt = f"{d}.{m}.{y}"
-    except ValueError:
-        date_fmt = raw_date
-    prefix = f"Позиция ЦМИ Альфа-Банка (выпуск от {date_fmt})" if date_fmt else "Позиция ЦМИ Альфа-Банка"
-    return f"{prefix}: {out[:230]}"
+    hit = get_research().get(chunk_id)
+    if not hit or not hit.get("has_view") or hit.get("stale") or not hit.get("date"):
+        return None
+    if str(hit["date"])[:10] > meeting["date"]:
+        return None
+    note = re.sub(r"\s+", " ", hit.get("text") or "").strip()
+    return f"ЦМИ Альфа-Банка, выпуск от {hit['date']}: {note[:220]}" if note else None
 
 
 def digest(company_id: str, role: str, period: str = "week", demo: bool = True) -> dict:
@@ -97,7 +95,7 @@ def digest(company_id: str, role: str, period: str = "week", demo: bool = True) 
     }
 
 
-async def calendar(company_id: Optional[str], visible: Optional[set[str]], days: int = 90, demo: bool = True) -> dict:
+async def calendar(company_id: Optional[str], visible: Optional[set[str]], days: int = 90, demo: bool = True, role: str = "cfo") -> dict:
     """Календарь на горизонт: заседания Банка России по ставке (с позицией Альфа-Банка), даты вступления
     в силу норм из новостей, которые касаются компании, сроки «Моих действий» и напоминания (просроченные тоже).
     `visible` — компании, чьи действия видит пользователь (None — все)."""
@@ -109,28 +107,39 @@ async def calendar(company_id: Optional[str], visible: Optional[set[str]], days:
     until = (datetime.now().date() + timedelta(days=days)).isoformat()
     meetings = [m if isinstance(m, dict) else {"date": m} for m in cal.get("meetings", [])]
     meetings = [m for m in meetings if today <= m["date"] <= until]
-    view = await asyncio.to_thread(rate_view) if meetings else None
-    items = [{"date": m["date"], "kind": "cbr", "note": view,
+    notes = await asyncio.to_thread(lambda: [meeting_view(m) for m in meetings])
+    items = [{"date": m["date"], "kind": "cbr", "note": note, "source_url": cal.get("source_url"),
+              "source_label": "Календарь Банка России",
               "title": "Решение Банка России по ключевой ставке" + (" и среднесрочный прогноз" if m.get("core") else "")}
-             for m in meetings]
+             for m, note in zip(meetings, notes)]
     if company_id:
-        items += await asyncio.to_thread(_norm_dates, company_id, today, until, demo)
+        items += await asyncio.to_thread(_norm_dates, company_id, today, until, demo, role)
         items += await _action_dates(company_id, visible, today, until)
     items.sort(key=lambda x: (x["date"], {"remind": 0, "task": 1, "cbr": 2, "norm": 3}.get(x["kind"], 9)))
     return {"today": today, "until": until, "horizon_days": days, "items": items,
             "source": cal.get("source"), "source_url": cal.get("source_url")}
 
 
-def _norm_dates(company_id: str, today: str, until: str, demo: bool) -> list[dict]:
+def _norm_dates(company_id: str, today: str, until: str, demo: bool, role: str = "cfo") -> list[dict]:
     """Даты вступления в силу норм из новостей, которые касаются компании (ранжирование — CPU, в потоке)."""
     items = []
     upcoming = lambda e: [d for d in e.get("effective_dates") or [] if today <= d <= until]  # noqa: E731
     dated = [e for e in all_events(include_demo=demo) if not e.get("duplicate_of") and upcoming(e)]
-    for x in rank_events(build_context(company_id), dated, now=now_utc(), diverse=False) if dated else []:
+    for x in rank_events(build_context(company_id, role=role), dated, now=now_utc(), diverse=False) if dated else []:
         if x["relevance"] >= CALENDAR_RELEVANCE:
-            items.append({"date": upcoming(x["event"])[0], "kind": "norm", "title": x["event"]["title"],
-                          "note": x.get("why"), "event_id": x["event"]["id"], "impact": x["impact"],
-                          "relevance": x["relevance"], "demo": bool(x["event"].get("is_synthetic"))})
+            event = x["event"]
+            link = event.get("link") or ""
+            try:
+                parsed = urlsplit(link)
+                official = event.get("trust") == "official" and parsed.scheme in ("http", "https") and parsed.hostname
+            except ValueError:
+                official = False
+            for due in sorted(set(upcoming(event))):
+                items.append({"date": due, "kind": "norm", "title": event["title"],
+                              "note": x.get("why"), "event_id": event["id"], "impact": x["impact"],
+                              "relevance": x["relevance"], "demo": bool(event.get("is_synthetic")),
+                              "source_url": link if official else None,
+                              "source_label": "Официальный источник" if official else None})
     return items
 
 

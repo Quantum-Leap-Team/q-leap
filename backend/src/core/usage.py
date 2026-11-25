@@ -159,12 +159,37 @@ async def load_feedback(since: datetime = datetime.min) -> list[dict]:
     return [{"ts": _ts(r), "rating": r.rating, "section": r.section, "insight_id": r.insight_id} for r in rows]
 
 
+def _action_conversion(opens: list[dict], actions: list[dict]) -> dict:
+    """Считаем пары пользователь–компания–событие после первого открытия, с разбивкой по роли."""
+    first_open: dict[tuple, dict] = {}
+    for row in sorted(opens, key=lambda item: item["ts"]):
+        if row.get("company_id") and row.get("event_id"):
+            key = (row["user"], row["company_id"], row["event_id"])
+            first_open.setdefault(key, row)
+    confirmed = {
+        key for action in actions
+        if (key := (action.get("created_by"), action.get("company_id"), action.get("event_id"))) in first_open
+        and action["created_at"] >= first_open[key]["ts"]
+    }
+
+    def counts(keys: list[tuple]) -> dict:
+        total = len(keys)
+        acted = sum(key in confirmed for key in keys)
+        return {"opened": total, "acted": acted, "rate": round(acted / total, 3) if total else None}
+
+    by_role: dict[str, list[tuple]] = defaultdict(list)
+    for key, row in first_open.items():
+        by_role[row.get("role") or "unknown"].append(key)
+    return {**counts(list(first_open)), "by_role": {role: counts(keys) for role, keys in by_role.items()}}
+
+
 async def product_metrics(days: int = 7) -> dict:
     """Продуктовые метрики за последние `days` дней. Визит — пара «пользователь × день»."""
     since_dt = datetime.now() - timedelta(days=days)
     since = since_dt.isoformat()
     async with session() as s:
-        rows = [{"ts": _ts(r), "user": r.user, "kind": r.kind, "page": r.page, "event_id": r.event_id, "rank": r.rank}
+        rows = [{"ts": _ts(r), "user": r.user, "kind": r.kind, "page": r.page, "event_id": r.event_id,
+                 "rank": r.rank, "company_id": r.company_id, "role": r.role, "is_demo": r.is_demo}
                 for r in (await s.scalars(select(UsageEvent).where(UsageEvent.ts >= since_dt))).all()]
     visits = {(r["user"], r["ts"][:10]) for r in rows}
     feed_visits = {(r["user"], r["ts"][:10]) for r in rows if r["kind"] == "page" and r.get("page") == "radar"}
@@ -179,8 +204,8 @@ async def product_metrics(days: int = 7) -> dict:
     returned = {u for u, d in visits if d > first_day[u]}
     tasks = [t for t in await acts.list_tasks() if t["created_at"] >= since]
     reqs = [x for x in await acts.list_requests() if x["created_at"] >= since]
-    opened_events = {r.get("event_id") for r in opens if r.get("event_id")}
-    acted_events = {t["event_id"] for t in tasks if t.get("event_id")} | {x["event_id"] for x in reqs if x.get("event_id")}
+    conversion = _action_conversion(opens, tasks)
+    pilot_conversion = _action_conversion([row for row in opens if not row["is_demo"]], tasks)
     fb = await load_feedback(since_dt)
     share = lambda a, b: round(a / b, 3) if b else None  # noqa: E731
     return {
@@ -190,7 +215,9 @@ async def product_metrics(days: int = 7) -> dict:
         "feed_to_insight": share(len(feed_visits & open_visits), len(feed_visits)),
         "median_open_rank": ranks[len(ranks) // 2] if ranks else None,
         "insights_opened": len(opens),
-        "action_rate": share(len(opened_events & acted_events), len(opened_events)),
+        "action_rate": conversion["rate"],
+        "action_conversion": conversion,
+        "pilot_action_conversion": pilot_conversion,
         "tasks_created": len(tasks), "tasks_done_share": share(sum(t["status"] == "done" for t in tasks), len(tasks)),
         "bank_requests": len(reqs),
         "hide_rate": share(hides, len(opens) + hides),

@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Optional
 
+from ..core.context import get_profile_overrides
 from ..core.data import RUNTIME_DIR
 from ..core.taxonomy import FACTORS, ROLE_LENSES
 from ..core.text_utils import dedupe_facts, is_readable_prose
@@ -693,13 +694,18 @@ def save_insight(res: dict) -> None:
 def find_insight(company_id: str, event_id: str, role: str, max_age_h: float = 24.0) -> Optional[dict]:
     """Тот же разбор (компания + событие + роль) за последние сутки — O(1) из индекса, иначе скан диска."""
     now = time.time()
+    current_profile = {k: v for k, v in get_profile_overrides(company_id).items() if k != "next_fx_payment"}
+
+    def matches(d: Optional[dict]) -> bool:
+        return bool(d and d.get("company_id") == company_id and d.get("event_id") == event_id
+                    and d.get("role") == role and (d.get("company", {}).get("user_overrides") or {}) == current_profile)
     key = (company_id, event_id, role)
     indexed = _lookup_get(key)
     if indexed:
         iid, ts = indexed
         if now - ts <= max_age_h * 3600:
             d = load_insight(iid)
-            if d and d.get("company_id") == company_id and d.get("event_id") == event_id and d.get("role") == role:
+            if d is not None and matches(d):
                 if not (d.get("status") == "draft" and now - ts > 300):
                     return d
 
@@ -710,7 +716,7 @@ def find_insight(company_id: str, event_id: str, role: str, max_age_h: float = 2
         if now - mtime > max_age_h * 3600:
             break
         d = load_insight(p.stem)
-        if d and d.get("company_id") == company_id and d.get("event_id") == event_id and d.get("role") == role:
+        if d is not None and matches(d):
             if d.get("status") == "draft" and now - mtime > 300:
                 continue
             _lookup_put(key, (d["id"], mtime))

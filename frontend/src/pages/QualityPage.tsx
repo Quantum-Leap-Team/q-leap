@@ -103,9 +103,16 @@ export const QualityPage: React.FC = () => {
         [
           "Разборы с действием",
           pct(p.action_rate),
-          "открытые разборы → «В мои действия» или обращение; цель ≥ 15%",
+          "подтверждённая задача после открытия разбора",
         ],
-        ["Обращений в банк", p.bank_requests, "менеджер, звонок, заявка на продукт"],
+        [
+          "Конверсия пилота",
+          pct(p.pilot_action_conversion?.rate),
+          p.pilot_action_conversion?.opened
+            ? Object.entries(p.pilot_action_conversion.by_role).map(([role, n]) => `${status?.roles[role] || role}: ${n.acted} из ${n.opened}`).join(" · ")
+            : "Нет открытий от реальных клиентов",
+        ],
+        ["Демо-обращений", p.bank_requests, "сохранены в сервисе без отправки в банк"],
         [
           "Действия выполнены",
           pct(p.tasks_done_share),

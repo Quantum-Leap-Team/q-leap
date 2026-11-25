@@ -16,7 +16,7 @@ from backend.src.api import main
 from backend.src.api.routes.v2 import deps
 from backend.src.core import news_service
 from backend.src.core.data import get_store
-from backend.src.core.users import find_user
+from backend.src.core.users import find_user, make_token
 
 
 class ReadyTests(unittest.TestCase):
@@ -68,13 +68,23 @@ class AccessScopeTests(unittest.TestCase):
     def test_default_scope_is_mine(self):
         self.assertEqual(deps.ACCESS_SCOPE.get(), "mine")
 
-    def test_without_header_or_with_unknown_value_only_own_companies(self):
-        self.assertEqual(self.status({}), 403)
-        self.assertEqual(self.status({"X-Qleap-Scope": "ALL"}), 403)
-        self.assertEqual(self.status({"X-Qleap-Scope": "everything"}), 403)
+    def test_login_is_required_even_for_demo_scope(self):
+        with mock.patch.dict(os.environ, {"QLEAP_DEMO_TOOLS": "1"}):
+            self.assertEqual(self.status({}), 401)
+            self.assertEqual(self.status({"X-Qleap-Scope": "all"}), 401)
+            self.assertEqual(self.status({"Authorization": "Bearer invalid"}), 401)
 
-    def test_explicit_all_opens_whole_base(self):
-        self.assertEqual(self.status({"X-Qleap-Scope": "all"}), 200)
+    def test_authenticated_scope_cannot_be_widened_by_header(self):
+        auth = {"Authorization": f"Bearer {make_token('ivanov')}"}
+        with mock.patch.dict(os.environ, {"QLEAP_DEMO_TOOLS": "0"}):
+            self.assertEqual(self.status(auth), 403)
+            self.assertEqual(self.status({**auth, "X-Qleap-Scope": "all"}), 403)
+
+    def test_isolated_demo_can_opt_in_to_all(self):
+        auth = {"Authorization": f"Bearer {make_token('ivanov')}"}
+        with mock.patch.dict(os.environ, {"QLEAP_DEMO_TOOLS": "1"}):
+            self.assertEqual(self.status(auth), 403)
+            self.assertEqual(self.status({**auth, "X-Qleap-Scope": "all"}), 200)
 
 
 class BackgroundStopTests(unittest.TestCase):

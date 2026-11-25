@@ -6,6 +6,7 @@ import type {
   BankRequestRecord,
   CompanyContextResponse,
   CounterpartyDetailResponse,
+  FxPayment,
   FeedResponse,
   ProfileOverrides,
   ScenarioSession,
@@ -77,6 +78,7 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
   const [saving, setSaving] = useState(false);
   const [ctx, setCtx] = useState<CompanyContextResponse | null>(null);
   const [customCountry, setCustomCountry] = useState("");
+  const [payment, setPayment] = useState({ amount: "", currency: "CNY" as FxPayment["currency"], due: "", baseRate: "", alertPct: "" });
   const [form, setForm] = useState<ProfileOverrides>({
     has_credit: false,
     floating_rate: false,
@@ -84,7 +86,6 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
     trade_mode: "domestic",
     currencies: [],
     trade_countries: [],
-    import_share_pct: 25,
     key_costs: [],
     note: "",
   });
@@ -122,6 +123,13 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
                 "usd_eur",
               ]
             : [];
+        setPayment({
+          amount: ovr.next_fx_payment?.amount.toString() ?? "",
+          currency: ovr.next_fx_payment?.currency ?? "CNY",
+          due: ovr.next_fx_payment?.due ?? "",
+          baseRate: ovr.next_fx_payment?.base_rate.toString() ?? "",
+          alertPct: ovr.next_fx_payment?.alert_pct?.toString() ?? "",
+        });
         setForm({
           has_credit: ovr.has_credit ?? Boolean(flags.has_credit),
           floating_rate: ovr.floating_rate ?? Boolean(flags.floating_rate),
@@ -129,8 +137,8 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
           trade_mode: initMode,
           currencies: initCurrencies,
           trade_countries: initCountries,
-          import_share_pct: ovr.import_share_pct ?? 25,
-          fx_revenue_share_pct: ovr.fx_revenue_share_pct ?? 30,
+          import_share_pct: ovr.import_share_pct,
+          fx_revenue_share_pct: ovr.fx_revenue_share_pct,
           key_costs: ovr.key_costs ?? [],
           note: ovr.note ?? "",
         });
@@ -176,6 +184,18 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
         form.trade_mode === "import" || form.trade_mode === "both";
       const hasExport =
         form.trade_mode === "export" || form.trade_mode === "both";
+      const hasPayment = Boolean(payment.amount || payment.baseRate || payment.due || payment.alertPct);
+      const amount = Number(payment.amount);
+      const baseRate = Number(payment.baseRate);
+      const alertPct = payment.alertPct === "" ? undefined : Number(payment.alertPct);
+      if (alertPct !== undefined && !(alertPct >= 1.5 && alertPct <= 50)) {
+        showToast("Порог уведомления должен быть от 1,5% до 50%", true);
+        return;
+      }
+      if (hasPayment && (!(amount > 0) || !(baseRate > 0) || !payment.due)) {
+        showToast("Укажите сумму, дату и базовый курс валютного платежа", true);
+        return;
+      }
       const payload: ProfileOverrides = {
         has_credit: form.has_credit,
         floating_rate: form.floating_rate,
@@ -185,6 +205,9 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
         trade_countries: isDomestic ? [] : form.trade_countries || [],
         import_share_pct: hasImport ? form.import_share_pct : undefined,
         fx_revenue_share_pct: hasExport ? form.fx_revenue_share_pct : undefined,
+        next_fx_payment: hasPayment ? {
+          amount, currency: payment.currency, due: payment.due, base_rate: baseRate, alert_pct: alertPct,
+        } : undefined,
         key_costs: form.key_costs || [],
         note: form.note || "",
       };
@@ -343,54 +366,23 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
                   </button>
                 </div>
 
-                {(form.trade_mode === "import" ||
-                  form.trade_mode === "both") && (
-                  <div className="pref__slider">
-                    <div className="pref__slider-head">
-                      <span className="small">
-                        Примерная доля импорта в закупках
-                      </span>
-                      <b>{form.import_share_pct ?? 25}%</b>
-                    </div>
-                    <input
-                      type="range"
-                      min={5}
-                      max={100}
-                      step={5}
-                      value={form.import_share_pct ?? 25}
-                      onChange={(e) =>
-                        setForm((p) => ({
-                          ...p,
-                          import_share_pct: Number(e.target.value),
-                        }))
-                      }
-                    />
-                  </div>
+                {(form.trade_mode === "import" || form.trade_mode === "both") && (
+                  <label>Доля импорта в закупках, %
+                    <input className="alfa-input" type="number" min={0} max={100} step={1} placeholder="Не указана"
+                      value={form.import_share_pct ?? ""} onChange={(e) => {
+                        const value = e.target.value === "" ? undefined : e.target.valueAsNumber;
+                        setForm((p) => ({ ...p, import_share_pct: value }));
+                      }} />
+                  </label>
                 )}
-
-                {(form.trade_mode === "export" ||
-                  form.trade_mode === "both") && (
-                  <div className="pref__slider">
-                    <div className="pref__slider-head">
-                      <span className="small">
-                        Примерная доля валютной выручки
-                      </span>
-                      <b>{form.fx_revenue_share_pct ?? 30}%</b>
-                    </div>
-                    <input
-                      type="range"
-                      min={5}
-                      max={100}
-                      step={5}
-                      value={form.fx_revenue_share_pct ?? 30}
-                      onChange={(e) =>
-                        setForm((p) => ({
-                          ...p,
-                          fx_revenue_share_pct: Number(e.target.value),
-                        }))
-                      }
-                    />
-                  </div>
+                {(form.trade_mode === "export" || form.trade_mode === "both") && (
+                  <label>Доля валютной выручки, %
+                    <input className="alfa-input" type="number" min={0} max={100} step={1} placeholder="Не указана"
+                      value={form.fx_revenue_share_pct ?? ""} onChange={(e) => {
+                        const value = e.target.value === "" ? undefined : e.target.valueAsNumber;
+                        setForm((p) => ({ ...p, fx_revenue_share_pct: value }));
+                      }} />
+                  </label>
                 )}
               </>
             )}
@@ -465,6 +457,30 @@ const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
               })}
             </div>
           </div>
+
+          <fieldset className="pref__group business-brief__task">
+            <legend>Ближайший валютный платёж</legend>
+            <p className="small muted">Можно оставить пустым. Данные используются для сценарного расчёта в брифе.</p>
+            <label>Сумма<input className="alfa-input" type="number" min="0.01" step="any" value={payment.amount}
+              onChange={(e) => setPayment({ ...payment, amount: e.target.value })} /></label>
+            <label>Валюта<select className="alfa-input" value={payment.currency}
+              onChange={(e) => setPayment({ ...payment, currency: e.target.value as FxPayment["currency"] })}>
+              <option value="CNY">CNY</option><option value="USD">USD</option><option value="EUR">EUR</option>
+            </select></label>
+            <label>Дата платежа<input className="alfa-input" type="date" value={payment.due}
+              onChange={(e) => setPayment({ ...payment, due: e.target.value })} /></label>
+            <label>Базовый курс, ₽ за единицу валюты<input className="alfa-input" type="number" min="0.0001" step="any"
+              value={payment.baseRate} onChange={(e) => setPayment({ ...payment, baseRate: e.target.value })} /></label>
+            <label>Порог изменения курса ЦБ за неделю, % (необязательно)
+              <input className="alfa-input" type="number" min={1.5} max={50} step="any" placeholder="Уведомления выключены"
+                value={payment.alertPct} onChange={(e) => setPayment({ ...payment, alertPct: e.target.value })} />
+            </label>
+            <p className="small muted">Сигнал появится в колокольчике при обновлении радара.</p>
+            {Boolean(payment.amount || payment.due || payment.baseRate || payment.alertPct) && (
+              <button className="btn btn--ghost btn--small" type="button"
+                onClick={() => setPayment({ amount: "", currency: "CNY", due: "", baseRate: "", alertPct: "" })}>Очистить платёж</button>
+            )}
+          </fieldset>
 
           <div className="pref__group">
             <label className="panel__title" htmlFor="prefNote">
@@ -1511,7 +1527,7 @@ export const GlobalDrawer: React.FC = () => {
         queryClient.invalidateQueries({ queryKey: ["tasks-requests"] });
         closeDrawer();
         showToast(
-          `${r.request.title}: обращение ${r.request.ticket} принято`,
+          `Демо-обращение ${r.request.ticket} сохранено`,
           false,
           { label: "Статус", href: "#/actions" }
         );
@@ -1524,7 +1540,7 @@ export const GlobalDrawer: React.FC = () => {
 
     return (
       <div>
-        <div className="small muted">Обращение в Альфа-Банк</div>
+        <div className="small muted">Демо-обращение</div>
         <h2 id="drawerTitle">
           {REQ_KIND_LABELS[br.kind] || br.kind}
           {br.product ? `: ${br.product}` : ""}
@@ -1542,7 +1558,7 @@ export const GlobalDrawer: React.FC = () => {
           onChange={(e) => setReqMessage(e.target.value)}
         />
         <div className="req-prev">
-          <div className="panel__title">Что увидит менеджер</div>
+          <div className="panel__title">Предпросмотр обращения</div>
           <dl>
             <dt>Компания</dt>
             <dd>
@@ -1566,8 +1582,7 @@ export const GlobalDrawer: React.FC = () => {
           </dl>
         </div>
         <p className="small muted">
-          В банке обращение уходит в CRM вашему персональному менеджеру; в демо
-          сохраняется со статусом «принято». Статус — в «Моих действиях».
+          Обращение сохранится в «Моих действиях». Отправка менеджеру в этой версии не подключена.
         </p>
         <div className="req-btns">
           <button

@@ -43,6 +43,7 @@ export const AppLayout: React.FC = () => {
   const period = useAppStore((s) => s.period);
   const demo = useAppStore((s) => s.demo);
   const scope = useAppStore((s) => s.scope);
+  const demoTools = useAppStore((s) => s.status?.demo_tools);
   const setScope = useAppStore((s) => s.setScope);
   const theme = useAppStore((s) => s.theme);
   const cycleTheme = useAppStore((s) => s.cycleTheme);
@@ -181,14 +182,7 @@ export const AppLayout: React.FC = () => {
     readNote(hashHref);
     const segs = location.pathname.replace(/^\/+/, "").split("/");
     const page = segs[0] || "home";
-    const arg = segs[1];
-    if (page === "event" || page === "insight") {
-      track("insight_open", {
-        event_id: page === "event" ? arg : undefined,
-      });
-    } else {
-      track("page", { page });
-    }
+    if (page !== "event" && page !== "insight") track("page", { page });
   }, [location.pathname, readNote]);
 
   const myIds = new Set((me?.companies || []).map((c) => c.id));
@@ -373,54 +367,56 @@ export const AppLayout: React.FC = () => {
 
         </nav>
 
-        <details
-          className="side-jury"
-          open={
-            location.pathname === "/sources" || location.pathname === "/quality"
-          }
-        >
-          <summary className="side-jury__sum">Демо и метрики жюри</summary>
-          <div className="side-jury__body">
-            <NavLink
-              to="/sources"
-              data-route="sources"
-              className={({ isActive }) =>
-                `side-nav__item side-nav__item--muted ${
-                  isActive ? "side-nav__item--active" : ""
-                }`
-              }
-            >
-              <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 19a14 14 0 0 0-1-14M9 17a9 9 0 0 0-1-9M13 15a4 4 0 0 0 0-5" />
-              </svg>
-              <span>Источники новостей</span>
-            </NavLink>
+        {demoTools && (
+          <details
+            className="side-jury"
+            open={
+              location.pathname === "/sources" || location.pathname === "/quality"
+            }
+          >
+            <summary className="side-jury__sum">Демо и метрики жюри</summary>
+            <div className="side-jury__body">
+              <NavLink
+                to="/sources"
+                data-route="sources"
+                className={({ isActive }) =>
+                  `side-nav__item side-nav__item--muted ${
+                    isActive ? "side-nav__item--active" : ""
+                  }`
+                }
+              >
+                <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 19a14 14 0 0 0-1-14M9 17a9 9 0 0 0-1-9M13 15a4 4 0 0 0 0-5" />
+                </svg>
+                <span>Источники новостей</span>
+              </NavLink>
 
-            <NavLink
-              to="/quality"
-              data-route="quality"
-              className={({ isActive }) =>
-                `side-nav__item side-nav__item--muted ${
-                  isActive ? "side-nav__item--active" : ""
-                }`
-              }
-            >
-              <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 12.5 9 17 20 6" />
-              </svg>
-              <span>Качество и бюджет</span>
-            </NavLink>
+              <NavLink
+                to="/quality"
+                data-route="quality"
+                className={({ isActive }) =>
+                  `side-nav__item side-nav__item--muted ${
+                    isActive ? "side-nav__item--active" : ""
+                  }`
+                }
+              >
+                <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 12.5 9 17 20 6" />
+                </svg>
+                <span>Качество и бюджет</span>
+              </NavLink>
 
-            <button
-              className="tour-btn side-jury__tour"
-              id="tourBtn"
-              type="button"
-              onClick={() => startTour()}
-            >
-              ▶ Тур по сервису
-            </button>
-          </div>
-        </details>
+              <button
+                className="tour-btn side-jury__tour"
+                id="tourBtn"
+                type="button"
+                onClick={() => startTour()}
+              >
+                ▶ Тур по сервису
+              </button>
+            </div>
+          </details>
+        )}
       </aside>
 
       <div className="main">
@@ -684,15 +680,17 @@ export const AppLayout: React.FC = () => {
                   )}
                 </div>
 
-                <label className="company__demo">
-                  <input
-                    type="checkbox"
-                    id="scopeAll"
-                    checked={scope === "all"}
-                    onChange={(e) => setScope(e.target.checked ? "all" : "mine")}
-                  />{" "}
-                  Демо-режим: все компании базы
-                </label>
+                {demoTools && (
+                  <label className="company__demo">
+                    <input
+                      type="checkbox"
+                      id="scopeAll"
+                      checked={scope === "all"}
+                      onChange={(e) => setScope(e.target.checked ? "all" : "mine")}
+                    />{" "}
+                    Демо-режим: все компании базы
+                  </label>
+                )}
               </div>
             )}
           </div>
@@ -899,28 +897,32 @@ export const AppLayout: React.FC = () => {
 
             <div className="mobile-sheet__sec">Для команды банка</div>
             <div className="mobile-sheet__grid">
-              <NavLink
-                to="/sources"
-                className={({ isActive }) =>
-                  `mobile-sheet__tile mobile-sheet__tile--muted ${
-                    isActive ? "is-active" : ""
-                  }`
-                }
-              >
-                <Radio size={18} aria-hidden="true" />
-                <span>Источники</span>
-              </NavLink>
-              <NavLink
-                to="/quality"
-                className={({ isActive }) =>
-                  `mobile-sheet__tile mobile-sheet__tile--muted ${
-                    isActive ? "is-active" : ""
-                  }`
-                }
-              >
-                <CheckCircle2 size={18} aria-hidden="true" />
-                <span>Качество и бюджет</span>
-              </NavLink>
+              {demoTools && (
+                <NavLink
+                  to="/sources"
+                  className={({ isActive }) =>
+                    `mobile-sheet__tile mobile-sheet__tile--muted ${
+                      isActive ? "is-active" : ""
+                    }`
+                  }
+                >
+                  <Radio size={18} aria-hidden="true" />
+                  <span>Источники</span>
+                </NavLink>
+              )}
+              {demoTools && (
+                <NavLink
+                  to="/quality"
+                  className={({ isActive }) =>
+                    `mobile-sheet__tile mobile-sheet__tile--muted ${
+                      isActive ? "is-active" : ""
+                    }`
+                  }
+                >
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                  <span>Качество и бюджет</span>
+                </NavLink>
+              )}
             </div>
 
             <div className="mobile-sheet__foot">
@@ -941,16 +943,18 @@ export const AppLayout: React.FC = () => {
                   ? "тёмная"
                   : "светлая"}
               </button>
-              <button
-                type="button"
-                className="btn btn--ghost btn--small"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  startTour();
-                }}
-              >
-                <Play size={14} aria-hidden="true" /> Тур по сервису
-              </button>
+              {demoTools && (
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--small"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    startTour();
+                  }}
+                >
+                  <Play size={14} aria-hidden="true" /> Тур по сервису
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -331,7 +331,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       | "week"
       | "month") || "week",
   filter: "all",
-  demo: true,
+  demo: false,
   search: "",
   shown: 20,
   previewEventId: null,
@@ -383,7 +383,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch {
       // ignore
     }
-    set({ token });
+    if (token) {
+      set({ token });
+      return;
+    }
+    for (const key of ["qleap.saved", "qleap.notes", "qleap.pending"]) {
+      try { localStorage.removeItem(key); } catch { /* браузер может блокировать хранилище */ }
+    }
+    set({ token, me: null, tasks: [], requests: [], drawer: null, savedEvents: {}, notes: [],
+      pendingInsights: {}, chatOpen: false, chatPendingQuestion: null, quickScores: {} });
   },
 
   setMe: (me) => {
@@ -646,6 +654,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   checkNewRisks: (feed) => {
     const cid = get().companyId;
     if (!cid || !feed?.items) return;
+    const alert = feed.fx_alert;
+    if (alert) {
+      const user = get().me?.user.id;
+      const key = `qleap.fxseen.${user}.${cid}`;
+      if (user && loadJSON<string>(key, "") !== alert.id) {
+        saveJSON(key, alert.id);
+        get().addNote(`Порог курса ${alert.currency}: ${alert.title}`, `#/event/${alert.id}`);
+      }
+    }
     const key = `qleap.riskseen.${cid}`;
     const seen = new Set(loadJSON<string[]>(key, []));
     const fresh = feed.items.filter(
@@ -726,6 +743,6 @@ export const useAppStore = create<AppState>((set, get) => ({
         // ignore
       }
     });
-    set({ token: null, me: null });
+    get().setToken(null);
   },
 }));

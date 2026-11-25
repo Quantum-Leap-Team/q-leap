@@ -71,6 +71,8 @@ def cbr_rates(day: date) -> tuple[Optional[date], dict[str, float]]:
 def fx_events(today: Optional[date] = None) -> list[dict]:
     today = today or date.today()
     d0, now = cbr_rates(today + timedelta(days=1))  # ЦБ публикует курс на следующий день
+    if d0 is None:
+        return []
     _, day_ago = cbr_rates((d0 or today) - timedelta(days=1))
     _, week_ago = cbr_rates((d0 or today) - timedelta(days=7))
     events = []
@@ -93,7 +95,9 @@ def fx_events(today: Optional[date] = None) -> list[dict]:
                        f"{'Ослабление' if up else 'Укрепление'} рубля {'удорожает импорт и валютные обязательства' if up else 'удешевляет импорт и снижает рублёвую выручку экспортёров'}.")
             events.append({"title": title, "summary": summary, "published": f"{d0:%Y-%m-%d}T12:00:00",
                            "link": "https://www.cbr.ru/currency_base/daily/", "source_id": "cbr_fx",
-                           "source_tag": "ЦБ РФ · официальные курсы", "category": "market"})
+                           "source_tag": "ЦБ РФ · официальные курсы", "category": "market",
+                           "fx": {"currency": code, "change_pct": round(ch, 4),
+                                  "period": "week" if period == "за неделю" else "day"}})
             break  # недельное движение важнее дневного — одно событие на валюту
     return events
 

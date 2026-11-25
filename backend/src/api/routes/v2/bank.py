@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from ....core import bank_view
 from ....core.research import get_research
 from ....core.users import norm_role
-from .deps import check_company, in_thread, pdf_builder, pdf_response, visible_companies
+from .deps import check_company, current_user, in_thread, include_demo, pdf_builder, pdf_response, visible_companies
 
 router = APIRouter()
 
@@ -26,7 +26,7 @@ async def digest(company_id: str, period: str = Query("week", pattern="^(day|wee
                  demo: bool = True):
     """Дайджест под роль за день или неделю, без LLM."""
     check_company(company_id)
-    return await in_thread(bank_view.digest, company_id, norm_role(role), period=period, demo=demo)
+    return await in_thread(bank_view.digest, company_id, norm_role(role), period=period, demo=include_demo(demo))
 
 
 @router.get("/digest/pdf")
@@ -39,11 +39,13 @@ async def digest_pdf_file(company_id: str, period: str = Query("week", pattern="
 
 
 @router.get("/calendar")
-async def calendar(company_id: Optional[str] = None, days: int = Query(90, ge=7, le=366), demo: bool = True):
+async def calendar(company_id: Optional[str] = None, days: int = Query(90, ge=7, le=366),
+                   demo: bool = True, role: Optional[str] = None):
     """Календарь компании: заседания ЦБ, вступление норм в силу, сроки действий и напоминания."""
     if company_id:
         check_company(company_id)
-    return await bank_view.calendar(company_id, visible_companies(), days=days, demo=demo)
+    return await bank_view.calendar(company_id, visible_companies(), days=days, demo=include_demo(demo),
+                                    role=norm_role(role or current_user().get("role")))
 
 
 @router.get("/research/reports")

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import time
-from typing import Optional
+from datetime import date
+from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -14,7 +15,7 @@ from ....core.feed import invalidate_portfolio_cache, portfolio_feed, portfolio_
 from ....core.periods import DEFAULT_PERIOD, normalize as norm_period
 from ....core.taxonomy import FACTORS
 from ....core.users import DEMO_ROLE, norm_role
-from .deps import check_company, current_user, in_thread, user_companies
+from .deps import check_company, current_user, in_thread, include_demo, user_companies, visible_companies
 
 router = APIRouter()
 
@@ -27,7 +28,7 @@ async def companies(
     limit: int = Query(40, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ):
-    return await in_thread(search_companies, segment, q=q, size_band=size_band, limit=limit, offset=offset)
+    return await in_thread(search_companies, segment, q=q, size_band=size_band, limit=limit, offset=offset, visible=visible_companies())
 
 
 @router.get("/companies/demo")
@@ -53,7 +54,7 @@ async def portfolio(
         user_companies(),
         eff_role,
         norm_period(period),
-        demo=demo,
+        demo=include_demo(demo),
         limit=limit,
     )
     return {**out, "elapsed_ms": int((time.time() - t0) * 1000)}
@@ -77,7 +78,7 @@ async def portfolio_risk_matrix(
         user_companies(),
         eff_role,
         norm_period(period),
-        demo=demo,
+        demo=include_demo(demo),
         max_events=max_events,
         max_factors=max_factors,
     )
@@ -87,7 +88,18 @@ async def portfolio_risk_matrix(
 @router.get("/companies/{uid}/context")
 async def company_context(uid: str, role: Optional[str] = None):
     check_company(uid)
-    return await in_thread(build_context, uid, role=norm_role(role))
+    ctx = await in_thread(build_context, uid, role=norm_role(role))
+    profile = await in_thread(get_profile_overrides, uid)
+    ctx["company"] = {**ctx["company"], "user_overrides": profile, "has_user_overrides": bool(profile)}
+    return ctx
+
+
+class FxPaymentIn(BaseModel):
+    amount: float = Field(gt=0, le=1e12)
+    currency: Literal["USD", "EUR", "CNY"]
+    due: date
+    base_rate: float = Field(gt=0, le=100_000)
+    alert_pct: Optional[float] = Field(None, ge=1.5, le=50)
 
 
 class ProfileOverridesIn(BaseModel):
@@ -102,6 +114,7 @@ class ProfileOverridesIn(BaseModel):
     import_share_pct: Optional[int] = Field(None, ge=0, le=100)
     fx_revenue_share_pct: Optional[int] = Field(None, ge=0, le=100)
     key_costs: list[str] = Field(default_factory=list)
+    next_fx_payment: Optional[FxPaymentIn] = None
     note: str = Field("", max_length=300)
 
 
@@ -116,7 +129,7 @@ async def read_profile_overrides(uid: str):
 async def write_profile_overrides(uid: str, body: ProfileOverridesIn):
     """Сохраняет уточнения профиля компании («Уточнить профиль бизнеса») и пересчитывает флаги/экспозиции."""
     check_company(uid)
-    saved = await in_thread(save_profile_overrides, uid, body.model_dump(exclude_none=True))
+    saved = await in_thread(save_profile_overrides, uid, body.model_dump(mode="json", exclude_none=True))
     invalidate_portfolio_cache()
     ctx = await in_thread(build_context, uid)
     return {
@@ -143,7 +156,7 @@ async def company_counterparty_detail(
 ):
     """Детальный профиль уязвимости контрагента / компании группы: доля потока, концентрация, факторы и события."""
     check_company(uid)
-    res = await in_thread(counterparty_detail, uid, cp_id, period=norm_period(period), demo=demo)
+    res = await in_thread(counterparty_detail, uid, cp_id, period=norm_period(period), demo=include_demo(demo))
     if res is None:
         raise HTTPException(404, f"Контрагент {cp_id} не найден среди связей компании {uid}")
     return res

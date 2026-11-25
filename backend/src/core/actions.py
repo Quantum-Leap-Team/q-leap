@@ -25,7 +25,7 @@ from ..db.models import BankRequest, Reminder, Task
 
 TASK_STATUS = ("todo", "doing", "done")
 REQUEST_KINDS = {"manager": "Обсудить с менеджером", "callback": "Заказать обратный звонок", "application": "Оставить заявку"}
-REQUEST_STATUS = {"accepted": "Принято, ждёт менеджера", "contacted": "Менеджер связался",
+REQUEST_STATUS = {"accepted": "Сохранено в демо", "contacted": "Связь с менеджером (демо)",
                   "resolved": "Решено", "cancelled": "Отозвано"}
 # Срок по умолчанию: шаг «в первую очередь» — неделя, остальные — две
 DUE_DAYS = {"high": 7, "medium": 14, "low": 21}

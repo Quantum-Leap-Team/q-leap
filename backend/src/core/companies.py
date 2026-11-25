@@ -53,9 +53,11 @@ def short_okved(name) -> str:
 
 
 def search_companies(segment: str = "large", q: Optional[str] = None, size_band: Optional[str] = None,
-                     limit: int = 40, offset: int = 0) -> dict:
+                     limit: int = 40, offset: int = 0, visible: Optional[set[str]] = None) -> dict:
     """Каталог компаний: сегмент или размер, поиск по ID, отрасли и региону; крупные группы сверху."""
     df = get_store().profiles
+    if visible is not None:
+        df = df[df.index.isin(visible)]
     if size_band == "large":
         df = df[df["is_large_business"]]
     elif size_band and "size_band" in df.columns:

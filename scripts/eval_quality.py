@@ -56,7 +56,9 @@ def main() -> int:
     from backend.src.agent.llm import AgentLLM
     from backend.src.core.context import build_context
     from backend.src.core.data import RUNTIME_DIR, get_store
+    from backend.src.core.feed import brief_signals
     from backend.src.core.news_service import all_events
+    from backend.src.core.periods import now_utc
     from backend.src.core.ranking import rank_events
 
     df = get_store().profiles
@@ -134,6 +136,8 @@ def main() -> int:
         pos = next((i + 1 for i, x in enumerate(ranked) if needle.lower() in x["event"]["title"].lower()), None)
         rr = round(1.0 / pos, 3) if pos else 0.0
         ndcg5 = round(1.0 / math.log2(pos + 1), 3) if (pos and pos <= 5) else 0.0
+        brief = brief_signals(ranked, now_utc().date().isoformat())
+        brief_rank = next((i for i, item in enumerate(brief, 1) if needle.lower() in item["event"]["title"].lower()), None)
         golden_rows.append({
             "case": name,
             "company": uid,
@@ -142,6 +146,7 @@ def main() -> int:
             "hit@5": bool(pos and pos <= 5),
             "rr": rr,
             "ndcg@5": ndcg5,
+            "brief_rank": brief_rank,
         })
     evaluated = [r for r in golden_rows if "hit@3" in r]
     hit3 = sum(r["hit@3"] for r in evaluated) / len(evaluated) if evaluated else None
@@ -185,6 +190,8 @@ def main() -> int:
             "hit@5": hit5,
             "mrr": mrr,
             "ndcg@5": ndcg5_mean,
+            "brief_hit@3": round(sum(bool(r["brief_rank"] and r["brief_rank"] <= 3) for r in evaluated) / len(evaluated), 3) if evaluated else None,
+            "brief_omitted_share": round(sum(r["brief_rank"] is None for r in evaluated) / len(evaluated), 3) if evaluated else None,
             "golden": golden_rows,
         },
         "agent": {
@@ -212,10 +219,13 @@ def main() -> int:
              f"- Покрытие уникальных событий в топ-5 (Coverage): **{report['personalization']['coverage']}**",
              f"- Медианная свежесть топ-5 событий (Freshness): **{report['personalization']['freshness_days_median']} дн.**", "",
              f"## Ранжирование (Hit@3 = {round(hit3, 3) if hit3 is not None else '—'}, Hit@5 = {hit5}, MRR = {mrr}, NDCG@5 = {ndcg5_mean})",
-             "", "| Случай | Компания | Позиция | В топ-3 | NDCG@5 |", "|---|---|---|---|---|"]
+             f"- Бриф, Hit@3 на золотых парах: **{report['ranking']['brief_hit@3']}**",
+             f"- Доля золотых пар без сигнала в брифе: **{report['ranking']['brief_omitted_share']}**",
+             "", "| Случай | Компания | Позиция | В топ-3 | NDCG@5 | Позиция в брифе |", "|---|---|---|---|---|---|"]
     for r in golden_rows:
         lines.append(f"| {r['case']} | {r.get('company', '—')} | {r.get('rank', r.get('status'))} | "
-                     f"{'да' if r.get('hit@3') else 'нет' if 'hit@3' in r else '—'} | {r.get('ndcg@5', '—')} |")
+                     f"{'да' if r.get('hit@3') else 'нет' if 'hit@3' in r else '—'} | {r.get('ndcg@5', '—')} | "
+                     f"{r.get('brief_rank') or '—'} |")
     a = report["agent"]
     lines += ["", "## Агент",
               f"- Полнота 6 блоков: **{a['completeness']}**", f"- Доля подтверждённых утверждений: **{a['grounding']}**",

@@ -75,6 +75,8 @@ class UsageEvent(Base):
     company_id: Mapped[Optional[str]] = mapped_column(String(20))
     event_id: Mapped[Optional[str]] = mapped_column(String(80))
     rank: Mapped[Optional[int]] = mapped_column(Integer)
+    role: Mapped[Optional[str]] = mapped_column(String(20))
+    is_demo: Mapped[bool] = mapped_column(default=True, server_default="true")
 
 
 class Feedback(Base):

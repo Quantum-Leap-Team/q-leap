@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from html import unescape
 
 from .news_service import all_events
 from .research import BM25, _tokens, get_research
@@ -27,12 +28,24 @@ def search_corpus(q: str, kind: str = "all", limit: int = 15, include_demo: bool
         return out
     if kind in ("all", "news"):
         events = [e for e in all_events(include_demo=include_demo) if not e.get("duplicate_of")]
-        docs = [_tokens(f"{e['title']} {e['title']} {e.get('summary') or ''}") for e in events]
+        titles = [
+            [unescape(e["title"]), *(unescape(str(alias.get("title") or "")) for alias in e.get("also_reported_by") or [])]
+            for e in events
+        ]
+        docs = [_tokens(" ".join((*names, unescape(e.get("summary") or "")))) for e, names in zip(events, titles)]
         if docs:
             scores = BM25(docs).scores(toks)
-            order = scores.argsort()[::-1][:limit]
-            for i in order:
-                if scores[i] <= 0:
+            phrase = " ".join(unescape(q).casefold().replace("ё", "е").split())
+
+            def title_match(names: list[str]) -> int:
+                normalized = [" ".join(name.casefold().replace("ё", "е").split()) for name in names]
+                if phrase in normalized:
+                    return 2
+                return int(any(phrase in name for name in normalized))
+
+            order = sorted(range(len(events)), key=lambda i: (title_match(titles[i]), scores[i]), reverse=True)
+            for i in order[:limit]:
+                if scores[i] <= 0 and not title_match(titles[i]):
                     break
                 e = events[i]
                 out["news"].append({

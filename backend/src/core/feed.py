@@ -7,10 +7,11 @@ from __future__ import annotations
 import re
 import threading
 import time
+from datetime import date, timedelta
 from collections import Counter, OrderedDict
 from typing import Optional
 
-from .context import build_context
+from .context import build_context, get_profile_overrides
 from .news_service import REFRESH_STATUS, all_events, is_noise
 from .periods import counts as period_counts, in_window, now_utc
 from .ranking import rank_events
@@ -22,7 +23,7 @@ WEAK_RELEVANCE = 20    # ниже — слабая связь с профиле�
 STRONG_RELEVANCE = 45  # «касается компании»: в счётчиках, дайджесте, сводке по портфелю
 
 FEED_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "kind", "is_synthetic", "category",
-                     "factors", "sectors", "importance", "numbers", "also_reported_by", "effective_dates", "triage")
+                     "factors", "sectors", "trust", "importance", "numbers", "also_reported_by", "effective_dates", "triage")
 PORTFOLIO_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "is_synthetic", "factors")
 
 
@@ -220,6 +221,46 @@ def _attach_living_stories(selected: list[dict], max_timeline: int = 5) -> tuple
     return out, merged_count
 
 
+def brief_signals(items: list[dict], today: str) -> list[dict]:
+    """Существенные сигналы для первого экрана. Повестка может быть пустой."""
+    material = []
+    for item in items:
+        event = item["event"]
+        relevance = item.get("relevance", 0)
+        official = event.get("trust") == "official"
+        upcoming = any(d >= today for d in event.get("effective_dates") or ())
+        actionable = item["impact"] in ("risk", "opportunity", "mixed")
+        strong_link = item.get("priority_level") == "high" or (item.get("specific") and relevance >= 65)
+        if (upcoming and official and relevance >= 55) or (actionable and (strong_link or (official and relevance >= 70))):
+            material.append(item)
+        if len(material) == 5:
+            break
+    return material
+
+
+def _fx_alert(company_id: str, events: list[dict], today: date) -> Optional[dict]:
+    payment = get_profile_overrides(company_id).get("next_fx_payment") or {}
+    threshold = payment.get("alert_pct")
+    if threshold is None or str(payment.get("due") or "") < today.isoformat():
+        return None
+    # Снимок новостей для офлайн-демо не считается свежей котировкой.
+    current_dates = {today.isoformat(), (today + timedelta(days=1)).isoformat()}
+    for event in sorted(events, key=lambda item: str(item.get("published") or ""), reverse=True):
+        fx = event.get("fx") or {}
+        if (event.get("source") == "cbr_fx" and not event.get("is_synthetic")
+                and str(event.get("published") or "")[:10] in current_dates
+                and fx.get("currency") == payment.get("currency") and fx.get("period") == "week"
+                and isinstance(fx.get("change_pct"), (int, float)) and abs(fx["change_pct"]) >= threshold):
+            return {"id": event["id"], "title": event["title"], **fx}
+    return None
+
+
+def _feed_item(item: dict, company_id: str) -> dict:
+    event = item["event"]
+    return {**item, "event": {key: event.get(key) for key in FEED_EVENT_FIELDS},
+            "model_importance": _model_importance(company_id, event["id"])}
+
+
 def company_feed(
     company_id: str,
     role: str,
@@ -292,9 +333,9 @@ def company_feed(
             "opportunities": impacts.get("opportunity", 0),
             "mixed": impacts.get("mixed", 0),
         },
-        "items": [{**{k: v for k, v in x.items() if k != "event"},
-                   "event": {k: x["event"].get(k) for k in FEED_EVENT_FIELDS},
-                   "model_importance": _model_importance(company_id, x["event"]["id"])} for x in top],
+        "items": [_feed_item(item, company_id) for item in top],
+        "brief_signals": [_feed_item(item, company_id) for item in brief_signals(selected, date.today().isoformat())],
+        "fx_alert": _fx_alert(company_id, all_ev, date.today()),
     }
 
 

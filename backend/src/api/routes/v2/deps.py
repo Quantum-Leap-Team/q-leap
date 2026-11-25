@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException, Response
 
+from ....config import get_settings
 from ....core.data import get_store
 from ....core.users import find_user
 
@@ -33,6 +34,16 @@ async def in_thread(fn, *args, **kwargs):
 
 def current_user() -> dict:
     return find_user(CURRENT_USER.get())
+
+
+def require_demo_tools() -> None:
+    if not get_settings().demo_tools:
+        raise HTTPException(403, "Служебный раздел доступен только в демонстрационном режиме")
+
+
+def include_demo(requested: bool) -> bool:
+    """Тестовые события включаются только в выделенной демонстрационной сборке."""
+    return requested and get_settings().demo_tools
 
 
 def user_companies() -> list[dict]:

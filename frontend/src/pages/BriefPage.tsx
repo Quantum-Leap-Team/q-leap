@@ -1,3 +1,4 @@
+import { PdfDownload } from "../components/Widgets/PdfDownload";
 import React, { useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -55,13 +56,10 @@ export const BriefPage: React.FC = () => {
         <a className="btn btn--ghost btn--small" href="#/history">
           История
         </a>
-        <a
-          className="btn btn--small"
-          href={`/api/v2/briefs/${encodeURIComponent(brief.id)}/pdf`}
-          download
-        >
+        <PdfDownload
+          className="btn btn--small" path={`/api/v2/briefs/${encodeURIComponent(brief.id)}/pdf`}>
           Скачать PDF
-        </a>
+        </PdfDownload>
       </div>
       <PeriodBriefPanel brief={brief} onRadar={false} />
     </div>

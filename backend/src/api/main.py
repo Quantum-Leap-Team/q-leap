@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from ..config import get_settings
+from ..core.news_service import ALLOW_SYNTHETIC, USER_EVENT_OWNER
 from ..db import migrate
 from ..db.engine import engine
 from .middleware import request_observability_middleware
@@ -94,16 +93,31 @@ app.add_middleware(
 
 app.middleware("http")(request_observability_middleware)
 
+_PUBLIC_API = {("GET", "/api/v2/demo-users"), ("POST", "/api/v2/login")}
+
+
 @app.middleware("http")
 async def access_scope(request, call_next):
-    """Пользователь (токен демо-входа) и режим доступа: «mine» — только его компании, «all» — демо-режим (вся база)."""
-    token = v2.ACCESS_SCOPE.set("all" if request.headers.get("x-qleap-scope") == "all" else "mine")
+    """Клиентский доступ по подписанному токену; расширенный каталог разрешён только на демо."""
+    path = request.url.path.rstrip("/")
     auth = request.headers.get("authorization", "")
-    user = v2.CURRENT_USER.set(v2.login_from_token(auth[7:]) if auth.lower().startswith("bearer ") else None)
+    login = v2.login_from_token(auth[7:].strip()) if auth.lower().startswith("bearer ") else None
+    if (path == "/api/v2" or path.startswith("/api/v2/")) and request.method != "OPTIONS" and (request.method, path) not in _PUBLIC_API:
+        if not login:
+            return JSONResponse({"detail": "Войдите, чтобы продолжить"}, status_code=401,
+                                headers={"WWW-Authenticate": "Bearer"})
+    demo_tools = get_settings().demo_tools
+    demo_scope = login and demo_tools and request.headers.get("x-qleap-scope") == "all"
+    scope = v2.ACCESS_SCOPE.set("all" if demo_scope else "mine")
+    user = v2.CURRENT_USER.set(login)
+    event_owner = USER_EVENT_OWNER.set(login)
+    demo = ALLOW_SYNTHETIC.set(demo_tools)
     try:
         return await call_next(request)
     finally:
-        v2.ACCESS_SCOPE.reset(token)
+        ALLOW_SYNTHETIC.reset(demo)
+        USER_EVENT_OWNER.reset(event_owner)
+        v2.ACCESS_SCOPE.reset(scope)
         v2.CURRENT_USER.reset(user)
 
 

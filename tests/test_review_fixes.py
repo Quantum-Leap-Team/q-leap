@@ -6,7 +6,6 @@
 5. Согласованность документации/спецификации с фактическим составом модулей.
 """
 
-import json
 import os
 import re
 import tempfile

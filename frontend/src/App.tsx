@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { api, track } from "./api/client";
+import { api, ApiError } from "./api/client";
 import type {
   BankRequestRecord,
   InsightReport,
@@ -30,6 +30,16 @@ import { ChatPage } from "./pages/ChatPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { SourcesPage } from "./pages/SourcesPage";
 import { QualityPage } from "./pages/QualityPage";
+import { DigestPage } from "./pages/DigestPage";
+import { ForecastsPage } from "./pages/ForecastsPage";
+import { SearchPage } from "./pages/SearchPage";
+
+const DemoOnly = () => (
+  <div className="state">
+    <h2>Раздел доступен в демонстрационном режиме</h2>
+    <a className="btn" href="#/radar">В Бизнес-радар</a>
+  </div>
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -44,6 +54,7 @@ const queryClient = new QueryClient({
 const AppShell: React.FC = () => {
   const token = useAppStore((s) => s.token);
   const me = useAppStore((s) => s.me);
+  const demoTools = useAppStore((s) => s.status?.demo_tools);
   const setMe = useAppStore((s) => s.setMe);
   const setStatus = useAppStore((s) => s.setStatus);
   const setFactors = useAppStore((s) => s.setFactors);
@@ -60,11 +71,14 @@ const AppShell: React.FC = () => {
     setBooting(true);
     setBootError("");
     try {
+      const session = useAppStore.getState();
+      if (!session.token) return;
       const st = await api<StatusResponse>("/api/v2/status");
+      if (useAppStore.getState().token !== session.token) return;
       setStatus(st);
-      if (!useAppStore.getState().token) {
-        setBooting(false);
-        return;
+      if (!st.demo_tools) {
+        session.setScope("mine");
+        session.setDemo(false);
       }
       const [meRes, factorsRes] = await Promise.all([
         api<UserMeResponse>("/api/v2/me"),
@@ -72,6 +86,7 @@ const AppShell: React.FC = () => {
           "/api/v2/factors"
         ).catch(() => ({})),
       ]);
+      if (useAppStore.getState().token !== session.token) return;
       setMe(meRes);
       setFactors(factorsRes);
 
@@ -79,27 +94,28 @@ const AppShell: React.FC = () => {
         api<{ tasks: TaskRecord[] }>("/api/v2/tasks"),
         api<{ items: BankRequestRecord[] }>("/api/v2/requests"),
       ])
-        .then(([t, r]) => setTasksAndRequests(t.tasks, r.items))
+        .then(([t, r]) => {
+          if (useAppStore.getState().token === session.token) setTasksAndRequests(t.tasks, r.items);
+        })
         .catch(() => {});
     } catch (e) {
-      setBootError((e as Error).message);
+      if (e instanceof ApiError && e.status === 401) {
+        useAppStore.getState().setToken("");
+      } else {
+        setBootError((e as Error).message);
+      }
     } finally {
       setBooting(false);
     }
   };
 
   useEffect(() => {
+    queryClient.clear();
     bootstrapSession();
   }, [token]);
 
-  // Global PDF click tracking & seen timestamp persistence
+  // Отмечаем последнее посещение.
   useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      const el = e.target as HTMLElement;
-      if (el.closest('a[href*="/pdf"], #reportBtn')) {
-        track("pdf");
-      }
-    };
     const markSeen = () => {
       try {
         localStorage.setItem("qleap.seen", isoNow());
@@ -110,11 +126,9 @@ const AppShell: React.FC = () => {
     const onVisChange = () => {
       if (document.visibilityState === "hidden") markSeen();
     };
-    document.addEventListener("click", onDocClick);
     window.addEventListener("pagehide", markSeen);
     document.addEventListener("visibilitychange", onVisChange);
     return () => {
-      document.removeEventListener("click", onDocClick);
       window.removeEventListener("pagehide", markSeen);
       document.removeEventListener("visibilitychange", onVisChange);
     };
@@ -181,7 +195,7 @@ const AppShell: React.FC = () => {
   }
 
   if (!token) {
-    return <LoginModal onSuccess={() => bootstrapSession()} />;
+    return <LoginModal />;
   }
 
   if (booting || !me) {
@@ -205,21 +219,21 @@ const AppShell: React.FC = () => {
           <Route path="/event/:id" element={<InsightPage mode="event" />} />
           <Route path="/insight/:id" element={<InsightPage mode="insight" />} />
           <Route path="/brief/:id" element={<BriefPage />} />
-          <Route path="/digest" element={<Navigate to="/radar" replace />} />
-          <Route path="/forecasts" element={<Navigate to="/radar" replace />} />
+          <Route path="/digest" element={<DigestPage />} />
+          <Route path="/forecasts" element={<ForecastsPage />} />
           <Route path="/actions" element={<ActionsPage />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/chat" element={<ChatPage />} />
-          <Route path="/search" element={<Navigate to="/radar" replace />} />
+          <Route path="/search" element={<SearchPage />} />
           <Route path="/history" element={<HistoryPage />} />
-          <Route path="/sources" element={<SourcesPage />} />
-          <Route path="/quality" element={<QualityPage />} />
+          <Route path="/sources" element={demoTools ? <SourcesPage /> : <DemoOnly />} />
+          <Route path="/quality" element={demoTools ? <QualityPage /> : <DemoOnly />} />
           <Route path="*" element={<Navigate to="/home" replace />} />
         </Route>
       </Routes>
       <FloatingChat />
       <GlobalDrawer />
-      <ServiceTourOverlay />
+      {demoTools && <ServiceTourOverlay />}
       <ToastBanner />
     </>
   );

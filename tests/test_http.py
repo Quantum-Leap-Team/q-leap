@@ -1,6 +1,8 @@
 """HTTP API целиком, как его вызывает интерфейс: вход, доступ к компаниям, лента, разбор, действия, банк, метрики."""
 
+import os
 import unittest
+from unittest import mock
 
 import helpers
 
@@ -9,7 +11,7 @@ helpers.setup_env()
 from fastapi.testclient import TestClient
 
 from backend.src.api.main import app
-from backend.src.core.users import DEMO_PASSWORD
+from backend.src.core.users import DEMO_PASSWORD, demo_users, make_token
 
 
 class HttpApiTests(unittest.TestCase):
@@ -42,7 +44,11 @@ class HttpApiTests(unittest.TestCase):
 
     def test_foreign_company_is_forbidden_in_user_scope(self):
         mine = {c["id"] for c in self.me["companies"]}
-        other = next(c["id"] for c in self.get("/companies", params={"limit": 50}).json()["items"] if c["id"] not in mine)
+        other = next(c["id"] for u in demo_users() for c in u["companies"] if c["id"] not in mine)
+        self.assertTrue({c["id"] for c in self.get("/companies", params={"segment": "all"}).json()["items"]} <= mine)
+        response = self.client.put(f"/api/v2/companies/{other}/profile-overrides",
+                                   headers={**self.auth, "X-Qleap-Scope": "all"}, json={"import_share_pct": 50})
+        self.assertEqual(response.status_code, 403)
         self.assertEqual(self.get("/feed", params={"company_id": other}).status_code, 403)
         self.assertEqual(self.get("/feed", params={"company_id": "../etc"}).status_code, 400)
 
@@ -87,7 +93,32 @@ class HttpApiTests(unittest.TestCase):
 
     def test_quality_and_sources(self):
         self.assertEqual(self.post("/track", {"kind": "page", "page": "radar"}).status_code, 200)
-        m = self.get("/metrics").json()
-        self.assertIn("product", m)
-        self.assertTrue(self.get("/sources").json()["items"])
-        self.assertEqual(self.get("/model/provenance").status_code, 200)
+        self.assertEqual(self.get("/metrics").status_code, 403)
+        with mock.patch.dict(os.environ, {"QLEAP_DEMO_TOOLS": "1"}):
+            self.assertIn("product", self.get("/metrics").json())
+            self.assertTrue(self.get("/sources").json()["items"])
+            self.assertEqual(self.get("/model/provenance").status_code, 200)
+
+    def test_private_user_news_is_not_published_to_other_users(self):
+        title = "Приватный пример валютного платежа клиента"
+        article = self.post("/events", {"text": title, "company_id": self.uid}).json()["event"]
+        body = {"company_id": self.uid, "event_id": article["id"], "offline": True}
+        own = self.post("/insights", body)
+        self.assertEqual(own.status_code, 200)
+        other = {"Authorization": f"Bearer {make_token('ivanov')}"}
+        self.assertEqual(self.client.post("/api/v2/insights", headers=other, json=body).status_code, 404)
+        self.assertNotIn(article["id"], {x["id"] for x in self.get("/search", params={"kind": "news", "q": title}).json()["news"]})
+        report = own.json()["id"]
+        self.assertEqual(self.client.get(f"/api/v2/insights/{report}/pdf", headers=other).status_code, 404)
+
+    def test_confirmed_payment_is_saved_without_suggested_percentages(self):
+        from backend.src.core.context import get_profile_overrides, save_profile_overrides
+
+        original = get_profile_overrides(self.uid)
+        self.addCleanup(save_profile_overrides, self.uid, original)
+        payment = {"amount": 20_000, "currency": "CNY", "due": "2026-12-03", "base_rate": 12.45}
+        path = f"/api/v2/companies/{self.uid}/profile-overrides"
+        written = self.client.put(path, headers=self.auth, json={"next_fx_payment": payment}).json()["overrides"]
+        self.assertEqual(written, {"next_fx_payment": payment})
+        self.assertEqual(self.get(f"/companies/{self.uid}/context").json()["company"]["user_overrides"], written)
+        self.assertNotIn("next_fx_payment", self.get("/feed", params={"company_id": self.uid}).json()["company"]["user_overrides"])

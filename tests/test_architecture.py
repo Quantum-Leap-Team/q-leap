@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import tempfile
-import threading
 import unittest
 import warnings
 from concurrent.futures import ThreadPoolExecutor

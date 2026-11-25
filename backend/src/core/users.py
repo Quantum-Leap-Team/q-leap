@@ -32,6 +32,8 @@ USER_SPECS = [
     ("kuznetsova", "Кузнецова Елена Игоревна", "accountant", ("one", "Ритейл")),
 ]
 
+DEMO_LOGINS = frozenset(spec[0] for spec in USER_SPECS)
+
 
 def _initials(name: str) -> str:
     p = name.split()
@@ -68,6 +70,10 @@ def find_user(login: Optional[str]) -> dict:
     return next((u for u in users if u["login"] == login), users[0])
 
 
+def has_shared_demo_password() -> bool:
+    return hmac.compare_digest(DEMO_PASSWORD, "alfa2026")
+
+
 def authenticate(login: str, password: str) -> Optional[dict]:
     user = next((u for u in demo_users() if u["login"] == login.strip().lower()), None)
     return user if user and hmac.compare_digest(password, DEMO_PASSWORD) else None
@@ -79,7 +85,9 @@ def make_token(login: str) -> str:
 
 def login_from_token(token: str) -> Optional[str]:
     login, _, sig = (token or "").partition(".")
-    return login if sig and hmac.compare_digest(make_token(login), token) else None
+    if not sig or login not in DEMO_LOGINS:
+        return None
+    return login if hmac.compare_digest(make_token(login), token) else None
 
 
 def norm_role(role: Optional[str]) -> str:

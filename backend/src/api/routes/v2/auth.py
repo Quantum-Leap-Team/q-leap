@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ....core.taxonomy import ROLE_LENSES
-from ....core.users import DEMO_PASSWORD, authenticate, demo_users, make_token
+from ....core.users import authenticate, demo_users, has_shared_demo_password, make_token
 from .deps import current_user
 
 router = APIRouter()
@@ -17,7 +17,7 @@ ROLES = {k: v["label"] for k, v in ROLE_LENSES.items()}
 @router.get("/demo-users")
 async def list_demo_users():
     """Демо-учётки для экрана входа (пароль у всех один — см. README)."""
-    return {"password_hint": DEMO_PASSWORD, "items": [
+    return {"password_hint": "alfa2026" if has_shared_demo_password() else "", "items": [
         {"login": u["login"], "name": u["name"], "initials": u["initials"], "role": u["role"], "role_label": u["role_label"],
          "companies": [c.get("demo_label") or c.get("okved") for c in u["companies"]]} for u in demo_users()],
         "roles": ROLES}

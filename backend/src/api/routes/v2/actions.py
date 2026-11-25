@@ -115,7 +115,7 @@ async def create_request(body: RequestIn):
     req = await acts.add_request(body.company_id, body.kind, product=body.product.strip(), comment=body.comment.strip(),
                            event_id=body.event_id or "", event_title=event_title(body.event_id),
                            created_by=current_user()["login"])
-    return {"request": req, "message": "Менеджер свяжется в течение рабочего дня. В демо обращение сохранено со статусом «принято»."}
+    return {"request": req, "message": "Обращение сохранено в демо. Отправка менеджеру не подключена."}
 
 
 @router.patch("/requests/{req_id}")

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import threading
 import uuid
+from contextvars import copy_context
 
 from .insight_agent import InsightAgent, find_insight, load_insight, save_insight
 from .llm import AgentLLM
@@ -66,7 +67,7 @@ def get_or_create(
         company_id, event_id, role=role, session=iid, fetch_article=False, status="draft"
     )
     threading.Thread(
-        target=_finish, args=(company_id, event_id, role, iid, draft), daemon=True, name=f"insight-{iid}"
+        target=copy_context().run, args=(_finish, company_id, event_id, role, iid, draft), daemon=True, name=f"insight-{iid}"
     ).start()
     return draft
 
@@ -92,5 +93,5 @@ def prefetch(company_id: str, event_ids: list[str], role: str) -> int:
                 logger.warning("Предзагрузка разбора %s для %s не удалась: %s", eid, company_id, exc)
 
     if todo:
-        threading.Thread(target=work, daemon=True, name=f"prefetch-{company_id}").start()
+        threading.Thread(target=copy_context().run, args=(work,), daemon=True, name=f"prefetch-{company_id}").start()
     return len(todo)

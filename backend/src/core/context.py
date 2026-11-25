@@ -111,6 +111,11 @@ def save_profile_overrides(uid: str, overrides: dict[str, Any]) -> dict[str, Any
     fx_rev_pct = overrides.get("fx_revenue_share_pct")
     if isinstance(fx_rev_pct, (int, float)) and not isinstance(fx_rev_pct, bool):
         cleaned["fx_revenue_share_pct"] = max(0, min(100, int(round(fx_rev_pct))))
+    payment = overrides.get("next_fx_payment")
+    if isinstance(payment, dict) and {"amount", "currency", "due", "base_rate"} <= payment.keys():
+        cleaned["next_fx_payment"] = {key: payment[key] for key in ("amount", "currency", "due", "base_rate")}
+        if isinstance(payment.get("alert_pct"), (int, float)) and 1.5 <= payment["alert_pct"] <= 50:
+            cleaned["next_fx_payment"]["alert_pct"] = payment["alert_pct"]
     raw_costs = overrides.get("key_costs")
     if isinstance(raw_costs, list):
         costs = [str(c).strip() for c in raw_costs if str(c).strip() in KEY_COST_TO_FACTOR]
@@ -596,7 +601,7 @@ def build_context(uid: str, role: Optional[str] = None,
             "large_basis": clean(r.get("large_basis")),
             "products": products,
             "fts_countries": eff_countries,
-            "user_overrides": user_overrides,
+            "user_overrides": {k: v for k, v in user_overrides.items() if k != "next_fx_payment"},
             "has_user_overrides": bool(user_overrides),
             "profile_flags": {
                 "has_fts": eff_fts,

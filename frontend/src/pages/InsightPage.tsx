@@ -1,5 +1,6 @@
+import { PdfDownload } from "../components/Widgets/PdfDownload";
 import React, { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
@@ -16,7 +17,7 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
-import { api } from "../api/client";
+import { api, track } from "../api/client";
 import type {
   BankRequestRecord,
   CompanyContextResponse,
@@ -131,6 +132,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const { search } = useLocation();
   const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
   const setCompanyId = useAppStore((s) => s.setCompanyId);
@@ -146,6 +148,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   const showToast = useAppStore((s) => s.showToast);
 
   const [stageIdx, setStageIdx] = useState(0);
+  const [draftTimedOut, setDraftTimedOut] = useState(false);
   const [report, setReport] = useState<InsightReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -183,6 +186,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     setLoading(true);
     setError("");
     setReport(null);
+    setDraftTimedOut(false);
     setFeedbackRating(null);
     setCopied(false);
     setReminded(false);
@@ -216,6 +220,13 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           setCompanyId(res.company_id);
         }
         setReport(res);
+        const clickedRank = Number(new URLSearchParams(search).get("rank"));
+        track("insight_open", {
+          event_id: res.event_id,
+          company_id: res.company_id,
+          role: res.role,
+          rank: Number.isInteger(clickedRank) && clickedRank >= 1 && clickedRank <= 500 ? clickedRank : undefined,
+        });
         if (res.status === "draft") {
           addPendingInsight(res.id, res.headline || "");
         }
@@ -231,28 +242,44 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     };
   }, [id, mode]);
 
-  // Poll draft insight until ready
+  // Черновик остаётся доступным при сбое или слишком долгом ожидании.
+  const reportId = report?.id;
+  const reportStatus = report?.status;
   useEffect(() => {
-    if (!report || report.status !== "draft") return;
-    const timer = setTimeout(async () => {
+    if (!reportId || reportStatus !== "draft") return;
+    const controller = new AbortController();
+    let nextPoll: number;
+    const deadline = window.setTimeout(() => {
+      controller.abort();
+      window.clearTimeout(nextPoll);
+      setDraftTimedOut(true);
+    }, 90_000);
+
+    async function poll() {
       try {
-        const d = await api<InsightReport>(
-          `/api/v2/insights/${encodeURIComponent(report.id)}`
-        );
-        if (d.status !== "draft") {
-          setReport(d);
-          showToast(
-            d.mode === "llm" ? "Разбор уточнён AI" : "Разбор готов"
-          );
-        } else {
-          setReport({ ...d });
+        const updated = await api<InsightReport>(`/api/v2/insights/${encodeURIComponent(reportId!)}`, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (updated.status !== "draft") {
+          window.clearTimeout(deadline);
+          setReport(updated);
+          showToast(updated.mode === "llm" ? "Разбор уточнён ИИ" : "Разбор по источникам готов");
+          return;
         }
       } catch {
-        // retry
+        if (controller.signal.aborted) return;
       }
-    }, 3500);
-    return () => clearTimeout(timer);
-  }, [report, showToast]);
+      nextPoll = window.setTimeout(poll, 3500);
+    }
+
+    nextPoll = window.setTimeout(poll, 3500);
+    return () => {
+      controller.abort();
+      window.clearTimeout(nextPoll);
+      window.clearTimeout(deadline);
+    };
+  }, [reportId, reportStatus, showToast]);
 
   const targetCompanyId = report?.company_id || companyId;
 
@@ -711,10 +738,12 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
 
       {d.status === "draft" && (
         <div className="banner" id="draftBanner" role="status">
-          <span className="spinner" />
+          {!draftTimedOut && <span className="spinner" />}
           <div>
-            <b>Предварительный разбор готов.</b> AI углубляет формулировки и
-            сверяет выводы с источниками в фоне — страница обновится сама.
+            <b>Предварительный разбор готов.</b>{" "}
+            {draftTimedOut
+              ? "Уточнение занимает больше времени. Черновик и источники остаются доступны."
+              : "ИИ уточняет выводы в фоне. Когда разбор будет готов, он обновится автоматически."}
           </div>
         </div>
       )}
@@ -778,7 +807,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
               </>
             ) : (
               <>
-                Проверено по источникам: {evList.length}{" "}
+                Опоры разбора: {evList.length}{" "}
                 {evList.length === 1
                   ? "сноска"
                   : evList.length < 5
@@ -789,21 +818,23 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           </span>
         </div>
 
+        <p className="small muted">Источники обосновывают факты и допущения. Реальное влияние зависит от данных компании и сценария.</p>
+        {Boolean(ctx?.data_quality?.length) && (
+          <ul className="small muted">
+            {ctx?.data_quality.map((issue) => <li key={issue}>{unent(issue)}</li>)}
+          </ul>
+        )}
         {d.what_happened?.summary && (
           <p className="ins-doc-head__lead">{unent(d.what_happened.summary)}</p>
         )}
 
         {/* Заметная панель действий внутри шапки документа */}
         <div className="ins-doc-head__toolbar no-print">
-          <a
-            className="btn ins-doc-btn ins-doc-btn--primary"
-            id="reportBtn"
-            href={`/api/v2/insights/${encodeURIComponent(d.id)}/pdf`}
-            download
-          >
+          <PdfDownload
+            className="btn ins-doc-btn ins-doc-btn--primary" path={`/api/v2/insights/${encodeURIComponent(d.id)}/pdf`}>
             <Download size={16} aria-hidden="true" />
             <span>Скачать отчёт PDF</span>
-          </a>
+          </PdfDownload>
 
           <button
             type="button"

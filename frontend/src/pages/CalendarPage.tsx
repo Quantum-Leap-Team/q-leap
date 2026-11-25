@@ -4,13 +4,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   Calendar as CalendarIcon,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Clock,
-  Copy,
   Download,
   Link2,
   RefreshCw,
@@ -55,22 +53,14 @@ function calItemKey(x: CalendarEventItem): string {
   return `${x.kind}:${x.date}:${x.event_id || x.title}`;
 }
 
-type ProviderId = "google" | "outlook" | "apple" | "yandex";
 type CalKindKey = "cbr" | "norm" | "task" | "remind";
 
 interface CalendarSyncPrefs {
-  providers: Record<ProviderId, boolean>;
   layers: Record<CalKindKey, boolean>;
   alertBefore: "1d" | "3d" | "same";
 }
 
 const DEFAULT_SYNC_PREFS: CalendarSyncPrefs = {
-  providers: {
-    google: false,
-    outlook: false,
-    apple: false,
-    yandex: false,
-  },
   layers: {
     cbr: true,
     norm: true,
@@ -80,50 +70,12 @@ const DEFAULT_SYNC_PREFS: CalendarSyncPrefs = {
   alertBefore: "1d",
 };
 
-const PROVIDERS: Array<{
-  id: ProviderId;
-  name: string;
-  sub: string;
-  badge: string;
-  accent: string;
-}> = [
-  {
-    id: "google",
-    name: "Google Calendar",
-    sub: "Google Workspace и Gmail",
-    badge: "G",
-    accent: "#2F80ED",
-  },
-  {
-    id: "outlook",
-    name: "Microsoft Outlook",
-    sub: "Exchange и Office 365",
-    badge: "O",
-    accent: "#0078D4",
-  },
-  {
-    id: "apple",
-    name: "Apple Календарь",
-    sub: "iCloud, macOS и iOS",
-    badge: "iCal",
-    accent: "#5E5CE6",
-  },
-  {
-    id: "yandex",
-    name: "Яндекс Календарь",
-    sub: "Яндекс 360 для бизнеса",
-    badge: "Я",
-    accent: "#EF3124",
-  },
-];
-
 function loadSyncPrefs(): CalendarSyncPrefs {
   try {
     const raw = localStorage.getItem(CAL_SYNC_KEY);
     if (!raw) return DEFAULT_SYNC_PREFS;
     const parsed = JSON.parse(raw);
     return {
-      providers: { ...DEFAULT_SYNC_PREFS.providers, ...(parsed.providers || {}) },
       layers: { ...DEFAULT_SYNC_PREFS.layers, ...(parsed.layers || {}) },
       alertBefore: parsed.alertBefore || "1d",
     };
@@ -233,6 +185,7 @@ export const CalendarPage: React.FC = () => {
   const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
   const demo = useAppStore((s) => s.demo);
+  const role = useAppStore((s) => s.role);
   const showToast = useAppStore((s) => s.showToast);
 
   const [monthOffset, setMonthOffset] = useState(0);
@@ -240,18 +193,17 @@ export const CalendarPage: React.FC = () => {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [syncPrefs, setSyncPrefs] = useState<CalendarSyncPrefs>(loadSyncPrefs);
   const [syncConfigOpen, setSyncConfigOpen] = useState(false);
-  const [copiedFeed, setCopiedFeed] = useState(false);
   const [hiddenMap, setHiddenMap] = useState<Record<string, string[]>>(loadHiddenMap);
 
   const qc = useQueryClient();
   const { data: c, isLoading } = useQuery({
-    queryKey: ["calendar", companyId, demo],
+    queryKey: ["calendar", companyId, demo, role],
     enabled: Boolean(companyId),
     queryFn: () =>
       api<CalendarResponse>(
         `/api/v2/calendar?company_id=${encodeURIComponent(
           companyId
-        )}&days=120&demo=${demo}`
+        )}&days=120&demo=${demo}&role=${encodeURIComponent(role)}`
       ),
   });
 
@@ -332,23 +284,6 @@ export const CalendarPage: React.FC = () => {
     saveSyncPrefs(next);
   };
 
-  const toggleProvider = (pid: ProviderId) => {
-    const p = PROVIDERS.find((x) => x.id === pid);
-    const nextVal = !syncPrefs.providers[pid];
-    updateSyncPrefs({
-      ...syncPrefs,
-      providers: {
-        ...syncPrefs.providers,
-        [pid]: nextVal,
-      },
-    });
-    showToast(
-      nextVal
-        ? `${p?.name || "Календарь"} подключён (демо-синхронизация активна)`
-        : `Синхронизация с ${p?.name || "календарём"} отключена`
-    );
-  };
-
   const toggleLayer = (layer: CalKindKey) => {
     updateSyncPrefs({
       ...syncPrefs,
@@ -357,20 +292,6 @@ export const CalendarPage: React.FC = () => {
         [layer]: !syncPrefs.layers[layer],
       },
     });
-  };
-
-  const connectedCount = Object.values(syncPrefs.providers).filter(Boolean).length;
-  const webcalUrl = `webcal://business.alfabank.ru/api/cal/${companyId || "company"}/radar.ics`;
-
-  const handleCopyWebcal = async () => {
-    try {
-      await navigator.clipboard.writeText(webcalUrl);
-      setCopiedFeed(true);
-      showToast("Ссылка iCal-подписки скопирована");
-      setTimeout(() => setCopiedFeed(false), 2200);
-    } catch {
-      showToast("Не удалось скопировать ссылку", true);
-    }
   };
 
   const hiddenKeys = useMemo(
@@ -591,9 +512,7 @@ export const CalendarPage: React.FC = () => {
           >
             <RefreshCw size={15} aria-hidden="true" />
             <span>
-              {connectedCount > 0
-                ? `Синхронизация (${connectedCount})`
-                : "Настроить синхронизацию"}
+              Параметры экспорта
             </span>
             {syncConfigOpen ? (
               <ChevronUp size={15} aria-hidden="true" />
@@ -612,7 +531,7 @@ export const CalendarPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Карточка интеграции с внешними календарями (мок + реальная выгрузка .ics) */}
+      {/* Экспорт файла календаря */}
       <section className="panel cal-sync-card">
         <div className="cal-sync-card__top">
           <div className="cal-sync-card__title">
@@ -621,12 +540,10 @@ export const CalendarPage: React.FC = () => {
             </span>
             <div>
               <div className="cal-sync-card__h">
-                <b>Интеграция с внешними календарями</b>
-                <span className="demo-tag">Демо + экспорт .ics</span>
+                <b>Экспорт в календарь</b>
               </div>
               <p className="small muted">
-                Подключите рабочий календарь руководителя или скачайте файл
-                событий в формате iCalendar
+                Скачайте файл .ics и импортируйте его в свой календарь.
               </p>
             </div>
           </div>
@@ -637,51 +554,8 @@ export const CalendarPage: React.FC = () => {
             onClick={() => setSyncConfigOpen((v) => !v)}
           >
             <Link2 size={14} aria-hidden="true" />
-            <span>{syncConfigOpen ? "Скрыть параметры" : "Ссылка iCal и слои"}</span>
+            <span>{syncConfigOpen ? "Скрыть параметры" : "Параметры экспорта"}</span>
           </button>
-        </div>
-
-        <div className="cal-prov-grid">
-          {PROVIDERS.map((p) => {
-            const isOn = syncPrefs.providers[p.id];
-            return (
-              <div
-                key={p.id}
-                className={`cal-prov ${isOn ? "is-connected" : ""}`}
-              >
-                <div className="cal-prov__head">
-                  <span
-                    className="cal-prov__ava"
-                    style={{
-                      background: `color-mix(in srgb, ${p.accent} 16%, var(--surface))`,
-                      color: p.accent,
-                      borderColor: `color-mix(in srgb, ${p.accent} 32%, var(--line))`,
-                    }}
-                  >
-                    {p.badge}
-                  </span>
-                  <div className="cal-prov__meta">
-                    <b>{p.name}</b>
-                    <span>{p.sub}</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className={`cal-prov__btn ${isOn ? "is-on" : ""}`}
-                  onClick={() => toggleProvider(p.id)}
-                >
-                  {isOn ? (
-                    <>
-                      <Check size={14} aria-hidden="true" />
-                      <span>Подключено</span>
-                    </>
-                  ) : (
-                    <span>Подключить</span>
-                  )}
-                </button>
-              </div>
-            );
-          })}
         </div>
 
         {syncConfigOpen && (
@@ -728,32 +602,6 @@ export const CalendarPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="cal-sync-drawer__feed">
-              <div className="cal-sync-lbl">
-                Персональная ссылка подписки (CalDAV / iCal)
-              </div>
-              <div className="cal-feed-row">
-                <input
-                  type="text"
-                  className="alfa-input cal-feed-input"
-                  readOnly
-                  value={webcalUrl}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--small"
-                  onClick={handleCopyWebcal}
-                >
-                  {copiedFeed ? (
-                    <Check size={14} aria-hidden="true" />
-                  ) : (
-                    <Copy size={14} aria-hidden="true" />
-                  )}
-                  <span>{copiedFeed ? "Скопировано" : "Скопировать URL"}</span>
-                </button>
-              </div>
-            </div>
           </div>
         )}
       </section>
@@ -912,6 +760,9 @@ export const CalendarPage: React.FC = () => {
                             </div>
                             <b>{unent(ev.title)}</b>
                             {ev.note && <p>{short(unent(ev.note), 240)}</p>}
+                            {ev.source_url && safeUrl(ev.source_url) !== "#" && (
+                              <a href={safeUrl(ev.source_url)} target="_blank" rel="noreferrer">{ev.source_label || "Источник"}</a>
+                            )}
                             {href && (
                               <button
                                 type="button"
@@ -1008,6 +859,9 @@ export const CalendarPage: React.FC = () => {
                               </a>
                             ) : (
                               <b className="cal-item__t">{unent(x.title)}</b>
+                            )}
+                            {x.source_url && safeUrl(x.source_url) !== "#" && (
+                              <a href={safeUrl(x.source_url)} target="_blank" rel="noreferrer">{x.source_label || "Источник"}</a>
                             )}
                             {x.note && (
                               <div className="cal-item__note">

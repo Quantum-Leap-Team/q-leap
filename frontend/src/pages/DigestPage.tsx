@@ -1,3 +1,4 @@
+import { PdfDownload } from "../components/Widgets/PdfDownload";
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, track } from "../api/client";
@@ -141,9 +142,9 @@ export const DigestPage: React.FC = () => {
           <h1>Дайджест</h1>
         </div>
         <div className="page-head__btns">
-          <a className="btn btn--ghost" href={pdfHref} download>
+          <PdfDownload className="btn btn--ghost" path={pdfHref}>
             Скачать PDF
-          </a>
+          </PdfDownload>
           <div className="seg" role="group" aria-label="Период">
             {(
               [
@@ -317,9 +318,9 @@ export const DigestPage: React.FC = () => {
                 PDF сразу на диск: диаграмма, главное {per}, сроки, сюжеты и
                 пересмотры прогнозов банка.
               </p>
-              <a className="btn btn--small" href={pdfHref} download>
+              <PdfDownload className="btn btn--small" path={pdfHref}>
                 Скачать PDF
-              </a>
+              </PdfDownload>
             </div>
           </section>
 

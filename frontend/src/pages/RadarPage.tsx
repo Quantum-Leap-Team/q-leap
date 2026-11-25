@@ -79,6 +79,7 @@ export const RadarPage: React.FC = () => {
   const setFilter = useAppStore((s) => s.setFilter);
   const demo = useAppStore((s) => s.demo);
   const setDemo = useAppStore((s) => s.setDemo);
+  const demoTools = useAppStore((s) => s.status?.demo_tools);
   const search = useAppStore((s) => s.search);
   const setSearch = useAppStore((s) => s.setSearch);
   const shown = useAppStore((s) => s.shown);
@@ -187,6 +188,7 @@ export const RadarPage: React.FC = () => {
 
   const { data: feed, isLoading: feedLoading } = useQuery({
     queryKey: ["feed", companyId, role, demo, period, includeWeak],
+    refetchInterval: 60_000,
     enabled: Boolean(companyId),
     queryFn: () =>
       api<FeedResponse>(
@@ -563,27 +565,29 @@ export const RadarPage: React.FC = () => {
                 )}
               </button>
 
-              <button
-                className="menu__item"
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMoreMenuOpen(false);
-                  openDrawer({
-                    kind: "delivery",
-                    title: "Telegram и почта",
-                  });
-                }}
-              >
-                <span className="menu__item-main">
-                  <Send size={15} aria-hidden="true" />
-                  Telegram и почта (демо)
-                </span>
-                {(deliveryPrefs.telegramEnabled ||
-                  deliveryPrefs.emailEnabled) && (
-                  <span className="muted small">{deliveryPrefs.briefTime}</span>
-                )}
-              </button>
+              {demoTools && (
+                <button
+                  className="menu__item"
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    openDrawer({
+                      kind: "delivery",
+                      title: "Telegram и почта",
+                    });
+                  }}
+                >
+                  <span className="menu__item-main">
+                    <Send size={15} aria-hidden="true" />
+                    Telegram и почта (демо)
+                  </span>
+                  {(deliveryPrefs.telegramEnabled ||
+                    deliveryPrefs.emailEnabled) && (
+                    <span className="muted small">{deliveryPrefs.briefTime}</span>
+                  )}
+                </button>
+              )}
 
               <button
                 className="menu__item"
@@ -655,6 +659,7 @@ export const RadarPage: React.FC = () => {
                 </button>
               )}
 
+              {demoTools && <>
               <div className="menu__sep" role="separator" />
 
               <button
@@ -690,6 +695,7 @@ export const RadarPage: React.FC = () => {
                   {demo ? "Скрыть демо-события" : "Показать демо-события"}
                 </span>
               </button>
+              </>}
             </div>
           )}
         </div>
@@ -1682,42 +1688,44 @@ export const RadarPage: React.FC = () => {
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    className="radar-setup__row"
-                    onClick={() =>
-                      openDrawer({
-                        kind: "delivery",
-                        title: "Telegram и почта",
-                      })
-                    }
-                  >
-                    <span className="radar-setup__ico radar-setup__ico--tg">
-                      <Send size={15} aria-hidden="true" />
-                    </span>
-                    <span className="radar-setup__txt">
-                      <b>Telegram и почта</b>
-                      <small>
+                  {demoTools && (
+                    <button
+                      type="button"
+                      className="radar-setup__row"
+                      onClick={() =>
+                        openDrawer({
+                          kind: "delivery",
+                          title: "Telegram и почта",
+                        })
+                      }
+                    >
+                      <span className="radar-setup__ico radar-setup__ico--tg">
+                        <Send size={15} aria-hidden="true" />
+                      </span>
+                      <span className="radar-setup__txt">
+                        <b>Telegram и почта</b>
+                        <small>
+                          {deliveryPrefs.telegramEnabled ||
+                          deliveryPrefs.emailEnabled
+                            ? `Утренняя сводка в ${deliveryPrefs.briefTime} (демо)`
+                            : "Утренняя сводка и срочные риски"}
+                        </small>
+                      </span>
+                      <span
+                        className={`radar-setup__pill ${
+                          deliveryPrefs.telegramEnabled ||
+                          deliveryPrefs.emailEnabled
+                            ? "is-on"
+                            : ""
+                        }`}
+                      >
                         {deliveryPrefs.telegramEnabled ||
                         deliveryPrefs.emailEnabled
-                          ? `Утренняя сводка в ${deliveryPrefs.briefTime} (демо)`
-                          : "Утренняя сводка и срочные риски"}
-                      </small>
-                    </span>
-                    <span
-                      className={`radar-setup__pill ${
-                        deliveryPrefs.telegramEnabled ||
-                        deliveryPrefs.emailEnabled
-                          ? "is-on"
-                          : ""
-                      }`}
-                    >
-                      {deliveryPrefs.telegramEnabled ||
-                      deliveryPrefs.emailEnabled
-                        ? "Вкл"
-                        : "Демо"}
-                    </span>
-                  </button>
+                          ? "Вкл"
+                          : "Демо"}
+                      </span>
+                    </button>
+                  )}
                 </div>
               </section>
 

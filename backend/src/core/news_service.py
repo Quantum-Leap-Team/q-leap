@@ -6,11 +6,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
 import threading
 from collections import OrderedDict
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
@@ -89,6 +91,19 @@ MAX_LIVE_EVENTS = 500
 _lock = threading.Lock()
 _cache: OrderedDict[str, dict] = OrderedDict()
 _user_events: OrderedDict[str, dict] = OrderedDict()
+USER_EVENT_OWNER: ContextVar[Optional[str]] = ContextVar("user_event_owner", default=None)
+ALLOW_SYNTHETIC: ContextVar[bool] = ContextVar("allow_synthetic", default=True)
+
+
+def _private_prefix(owner: str) -> str:
+    return "usr_" + hashlib.sha256(owner.encode()).hexdigest()[:12] + "_"
+
+
+def can_view_event(event_id: str) -> bool:
+    if not event_id.startswith("usr_"):
+        return True
+    owner = USER_EVENT_OWNER.get()
+    return owner is not None and event_id.startswith(_private_prefix(owner))
 _mtimes: dict[str, float] = {}
 
 
@@ -117,7 +132,7 @@ def _load_raw() -> list[dict]:
                         continue
                     items.append({"title": x["title"], "summary": x.get("summary", ""), "source": x.get("source_id", ""),
                                   "source_tag": x.get("source_tag", ""), "link": x.get("link", ""),
-                                  "published": x.get("published"), "kind": "market"})
+                                  "published": x.get("published"), "kind": "market", "fx": x.get("fx")})
         except (OSError, ValueError) as exc:
             logger.error("Ошибка разбора %s: %s", MARKET_EVENTS, exc)
     if DEMO_EVENTS.exists():
@@ -179,6 +194,8 @@ def _all_events() -> list[dict]:
                                 source_tag=raw["source_tag"], link=raw["link"],
                                 published=raw["published"], kind=raw["kind"], regions=regions)
                 card["trust"] = _trust(raw)
+                if raw.get("fx"):
+                    card["fx"] = raw["fx"]
                 if card["trust"] == "official" and not _strict(raw["source"]):  # регулятор не уходит в шум, даже если правила не нашли фактор
                     card["importance"] = max(card["importance"], 0.35)
                 _cache[card["id"]] = apply_topics(card)
@@ -191,7 +208,7 @@ def _all_events() -> list[dict]:
             cluster(list(_cache.values()))
             real = [parse_date(c.get("published")) for c in _cache.values() if c.get("kind") in ("rss", "market")]
             set_latest_news(max((d for d in real if d), default=None))
-        return list(_cache.values()) + list(_user_events.values()) + list(_live_events.values())
+        return list(_cache.values()) + list(_live_events.values())
 
 
 def invalidate() -> None:
@@ -202,7 +219,12 @@ def invalidate() -> None:
 
 def get_event(eid: str) -> Optional[dict]:
     all_events()
-    return _cache.get(eid) or _user_events.get(eid) or _live_events.get(eid)
+    if not can_view_event(eid):
+        return None
+    card = _cache.get(eid) or _user_events.get(eid) or _live_events.get(eid)
+    if card and card.get("kind") in SYNTHETIC_KINDS and not ALLOW_SYNTHETIC.get():
+        return None
+    return card
 
 
 def event_title(eid: Optional[str]) -> str:
@@ -223,7 +245,10 @@ def add_user_event(text: str, title: Optional[str] = None) -> dict:
     card = classify(title, text if text != title else "", source="user", source_tag=source_tag,
                     link=link, published=published or datetime.now().isoformat(timespec="seconds"),
                     kind="user", regions=_regions())
+    owner = USER_EVENT_OWNER.get()
     card["id"] = event_id(title, link or text)
+    if owner:
+        card["id"] = _private_prefix(owner) + card["id"]
     card["trust"] = "user"
     with _lock:
         _user_events[card["id"]] = card

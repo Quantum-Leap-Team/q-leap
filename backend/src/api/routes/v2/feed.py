@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ....agent import triage
@@ -18,12 +18,12 @@ from ....core.search import search_corpus
 from ....core.trends import factor_trends
 from ....core import usage
 from ....core.users import norm_role
-from .deps import check_company, in_thread
+from .deps import check_company, in_thread, include_demo, require_demo_tools
 
 router = APIRouter()
 
 
-@router.get("/sources")
+@router.get("/sources", dependencies=[Depends(require_demo_tools)])
 async def news_sources():
     """Источники живого потока: доверие, итог опроса, сколько пришло, склеено и ушло в шум."""
     return await in_thread(sources_report)
@@ -48,7 +48,7 @@ async def feed(
         norm_role(role),
         norm_period(period),
         limit=limit,
-        demo=demo,
+        demo=include_demo(demo),
         include_weak=include_weak,
         feedback_prefs=fb_prefs,
     )
@@ -67,13 +67,13 @@ def _trends(company_id: str, period: str, demo: bool) -> list[dict]:
 async def trends(company_id: str, period: str = Query("week"), demo: bool = False):
     check_company(company_id)
     period = norm_period(period)
-    return {"period": period, "items": await in_thread(_trends, company_id, period, demo)}
+    return {"period": period, "items": await in_thread(_trends, company_id, period, include_demo(demo))}
 
 
 @router.get("/search")
 async def search(q: str = Query(..., min_length=2, max_length=200), kind: str = Query("all", pattern="^(all|news|bank)$"),
                  demo: bool = True):
-    return await in_thread(search_corpus, q, kind=kind, include_demo=demo)
+    return await in_thread(search_corpus, q, kind=kind, include_demo=include_demo(demo))
 
 
 class EventIn(BaseModel):
@@ -100,7 +100,7 @@ async def create_event(body: EventIn):
     return out
 
 
-@router.post("/news/refresh")
+@router.post("/news/refresh", dependencies=[Depends(require_demo_tools)])
 async def news_refresh():
     """Обновить RSS-кеш (источники с разрешённым автоматическим сбором)."""
     try:

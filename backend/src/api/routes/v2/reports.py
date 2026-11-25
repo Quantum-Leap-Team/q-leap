@@ -10,9 +10,10 @@ from pydantic import BaseModel, Field
 
 from ....agent.insight_agent import history_item, list_insights
 from ....agent.period_brief import build_period_brief, list_briefs, load_brief
+from ....core.news_service import can_view_event
 from ....core.periods import PERIODS
 from ....core.users import norm_role
-from .deps import check_company, in_thread, pdf_builder, pdf_response, visible_companies
+from .deps import check_company, in_thread, include_demo, pdf_builder, pdf_response, visible_companies
 
 router = APIRouter()
 
@@ -34,7 +35,7 @@ async def period_brief(body: BriefIn):
         raise HTTPException(422, "period: hour | day | week | month")
     try:
         return await in_thread(build_period_brief, body.company_id, norm_role(body.role), body.period,
-                                  include_demo=body.demo, refresh=body.refresh, two_phase=not body.sync)
+                                  include_demo=include_demo(body.demo), refresh=body.refresh, two_phase=not body.sync)
     except Exception as exc:
         raise HTTPException(500, f"Не удалось собрать сводку: {exc}")
 
@@ -92,7 +93,8 @@ async def history(
     limit: Annotated[int, Query(ge=1, le=300)] = 100,
 ):
     """История разборов и сводок с поиском и фильтрами: новые сверху."""
-    items = await in_thread(lambda: list_briefs() + [history_item(d) for d in list_insights()])
+    items = await in_thread(lambda: list_briefs() + [history_item(d) for d in list_insights()
+                                                                if can_view_event(d.get("event_id") or "")])
     if (mine := visible_companies()) is not None:
         items = [x for x in items if x["company_id"] in mine]
     total_all = len(items)

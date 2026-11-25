@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from ....agent import insight_service
 from ....agent.insight_agent import ask, load_insight
-from ....core.news_service import get_event
+from ....core.news_service import can_view_event, get_event
 from ....core.users import norm_role
 from .deps import check_company, in_thread, pdf_builder, pdf_response
 
@@ -20,7 +20,7 @@ router = APIRouter()
 async def insight_pdf_file(iid: str):
     insight_pdf = pdf_builder("insight_pdf")
     res = await in_thread(load_insight, iid)
-    if res is None:
+    if res is None or not can_view_event(res.get("event_id") or ""):
         raise HTTPException(404, "Инсайт не найден")
     check_company(res["company_id"])
     return pdf_response(await in_thread(insight_pdf, res), f"Разбор_{res.get('company_id', '')}_{iid[:8]}.pdf")
@@ -62,7 +62,7 @@ async def prefetch_insights(body: PrefetchIn):
 @router.get("/insights/{iid}")
 async def get_insight(iid: str):
     res = await in_thread(load_insight, iid)
-    if res is None:
+    if res is None or not can_view_event(res.get("event_id") or ""):
         raise HTTPException(404, "Инсайт не найден")
     check_company(res["company_id"])
     return res
@@ -75,7 +75,7 @@ class AskIn(BaseModel):
 @router.post("/insights/{iid}/ask")
 async def ask_insight(iid: str, body: AskIn):
     res = await in_thread(load_insight, iid)
-    if res is None:
+    if res is None or not can_view_event(res.get("event_id") or ""):
         raise HTTPException(404, "Инсайт не найден")
     check_company(res["company_id"])
     return await in_thread(ask, res, body.question)

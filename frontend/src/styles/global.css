@@ -9500,3 +9500,20 @@ img, svg, canvas { max-width: 100%; }
   .origin-link { border: 0; padding: 0; height: auto; }
   .origin-link::after { content: " (" attr(href) ")"; font-size: 11px; color: #666; word-break: break-all; }
 }
+
+.business-brief { margin-bottom: var(--sp-4); }
+.business-brief__head, .business-brief__links, .business-brief__meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+}
+.business-brief__head { justify-content: space-between; }
+.business-brief__head h1 { margin: 0; font-size: clamp(24px, 3vw, 36px); }
+.business-brief__list { list-style: none; margin: 16px 0 0; padding: 0; }
+.business-brief__item, .business-brief__research {
+  border-top: 1px solid var(--line); padding: 12px 0;
+}
+.business-brief__item h2, .business-brief__research h2 { margin: 6px 0; font-size: 17px; }
+.business-brief__item p, .business-brief__research p { margin: 6px 0; }
+.business-brief__meta { color: var(--ink-2); font-size: 13px; }
+.business-brief__task { display: grid; gap: 8px; margin-top: 10px; max-width: 600px; }
+.business-brief__task label { display: grid; gap: 3px; }
+.business-brief__research input { width: 100px; }

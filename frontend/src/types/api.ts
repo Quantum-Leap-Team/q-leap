@@ -1,5 +1,6 @@
 export interface StatusResponse {
   status: string;
+  demo_tools: boolean;
   roles: Record<string, string>;
   news_as_of?: string | null;
   news_refresh?: {
@@ -48,7 +49,7 @@ export interface UserCompanyBrief {
 
 export interface UserMeResponse {
   user: {
-    login: string;
+    id: string;
     name: string;
     short: string;
     initials: string;
@@ -70,6 +71,14 @@ export interface CompanyGroupMember {
   section_name?: string;
 }
 
+export interface FxPayment {
+  amount: number;
+  currency: "USD" | "EUR" | "CNY";
+  due: string;
+  base_rate: number;
+  alert_pct?: number;
+}
+
 export interface ProfileOverrides {
   has_credit?: boolean;
   floating_rate?: boolean;
@@ -81,6 +90,7 @@ export interface ProfileOverrides {
   trade_countries?: string[];
   import_share_pct?: number;
   fx_revenue_share_pct?: number;
+  next_fx_payment?: FxPayment;
   key_costs?: string[];
   note?: string;
 }
@@ -241,6 +251,8 @@ export interface FeedResponse {
   company_id: string;
   period: string;
   items: ScoredEventItem[];
+  brief_signals: ScoredEventItem[];
+  fx_alert?: { id: string; title: string; currency: string; change_pct: number } | null;
   risk: RiskGaugeData;
   period_counts: Record<string, number>;
   sources: Array<{ name: string; count: number }>;
@@ -640,6 +652,7 @@ export interface DigestResponse {
 
 export interface ForecastsResponse {
   company_id: string;
+  changed?: Array<{ topic: string; title: string; date: string; stale?: boolean }>;
   topics: Array<{
     factor?: string;
     label: string;
@@ -660,6 +673,8 @@ export interface CalendarEventItem {
   kind: "cbr" | "norm" | "task" | "remind" | string;
   title: string;
   note?: string;
+  source_url?: string;
+  source_label?: string;
   event_id?: string;
   task_id?: number;
   reminder_id?: number;
@@ -796,6 +811,13 @@ export interface SourcesResponse {
   }>;
 }
 
+interface ActionConversion {
+  rate: number | null;
+  opened: number;
+  acted: number;
+  by_role: Record<string, { rate: number | null; opened: number; acted: number }>;
+}
+
 export interface MetricsResponse {
   insights: number;
   personalization: {
@@ -825,6 +847,7 @@ export interface MetricsResponse {
     feed_to_insight?: number;
     median_open_rank?: number;
     action_rate?: number;
+    pilot_action_conversion?: ActionConversion;
     bank_requests: number;
     tasks_done_share?: number;
     hide_rate?: number;
