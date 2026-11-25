@@ -5,7 +5,6 @@ import { api } from "../api/client";
 import type { PeriodBriefResponse } from "../types/api";
 import { useAppStore } from "../store/useAppStore";
 import { PeriodBriefPanel } from "../components/Widgets/DashboardWidgets";
-import { PdfDownloadLink } from "../components/Widgets/PdfDownloadLink";
 
 export const BriefPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -56,12 +55,13 @@ export const BriefPage: React.FC = () => {
         <a className="btn btn--ghost btn--small" href="#/history">
           История
         </a>
-        <PdfDownloadLink
+        <a
           className="btn btn--small"
           href={`/api/v2/briefs/${encodeURIComponent(brief.id)}/pdf`}
+          download
         >
           Скачать PDF
-        </PdfDownloadLink>
+        </a>
       </div>
       <PeriodBriefPanel brief={brief} onRadar={false} />
     </div>

@@ -244,7 +244,6 @@ export interface FeedResponse {
   company_id: string;
   period: string;
   items: ScoredEventItem[];
-  weak_items?: ScoredEventItem[];
   risk: RiskGaugeData;
   period_counts: Record<string, number>;
   sources: Array<{ name: string; count: number }>;
@@ -253,8 +252,6 @@ export interface FeedResponse {
     min_relevance?: number;
     filtered_weak?: number;
     filtered_hidden?: number;
-    weak_total?: number;
-    weak_returned?: number;
     stories_merged?: number;
   };
   summary: {

@@ -28,7 +28,6 @@ import {
 } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
 import { AiDisclaimer } from "./Badges";
-import { PdfDownloadLink } from "./PdfDownloadLink";
 
 // ---------------------------------------------------------------- "Требует внимания" Card
 // Счётчики считаем из той же ленты, что видит пользователь на радаре
@@ -604,12 +603,13 @@ export const PeriodBriefPanel: React.FC<{
                 Обновить
               </button>
             )}
-            <PdfDownloadLink
+            <a
               className="btn btn--small"
               href={`/api/v2/briefs/${encodeURIComponent(brief.id)}/pdf`}
+              download
             >
               Скачать PDF
-            </PdfDownloadLink>
+            </a>
           </span>
         </div>
         <div style={{ marginTop: 12 }}>

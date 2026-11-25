@@ -201,37 +201,9 @@ class RelevanceTests(unittest.TestCase):
         with patch.object(feed, "all_events", return_value=[old, current]), patch.object(feed, "now_utc", return_value=now):
             self.assertEqual(feed.company_feed(uid, "cfo", "week")["items"], [])
             audit = feed.company_feed(uid, "cfo", "week", include_weak=True)
-            # слабое событие не занимает лимит основной ленты — возвращается отдельно
-            self.assertEqual(audit["items"], [])
-            self.assertEqual([item["event"]["id"] for item in audit["weak_items"]], [current["id"]])
+            self.assertEqual([item["event"]["id"] for item in audit["items"]], [current["id"]])
         with patch.object(bank_view, "all_events", return_value=[old, current]), patch.object(bank_view, "now_utc", return_value=now):
             self.assertEqual(bank_view.digest(uid, "cfo", "week")["top"], [])
-
-    def test_weak_feed_has_its_own_limit_and_does_not_share_with_strong_items(self):
-        from backend.src.core import feed
-
-        uid = pick_company(("46.46",))
-        now = datetime(2026, 10, 24)
-        strong = [classify(f"ЦБ повысил ключевую ставку до {17 + i}%", published=now.isoformat())
-                  for i in range(3)]
-        weak = classify("В парке открылась выставка", published=now.isoformat())
-        with patch.object(feed, "all_events", return_value=[*strong, weak]), \
-             patch.object(feed, "now_utc", return_value=now):
-            out = feed.company_feed(uid, "cfo", "week", limit=2, include_weak=True, weak_limit=1)
-            # сильные занимают только свой лимит, слабые — отдельным списком со своим лимитом
-            self.assertEqual(len(out["items"]), 2)
-            self.assertTrue(all(x["relevance"] >= feed.WEAK_RELEVANCE for x in out["items"]))
-            self.assertLessEqual(len(out["weak_items"]), 1)
-            self.assertTrue(all(x["relevance"] < feed.WEAK_RELEVANCE for x in out["weak_items"]))
-            self.assertEqual(out["selection"]["weak_total"], len(out["weak_items"]))
-            self.assertEqual(out["selection"]["filtered_weak"], 0)
-        with patch.object(feed, "all_events", return_value=[*strong, weak]), \
-             patch.object(feed, "now_utc", return_value=now):
-            off = feed.company_feed(uid, "cfo", "week", limit=2)
-            # при выключенном фоне слабые считаются отсеянными и не возвращаются
-            self.assertEqual(off["weak_items"], [])
-            self.assertEqual(off["selection"]["filtered_weak"], 1)
-            self.assertEqual(off["selection"]["weak_total"], 0)
 
 
 class SemanticAndDiversityTests(unittest.TestCase):

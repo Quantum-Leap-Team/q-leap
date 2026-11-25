@@ -5,7 +5,6 @@ import type { DigestResponse } from "../types/api";
 import { fmtDate, fmtDay, plural, short, unent } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import { ImpactTag } from "../components/Widgets/Badges";
-import { PdfDownloadLink } from "../components/Widgets/PdfDownloadLink";
 
 const DG_KIND: Record<string, [string, string]> = {
   risk: ["Риски", "#EF3124"],
@@ -142,9 +141,9 @@ export const DigestPage: React.FC = () => {
           <h1>Дайджест</h1>
         </div>
         <div className="page-head__btns">
-          <PdfDownloadLink className="btn btn--ghost" href={pdfHref}>
+          <a className="btn btn--ghost" href={pdfHref} download>
             Скачать PDF
-          </PdfDownloadLink>
+          </a>
           <div className="seg" role="group" aria-label="Период">
             {(
               [
@@ -318,9 +317,9 @@ export const DigestPage: React.FC = () => {
                 PDF сразу на диск: диаграмма, главное {per}, сроки, сюжеты и
                 пересмотры прогнозов банка.
               </p>
-              <PdfDownloadLink className="btn btn--small" href={pdfHref}>
+              <a className="btn btn--small" href={pdfHref} download>
                 Скачать PDF
-              </PdfDownloadLink>
+              </a>
             </div>
           </section>
 

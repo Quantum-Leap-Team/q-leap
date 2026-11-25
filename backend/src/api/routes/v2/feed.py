@@ -38,7 +38,6 @@ async def feed(
     demo: bool = Query(True, description="Включать синтетические демо-события"),
     period: str = Query(DEFAULT_PERIOD, description="hour | day | week | month | all"),
     include_weak: bool = Query(False, description="Включать события ниже порога WEAK_RELEVANCE"),
-    weak_limit: int = Query(40, ge=1, le=200, description="Лимит слабого фона в weak_items (не делит лимит основной ленты)"),
 ):
     check_company(company_id)
     t0 = time.time()
@@ -51,7 +50,6 @@ async def feed(
         limit=limit,
         demo=demo,
         include_weak=include_weak,
-        weak_limit=weak_limit,
         feedback_prefs=fb_prefs,
     )
     # важность от модели для верхних событий — в фоне после ответа; появится при следующей загрузке ленты
