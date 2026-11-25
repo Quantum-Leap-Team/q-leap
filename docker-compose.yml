@@ -30,7 +30,7 @@ services:
   # Действия, напоминания, обращения в банк, журнал использования, отзывы. Схема — миграции Alembic
   # (backend/migrations), применяются при старте backend.
   db:
-    image: postgres:16-alpine
+    image: public.ecr.aws/docker/library/postgres:16-alpine
     container_name: qleap_db
     restart: unless-stopped
     environment:
