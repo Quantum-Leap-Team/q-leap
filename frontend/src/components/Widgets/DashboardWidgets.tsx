@@ -7,7 +7,6 @@ import type {
   CalendarResponse,
   CompanyContextResponse,
   PeriodBriefResponse,
-  RiskGaugeData,
   ScoredEventItem,
   SearchCorpusResponse,
   SectorBenchmarkResponse,
@@ -31,31 +30,35 @@ import { useAppStore } from "../../store/useAppStore";
 import { AiDisclaimer } from "./Badges";
 
 // ---------------------------------------------------------------- "Требует внимания" Card
+// Счётчики считаем из той же ленты, что видит пользователь на радаре
+// (после фильтра слабой релевантности и скрытий), той же логикой, что табы
+// фильтров ленты (RadarPage), — чтобы числа карточки совпадали с числами
+// на табах и с результатом перехода по клику (хаб-задача #10).
 export const TodoAttentionCard: React.FC<{
   items: ScoredEventItem[];
-  risk?: RiskGaugeData;
   asLinks?: boolean;
   onSelectCategory?: (
     cat: "all" | "risk" | "opportunity" | "watch" | "new" | "saved"
   ) => void;
-}> = ({ items, risk, asLinks = false, onSelectCategory }) => {
+}> = ({ items, asLinks = false, onSelectCategory }) => {
   const navigate = useNavigate();
   const seenPrev = useAppStore((s) => s.seenPrev);
   const savedEvents = useAppStore((s) => s.savedEvents);
   const setFilter = useAppStore((s) => s.setFilter);
 
-  const a = risk?.attention || {
-    threshold: 60,
-    risk: 0,
-    opportunity: 0,
-    watch: 0,
-  };
   const isNew = (x: ScoredEventItem) =>
     Boolean(
       seenPrev &&
         x.event.published &&
         String(x.event.published).slice(0, 19) > seenPrev
     );
+  const nBy = (imp: "risk" | "opportunity" | "watch") =>
+    items.filter((x) =>
+      imp === "risk"
+        ? x.impact === "risk" || x.impact === "mixed"
+        : x.impact === imp
+    ).length;
+  const nNew = items.filter(isNew).length;
 
   const rows: Array<
     [
@@ -65,17 +68,12 @@ export const TodoAttentionCard: React.FC<{
       boolean
     ]
   > = [
-    ["risk", "Риски", a.risk, false],
-    ["opportunity", "Возможности", a.opportunity, false],
-    ["watch", "Под наблюдением", a.watch, true],
-    ...(seenPrev
+    ["risk", "Риски", nBy("risk"), false],
+    ["opportunity", "Возможности", nBy("opportunity"), false],
+    ["watch", "Под наблюдением", nBy("watch"), true],
+    ...(nNew
       ? ([
-          [
-            "new",
-            "Новое с прошлого визита",
-            items.filter((x) => isNew(x) && x.relevance >= a.threshold).length,
-            false,
-          ],
+          ["new", "Новое с прошлого визита", nNew, false],
         ] as Array<["new", string, number, boolean]>)
       : []),
     ["saved", "Избранное", Object.keys(savedEvents).length, true],
@@ -83,7 +81,7 @@ export const TodoAttentionCard: React.FC<{
 
   return (
     <div className="hero__card todo">
-      <h3 title={`События со значимостью от ${a.threshold} из 100`}>
+      <h3 title="Категории ленты «Бизнес-радар» за выбранный период — клик открывает нужный фильтр">
         Требует внимания
       </h3>
       {rows.map(([k, label, v, grey]) => {

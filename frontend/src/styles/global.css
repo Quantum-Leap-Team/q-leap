@@ -87,9 +87,9 @@
   --hero-impact-opp-bg: var(--green-tint);
   --hero-impact-opp-ink: var(--green);
   --hero-promo-bg: radial-gradient(95% 85% at 85% 100%, rgba(239, 49, 36, 0.14) 0%, rgba(239, 49, 36, 0) 70%), #FFF9F8;
-  --hero-promo-btn-bg: var(--ink);
+  --hero-promo-btn-bg: var(--red);
   --hero-promo-btn-ink: #FFFFFF;
-  --hero-promo-btn-hover: var(--ink-2);
+  --hero-promo-btn-hover: var(--red-hover);
 
   color-scheme: light;
 }
@@ -587,10 +587,10 @@ mark {
   gap: var(--sp-2);
   height: 40px;
   padding: 0 14px 0 4px;
-  border: 0;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--inv);
-  color: #fff;
+  background: var(--surface);
+  color: var(--ink);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -599,7 +599,7 @@ mark {
 }
 
 .user-pill:hover {
-  background: var(--inv-hover);
+  background: var(--fill);
 }
 
 .user-pill__ava {
@@ -1039,9 +1039,10 @@ textarea::placeholder {
 }
 
 .filter.is-on {
-  background: var(--inv);
-  border-color: var(--inv);
-  color: #fff;
+  background: var(--red-tint);
+  border-color: var(--red);
+  color: var(--red);
+  font-weight: 600;
 }
 
 /* ============================== TAGS & BADGES ============================== */
@@ -2443,8 +2444,8 @@ ol.timeline__det {
 
 .ask__q {
   align-self: flex-end;
-  background: var(--inv);
-  color: #fff;
+  background: var(--blue-tint);
+  color: var(--ink);
   padding: var(--sp-2) var(--sp-4);
   border-radius: 14px 14px 4px 14px;
   max-width: 80%;
@@ -3704,7 +3705,7 @@ td.bad { color: var(--red); font-weight: 600; }
   padding: 0 22px 0 14px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 26px;
-  background: var(--inv);
+  background: var(--red);
   color: #fff;
   font-weight: 700;
   cursor: pointer;
@@ -3713,7 +3714,7 @@ td.bad { color: var(--red); font-weight: 600; }
 }
 
 .fab:hover {
-  background: var(--inv-hover);
+  background: var(--red-hover);
   transform: translateY(-2px);
 }
 
@@ -3721,7 +3722,7 @@ td.bad { color: var(--red); font-weight: 600; }
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: var(--red);
+  background: rgba(255, 255, 255, 0.22);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4110,8 +4111,9 @@ td.bad { color: var(--red); font-weight: 600; }
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
-  background: var(--inv);
-  color: #fff;
+  background: var(--surface);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
 }
 
 .chat__ava {
@@ -4140,7 +4142,7 @@ td.bad { color: var(--red); font-weight: 600; }
 .chat__title small {
   display: block;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--ink-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4156,15 +4158,15 @@ td.bad { color: var(--red); font-weight: 600; }
   border: 0;
   border-radius: 8px;
   background: none;
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--ink-2);
   font-size: 22px;
   line-height: 1;
   cursor: pointer;
 }
 
 .chat__btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  background: var(--fill);
+  color: var(--ink);
 }
 
 .chat__btn .ico {
@@ -4219,8 +4221,8 @@ td.bad { color: var(--red); font-weight: 600; }
 .chat__q {
   align-self: flex-end;
   max-width: 85%;
-  background: var(--inv);
-  color: #fff;
+  background: var(--blue-tint);
+  color: var(--ink);
   padding: var(--sp-2) var(--sp-4);
   border-radius: 16px 16px 4px 16px;
   font-size: 14px;
@@ -7516,9 +7518,9 @@ img, svg, canvas { max-width: 100%; }
 }
 
 .pref__chip.is-on {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--surface);
+  background: var(--red-tint);
+  border-color: var(--red);
+  color: var(--red);
   font-weight: 600;
 }
 
@@ -8536,8 +8538,8 @@ img, svg, canvas { max-width: 100%; }
 
 .ins-qa-msg--user {
   align-self: flex-end;
-  background: var(--inv);
-  color: #fff;
+  background: var(--blue-tint);
+  color: var(--ink);
   border-bottom-right-radius: 4px;
 }
 
@@ -8943,9 +8945,10 @@ img, svg, canvas { max-width: 100%; }
 }
 
 .cal-fchip.is-on {
-  border-color: var(--ink);
-  background: var(--inv);
-  color: #fff;
+  border-color: var(--red);
+  background: var(--red-tint);
+  color: var(--red);
+  font-weight: 600;
 }
 
 .cal-fchip b {

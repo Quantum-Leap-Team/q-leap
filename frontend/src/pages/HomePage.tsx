@@ -34,6 +34,7 @@ export const HomePage: React.FC = () => {
   const demo = useAppStore((s) => s.demo);
   const setAutoBrief = useAppStore((s) => s.setAutoBrief);
   const checkNewRisks = useAppStore((s) => s.checkNewRisks);
+  const applyHidden = useAppStore((s) => s.applyHidden);
 
   const { data: feed, isLoading: feedLoading } = useQuery({
     queryKey: ["feed", companyId, role, demo, period],
@@ -74,7 +75,13 @@ export const HomePage: React.FC = () => {
 
   const c = ctx.company;
   const p = ctx.payments;
-  const items = feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE);
+  // Та же лента, что на радаре: слабые события отфильтрованы, скрытия
+  // пользователя применены — счётчики карточки «Требует внимания»
+  // совпадают с табами фильтров на радаре (хаб-задача #10).
+  const items = applyHidden(
+    feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE),
+    companyId
+  );
   const top = items[0];
 
   return (
@@ -153,7 +160,7 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
 
-        <TodoAttentionCard items={items} risk={feed.risk} asLinks />
+        <TodoAttentionCard items={items} asLinks />
 
         <div className="hero__card promo">
           <span className="badge-new promo__tag">Новое</span>
