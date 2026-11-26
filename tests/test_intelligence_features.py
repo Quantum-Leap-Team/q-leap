@@ -179,6 +179,11 @@ class HistorySearchAndFiltersTests(unittest.TestCase):
         self.assertIn("answer", res)
         self.assertGreater(len(res["sources"]), 0)
 
+    def test_assistant_uses_session_role_even_when_request_specifies_another(self):
+        with patch.object(api_assistant, "assist_answer", return_value={}) as answer:
+            helpers.run(api_assistant.assist(api_assistant.AssistIn(question="Какие ставки сейчас?", role="owner")))
+        self.assertEqual(answer.call_args.kwargs["role"], demo_users()[0]["role"])
+
 
 class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
     def test_find_historical_precedents_tool_registered_and_runs(self):

@@ -65,7 +65,7 @@ class RequestPatch(BaseModel):
 class AssistIn(TrimmedInput):
     company_id: CompanyId | None = None
     question: str = Field(..., min_length=5, max_length=400)
-    role: Role | None = None
+    role: Role | None = Field(None, deprecated=True, description="Роль для ответа берётся из сессии")
     period: Period = "month"
 
 
