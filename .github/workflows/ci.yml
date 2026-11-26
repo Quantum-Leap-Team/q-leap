@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # ВРЕМЕННО: ci/runner-test — для проверки self-hosted раннера (qleap-prod) без вливания в main.
+    # После успешной проверки убрать отсюда и удалить ветку.
+    branches: [main, ci/runner-test]
   pull_request:
 
 jobs:
@@ -36,36 +38,27 @@ jobs:
           name: eval-report
           path: ci_runtime/eval_report.*
 
-  # Автодеплой: каждый push в main после зелёного CI → код на сервер по SSH (rsync) → docker compose up --build.
-  # Секреты репозитория: DEPLOY_HOST, DEPLOY_USER, DEPLOY_KEY (приватный ключ), DEPLOY_PATH. Настройка сервера —
-  # scripts/server_setup.sh. Пока секретов нет, шаг пропускается и CI остаётся зелёным.
+  # Автодеплой: push в main (и временно в ci/runner-test) после зелёного CI → код в каталог
+  # приложения → docker compose up --build. Выполняется НА САМОМ СЕРВЕРЕ self-hosted
+  # раннером qleap-prod: сетевого хода из GitHub нет, флапы входящих не влияют.
+  # Каталог приложения — секрет DEPLOY_PATH. Старый SSH-деплой (DEPLOY_HOST/USER/KEY)
+  # больше не используется; после успешной проверки раннера секрета DEPLOY_KEY можно лишить.
   deploy:
     needs: test-and-quality
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # ВРЕМЕННО добавлен ci/runner-test для проверки раннера без влития в main
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/runner-test')
+    runs-on: [self-hosted, qleap-prod]
     timeout-minutes: 40
     concurrency: { group: deploy-prod, cancel-in-progress: false }
     env:
-      HOST: ${{ secrets.DEPLOY_HOST }}
-      USER_NAME: ${{ secrets.DEPLOY_USER }}
       APP_DIR: ${{ secrets.DEPLOY_PATH }}
     steps:
-      - name: Есть ли секреты деплоя
+      - name: Есть ли путь приложения (DEPLOY_PATH)
         id: cfg
-        run: echo "ready=$([ -n "$HOST" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+        run: echo "ready=$([ -n "$APP_DIR" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.cfg.outputs.ready == 'yes'
-      - name: SSH-ключ
-        if: steps.cfg.outputs.ready == 'yes'
-        env:
-          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
-        run: |
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
-          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          # keep-alive: соединение не рвётся, пока команда молча работает минутами
-          printf 'Host *\n  IdentityFile ~/.ssh/deploy\n  BatchMode yes\n  ServerAliveInterval 20\n  ServerAliveCountMax 15\n' > ~/.ssh/config
-      - name: Код на сервер
+      - name: Код в каталог приложения (локально, без сети)
         if: steps.cfg.outputs.ready == 'yes'
         run: |
           # .env, кеши и накопленные на сервере данные не трогаем; архив новостей только досеиваем, не затираем
@@ -73,20 +66,20 @@ jobs:
             --exclude .git --exclude .env --exclude ci_runtime \
             --exclude data/runtime --exclude data/news_cache --exclude data/vector_index \
             --exclude data/llm_cache --exclude data/news_archive \
-            ./ "$USER_NAME@$HOST:$APP_DIR/"
+            ./ "$APP_DIR/"
           # архив новостей и сохранённые ответы моделей только досеиваем: то, что накоплено на сервере, не затираем
-          rsync -az --ignore-existing data/news_archive/ "$USER_NAME@$HOST:$APP_DIR/data/news_archive/"
+          rsync -az --ignore-existing data/news_archive/ "$APP_DIR/data/news_archive/"
       - name: Сборка и запуск
         if: steps.cfg.outputs.ready == 'yes'
         run: |
-          ssh "$USER_NAME@$HOST" "cd '$APP_DIR' && docker compose up -d --build --remove-orphans && docker image prune -f >/dev/null"
+          cd "$APP_DIR" && docker compose up -d --build --remove-orphans && docker image prune -f >/dev/null
       - name: Сервис отвечает
         if: steps.cfg.outputs.ready == 'yes'
         run: |
           for i in $(seq 1 60); do
-            if ssh "$USER_NAME@$HOST" "curl -fsS http://localhost:8000/health" >/dev/null; then
-              echo "Сервис работает: http://$HOST:8000"; exit 0; fi
+            if curl -fsS http://localhost:8000/health >/dev/null; then
+              echo "Сервис работает: http://92.53.115.56:8000"; exit 0; fi
             sleep 5
           done
-          ssh "$USER_NAME@$HOST" "cd '$APP_DIR' && docker compose logs --tail 80"
+          cd "$APP_DIR" && docker compose logs --tail 80
           exit 1
