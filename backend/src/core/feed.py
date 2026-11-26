@@ -18,6 +18,7 @@ from .periods import counts as period_counts, in_window, now_utc
 from .ranking import DIVERSITY_MAX_GAP, diversify, rank_events, relevance_order
 from .risk import assess as assess_risk
 from .taxonomy import FACTORS, ROLE_LENSES
+from .tokenizer import _tokens
 from .triage_store import importance_for
 
 WEAK_RELEVANCE = 20    # ниже — слабая связь с профилем компании: в ленту не попадает
@@ -54,13 +55,10 @@ _CBR_DECISION = re.compile(
 
 
 def _story_tokens(title: str) -> set[str]:
-    words = re.findall(r"[а-яёa-z]{4,}", (title or "").lower())
-    out = set()
-    for w in words:
-        stem = w[:6]
-        if w not in _STORY_STOPWORDS and stem not in _STORY_STOPWORDS:
-            out.add(stem)
-    return out
+    return {
+        t for t in _tokens(title or "", expand=False)
+        if len(t) >= 3 and t.isalpha() and t not in _STORY_STOPWORDS
+    }
 
 
 def _story_anchors(title: str) -> set[str]:

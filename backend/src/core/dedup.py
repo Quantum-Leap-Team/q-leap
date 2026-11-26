@@ -50,6 +50,24 @@ SYNONYMS = [
     (r"\bрф\b|россии|российск\w*", ""),
 ]
 
+# Синонимичные названия одного и того же госрегулятора (не считать конфликтом разных компаний)
+_ORG_SYNONYMS = {
+    "банк": "цб",
+    "центробанк": "цб",
+    "центральный банк": "цб",
+    "кабмин": "правительство",
+    "кабинет министр": "правительство",
+    "минфин": "минфин",
+}
+
+
+def _orgs_conflict(a: dict, b: dict) -> bool:
+    """Если Natasha NER нашла конкретные организации в заголовках обеих новостей, и они не пересекаются
+    («Северсталь снизила выпуск стали» vs «НЛМК снизил выпуск стали») — это разные события."""
+    oa = {_ORG_SYNONYMS.get(x, x) for x in (a.get("title_organizations") or []) if x}
+    ob = {_ORG_SYNONYMS.get(x, x) for x in (b.get("title_organizations") or []) if x}
+    return bool(oa and ob and not (oa & ob))
+
 
 def _sig(card: dict) -> set[str]:
     title = card.get("title", "")
@@ -117,7 +135,7 @@ def _countries_conflict(a: dict, b: dict) -> bool:
 
 
 def _same_story(c: dict, h: dict, sigs: dict, facs: dict, nums: dict, same_url: bool = False) -> bool:
-    if _conflict(c, h, sigs[c["id"]], sigs[h["id"]]) or _countries_conflict(c, h):
+    if _conflict(c, h, sigs[c["id"]], sigs[h["id"]]) or _countries_conflict(c, h) or _orgs_conflict(c, h):
         return False
     if same_url:
         return True
@@ -167,7 +185,7 @@ def ambiguous_pairs(cards: list[dict], limit: int = 12) -> list[tuple[dict, dict
             pair = (c["id"], h["id"]) if c["id"] <= h["id"] else (h["id"], c["id"])
             if pair in seen_keys or dedup_for(c["id"], h["id"]) is not None:
                 continue
-            if _conflict(c, h, sigs[c["id"]], sigs[h["id"]]) or _countries_conflict(c, h):
+            if _conflict(c, h, sigs[c["id"]], sigs[h["id"]]) or _countries_conflict(c, h) or _orgs_conflict(c, h):
                 continue
             common_facs = facs[c["id"]] & facs[h["id"]]
             if not common_facs:
