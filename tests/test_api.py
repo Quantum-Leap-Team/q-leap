@@ -10,7 +10,7 @@ helpers.setup_env()
 
 from backend.src.core import usage
 from backend.src.core.data import get_store
-from backend.src.core.users import DEMO_PASSWORD, demo_users, login_from_token
+from backend.src.core.users import DEMO_PASSWORD, demo_users, find_user, login_from_token
 from backend.src.api.routes.v2 import (
     auth as api_auth,
     bank as api_bank,
@@ -21,9 +21,13 @@ from backend.src.api.routes.v2 import (
 
 
 class UserAccessTests(unittest.TestCase):
+    def setUp(self):
+        token = api_deps.CURRENT_USER.set("ivanov")
+        self.addCleanup(api_deps.CURRENT_USER.reset, token)
+
     def test_user_companies_and_access(self):
         from fastapi import HTTPException
-        me = helpers.run(api_auth.me())
+        me = helpers.run(api_auth.me(find_user("ivanov")))
         ids = [c["id"] for c in me["companies"]]
         self.assertGreaterEqual(len(ids), 2)
         other = next(u for u in get_store().profiles.index if u not in ids)
@@ -43,7 +47,7 @@ class UserAccessTests(unittest.TestCase):
 
     def test_portfolio_groups_event_across_companies(self):
         p = helpers.run(api_companies.portfolio(period="all", demo=True, limit=30))
-        self.assertEqual(len(p["companies"]), len(helpers.run(api_auth.me())["companies"]))
+        self.assertEqual(len(p["companies"]), len(helpers.run(api_auth.me(find_user("ivanov")))["companies"]))
         for it in p["items"]:
             ids = [c["id"] for c in it["companies"]]
             self.assertEqual(len(ids), len(set(ids)))
@@ -59,7 +63,7 @@ class LoginTests(unittest.TestCase):
             helpers.run(api_auth.login(api_auth.LoginIn(login="petrova", password="wrong")))
         tok = api_deps.CURRENT_USER.set("petrova")
         try:
-            self.assertEqual(helpers.run(api_auth.me())["role"], "owner")
+            self.assertEqual(helpers.run(api_auth.me(api_deps.current_user()))["role"], "owner")
         finally:
             api_deps.CURRENT_USER.reset(tok)
 
@@ -83,7 +87,7 @@ class DigestTests(unittest.TestCase):
 class ProductMetricsTests(unittest.TestCase):
     def test_track_and_product_metrics(self):
         import os
-        from fastapi import HTTPException
+        from pydantic import ValidationError
         old = os.environ.get("DATABASE_URL")
         with tempfile.TemporaryDirectory() as d:
             os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{Path(d) / 'm.db'}"
@@ -91,7 +95,7 @@ class ProductMetricsTests(unittest.TestCase):
                 helpers.migrate()
                 helpers.run(api_quality.track(api_quality.TrackIn(kind="page", page="radar")))
                 helpers.run(api_quality.track(api_quality.TrackIn(kind="insight_open", event_id="ev_1", rank=2)))
-                with self.assertRaises(HTTPException):
+                with self.assertRaises(ValidationError):
                     helpers.run(api_quality.track(api_quality.TrackIn(kind="unknown")))
                 m = helpers.run(usage.product_metrics(7))
             finally:

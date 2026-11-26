@@ -131,9 +131,11 @@ class HistorySearchAndFiltersTests(unittest.TestCase):
 
     def test_history_search_and_filters(self):
         uid, uid2, insights, briefs = self._sample_data()
+        from backend.src.agent import report_history
+
         with (
-            patch.object(api_reports, "list_insights", return_value=insights),
-            patch.object(api_reports, "list_briefs", return_value=briefs),
+            patch.object(report_history, "iter_insights", return_value=insights),
+            patch.object(report_history, "iter_briefs", return_value=briefs),
             patch.object(api_reports, "visible_companies", return_value={uid, uid2}),
         ):
             all_res = helpers.run(api_reports.history(limit=50))

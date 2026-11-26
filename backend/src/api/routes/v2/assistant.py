@@ -2,34 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter
 
 from ....agent.assist import answer as assist_answer
-from ....core.periods import PERIODS
-from ....core.users import norm_role
-from .deps import check_company, in_thread
+from .deps import check_company, failed_request, role_for_view, in_thread
+from ..schemas import AssistIn
 
 router = APIRouter()
 
 
-class AssistIn(BaseModel):
-    company_id: Optional[str] = None
-    question: str = Field(..., min_length=5, max_length=400)
-    role: Optional[str] = None
-    period: str = "month"
-
-
 @router.post("/assist")
 async def assist(body: AssistIn):
-    cid = (body.company_id or "").strip() or None
+    cid = body.company_id
     if cid:
         check_company(cid)
-    if body.period not in PERIODS:
-        raise HTTPException(422, "period: hour | day | week | month")
+    role = role_for_view(body.role)
     try:
-        return await in_thread(assist_answer, cid, body.question, role=norm_role(body.role), period=body.period)
+        return await in_thread(assist_answer, cid, body.question, role=role, period=body.period)
     except Exception as exc:
-        raise HTTPException(500, f"Не удалось ответить на вопрос: {exc}")
+        raise failed_request(500, "Не удалось ответить на вопрос", exc) from exc

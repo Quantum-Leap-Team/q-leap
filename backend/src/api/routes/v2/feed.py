@@ -3,22 +3,19 @@
 from __future__ import annotations
 
 import time
-from typing import Optional
-
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, BackgroundTasks, Query
 
 from ....agent import triage
 from ....core.context import build_context
 from ....core.feed import company_feed, sources_report
 from ....core.news_service import add_user_event, all_events, refresh_rss
-from ....core.periods import DEFAULT_PERIOD, normalize as norm_period
+from ....core.periods import DEFAULT_PERIOD
 from ....core.ranking import score_event
 from ....core.search import search_corpus
 from ....core.trends import factor_trends
 from ....core import usage
-from ....core.users import norm_role
-from .deps import check_company, in_thread
+from .deps import check_company, failed_request, in_thread, role_for_view
+from ..schemas import EventIn, FeedPeriod, Role
 
 router = APIRouter()
 
@@ -33,21 +30,21 @@ async def news_sources():
 async def feed(
     tasks: BackgroundTasks,
     company_id: str,
-    role: Optional[str] = None,
+    role: Role | None = None,
     limit: int = Query(20, ge=1, le=100),
     demo: bool = Query(True, description="Включать синтетические демо-события"),
-    period: str = Query(DEFAULT_PERIOD, description="hour | day | week | month | all"),
+    period: FeedPeriod = Query(DEFAULT_PERIOD, description="hour | day | week | month | all"),
     include_weak: bool = Query(False, description="Включать события ниже порога WEAK_RELEVANCE"),
     weak_limit: int = Query(40, ge=1, le=200, description="Лимит слабого фона в weak_items (не делит лимит основной ленты)"),
 ):
     check_company(company_id)
-    t0 = time.time()
+    t0 = time.perf_counter()
     fb_prefs = await usage.load_feedback_adjustments(company_id)
     out = await in_thread(
         company_feed,
         company_id,
-        norm_role(role),
-        norm_period(period),
+        role_for_view(role),
+        period,
         limit=limit,
         demo=demo,
         include_weak=include_weak,
@@ -58,7 +55,7 @@ async def feed(
     pending = [x["event"] for x in out["items"][:triage.FEED_TOP] if x.get("model_importance") is None]
     if pending:
         tasks.add_task(in_thread, triage.assess_feed, company_id, pending)
-    return {**out, "elapsed_ms": int((time.time() - t0) * 1000)}
+    return {**out, "elapsed_ms": int((time.perf_counter() - t0) * 1000)}
 
 
 def _trends(company_id: str, period: str, demo: bool) -> list[dict]:
@@ -66,9 +63,8 @@ def _trends(company_id: str, period: str, demo: bool) -> list[dict]:
 
 
 @router.get("/trends")
-async def trends(company_id: str, period: str = Query("week"), demo: bool = False):
+async def trends(company_id: str, period: FeedPeriod = Query("week"), demo: bool = False):
     check_company(company_id)
-    period = norm_period(period)
     return {"period": period, "items": await in_thread(_trends, company_id, period, demo)}
 
 
@@ -78,13 +74,6 @@ async def search(q: str = Query(..., min_length=2, max_length=200), kind: str = 
     return await in_thread(search_corpus, q, kind=kind, include_demo=demo)
 
 
-class EventIn(BaseModel):
-    text: str = Field(..., min_length=10, max_length=4000, description="Текст новости или ссылка на статью")
-    title: Optional[str] = Field(None, max_length=300)
-    company_id: Optional[str] = None
-    role: Optional[str] = None
-
-
 @router.post("/events")
 async def create_event(body: EventIn):
     if body.company_id:
@@ -92,13 +81,13 @@ async def create_event(body: EventIn):
     try:
         card = await in_thread(add_user_event, body.text, body.title)  # может скачивать статью по ссылке
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise failed_request(422, "Не удалось обработать новость", exc) from exc
     except Exception as exc:
-        raise HTTPException(502, f"Не удалось загрузить новость: {exc}")
+        raise failed_request(502, "Не удалось загрузить новость", exc) from exc
     out = {"event": card}
     if body.company_id:
         out["score"] = await in_thread(
-            lambda: score_event(build_context(body.company_id, role=norm_role(body.role)), card)
+            lambda: score_event(build_context(body.company_id, role=role_for_view(body.role)), card)
         )
     return out
 
@@ -107,8 +96,6 @@ async def create_event(body: EventIn):
 async def news_refresh():
     """Обновить RSS-кеш (источники с разрешённым автоматическим сбором)."""
     try:
-        res = await in_thread(refresh_rss)
+        return await in_thread(refresh_rss)
     except Exception as exc:
-        raise HTTPException(502, f"Не удалось обновить RSS: {exc}")
-    total_ev, real_ev = await in_thread(lambda: (len(all_events()), len(all_events(include_demo=False))))
-    return {**res, "events": total_ev, "real_events": real_ev}
+        raise failed_request(502, "Не удалось обновить RSS", exc) from exc
