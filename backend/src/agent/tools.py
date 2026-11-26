@@ -116,11 +116,15 @@ def get_company_context(company_id: str, role: Optional[str] = None) -> dict:
     return build_context(company_id, role=role)
 
 
+class EventUnavailable(LookupError):
+    """Событие отсутствует в текущем наборе."""
+
+
 @REGISTRY.register("get_event", "Карточка события: факторы, отрасли, факты, числа")
 def tool_get_event(event_id: str) -> dict:
     ev = get_event(event_id)
     if ev is None:
-        raise KeyError(f"Событие {event_id} не найдено")
+        raise EventUnavailable("Событие не найдено")
     return ev
 
 

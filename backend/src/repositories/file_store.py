@@ -18,6 +18,7 @@ import tempfile
 import threading
 from collections import OrderedDict
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Any, Callable, Optional
 
 logger = logging.getLogger("qleap.repositories.file_store")
@@ -101,23 +102,23 @@ class AtomicJsonStore:
             self._put_cache(doc_id, data)
         return data
 
-    def list_recent(self, limit: Optional[int] = None, *, sort_by_mtime_desc: bool = False) -> list[dict]:
-        directory = self.directory
-        if not directory.exists():
-            return []
-        paths = list(directory.glob(self._glob_pattern))
+    def iter_recent(self, limit: Optional[int] = None, *, sort_by_mtime_desc: bool = False) -> Iterator[dict]:
+        if not self.directory.exists():
+            return
+        paths = list(self.directory.glob(self._glob_pattern))
         if sort_by_mtime_desc:
-            paths.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+            paths.sort(key=lambda path: path.stat().st_mtime, reverse=True)
             selected = paths[:limit] if limit else paths
         else:
             paths.sort()
             selected = paths[-limit:] if limit else paths
-        out: list[dict] = []
-        for p in selected:
-            doc = self.get(p.stem)
+        for path in selected:
+            doc = self.get(path.stem)
             if doc is not None:
-                out.append(doc)
-        return out
+                yield doc
+
+    def list_recent(self, limit: Optional[int] = None, *, sort_by_mtime_desc: bool = False) -> list[dict]:
+        return list(self.iter_recent(limit=limit, sort_by_mtime_desc=sort_by_mtime_desc))
 
     def clear_cache(self) -> None:
         with self._lock:

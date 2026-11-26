@@ -66,9 +66,21 @@ class HttpApiTests(unittest.TestCase):
     def test_task_lifecycle(self):
         t = self.post("/tasks", {"company_id": self.uid, "text": "Проверить ковенанты по кредиту", "priority": "high"}).json()["task"]
         self.assertEqual(t["status"], "todo")
+        skipped = self.client.patch(f"/api/v2/tasks/{t['id']}", headers=self.auth, json={"status": "done"})
+        self.assertEqual(skipped.status_code, 409)
+        started = self.client.patch(f"/api/v2/tasks/{t['id']}", headers=self.auth, json={"status": "doing"})
+        self.assertEqual(started.json()["task"]["status"], "doing")
         r = self.client.patch(f"/api/v2/tasks/{t['id']}", headers=self.auth, json={"status": "done"})
         self.assertEqual(r.json()["task"]["status"], "done")
         self.assertEqual(self.client.delete(f"/api/v2/tasks/{t['id']}", headers=self.auth).status_code, 200)
+
+    def test_action_and_assistant_validation_and_missing_session(self):
+        self.assertEqual(self.client.get("/api/v2/me").status_code, 401)
+        self.assertEqual(self.post("/tasks", {"company_id": self.uid, "text": "    "}).status_code, 422)
+        self.assertEqual(self.post("/tasks", {"company_id": self.uid, "text": "Новая задача", "priority": "next"}).status_code, 422)
+        self.assertEqual(self.post("/reminders", {"company_id": self.uid, "title": "Напомнить", "due": "2026-11-31"}).status_code, 422)
+        self.assertEqual(self.post("/assist", {"question": "       "}).status_code, 422)
+        self.assertEqual(self.post("/insights/prefetch", {"company_id": self.uid, "event_ids": []}).status_code, 422)
 
     def test_reminder_lifecycle(self):
         r = self.post("/reminders", {"company_id": self.uid, "title": "Проверить прайс-листы", "due": "2026-12-01"}).json()["reminder"]

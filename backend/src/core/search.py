@@ -8,7 +8,8 @@ from __future__ import annotations
 import re
 
 from .news_service import all_events
-from .research import BM25, _tokens, get_research
+from .research import BM25, get_research
+from .tokenizer import _tokens
 
 
 def snippet(text: str, query_tokens: list[str], limit: int = 260) -> str:

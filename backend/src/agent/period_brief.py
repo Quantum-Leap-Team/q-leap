@@ -338,20 +338,20 @@ def load_brief(bid: str) -> Optional[dict]:
     return _BRIEF_REPO.get(bid)
 
 
+def iter_briefs():
+    for d in _BRIEF_REPO.iter_recent():
+        yield {
+            "type": "brief",
+            "id": d["id"],
+            "company_id": d["company_id"],
+            "created_at": d.get("generated_at"),
+            "title": d.get("headline"),
+            "period": d.get("period"),
+            "period_label": d.get("period_label"),
+            "events": len(d.get("events", {})),
+            "mode": d.get("mode"),
+        }
+
+
 def list_briefs() -> list[dict]:
-    out = []
-    for d in _BRIEF_REPO.list_recent():
-        out.append(
-            {
-                "type": "brief",
-                "id": d["id"],
-                "company_id": d["company_id"],
-                "created_at": d.get("generated_at"),
-                "title": d.get("headline"),
-                "period": d.get("period"),
-                "period_label": d.get("period_label"),
-                "events": len(d.get("events", {})),
-                "mode": d.get("mode"),
-            }
-        )
-    return out
+    return list(iter_briefs())

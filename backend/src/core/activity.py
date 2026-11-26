@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections import defaultdict
 from functools import lru_cache
+import re
+from threading import RLock
 
 from .data import get_store
-from .research import _tokens
+from .tokenizer import _tokens
 
 _BOILERPLATE = frozenset(_tokens(
     "деятельность производство торговля оптовая розничная оказание предоставление услуги "
@@ -17,6 +19,10 @@ _BOILERPLATE = frozenset(_tokens(
 ))
 _ANCHOR_DIVISIONS = 3
 _TERM_WINDOW = 8
+_SHORT_ACTIVITY_TERMS = {"ит", "сми", "жкх", "гэс", "аэс", "тэц", "лэп", "пвх"}
+_CATALOG_LOCK = RLock()
+_catalog_profiles = None
+_catalog_data = None
 
 
 @lru_cache(maxsize=4096)
@@ -26,22 +32,42 @@ def _terms(text: str) -> tuple[str, ...]:
 
 @lru_cache(maxsize=2048)
 def _activity_terms(name: str) -> frozenset[str]:
-    return frozenset(t for t in _terms(name) if len(t) >= 4 and t.isalpha()) - _BOILERPLATE
+    return frozenset(t for t in _terms(name) if t.isalpha() and (len(t) >= 4 or t in _SHORT_ACTIVITY_TERMS)) - _BOILERPLATE
 
 
-@lru_cache(maxsize=1)
-def _catalog() -> tuple[dict[str, int], dict[str, list[tuple[str, frozenset[str]]]]]:
+def _build_catalog(profiles) -> tuple[dict[str, int], dict[str, set[tuple[str, frozenset[str]]]]]:
     """Считаем распространённость термина по классам ОКВЭД без веса от числа компаний."""
     divisions = defaultdict(set)
-    activities = defaultdict(list)
-    profiles = get_store().profiles[["MAINOKVED_CODE", "MAINOKVED_NAME"]].dropna().drop_duplicates()
-    for code, name in profiles.itertuples(index=False, name=None):
+    activities = defaultdict(set)
+    rows = profiles[["MAINOKVED_CODE", "MAINOKVED_NAME"]].dropna().drop_duplicates()
+    for raw_code, name in rows.itertuples(index=False, name=None):
+        code = _normalize_code(raw_code)
+        if not code or not isinstance(name, str):
+            continue
         division = code[:2]
         terms = _activity_terms(name)
-        activities[division].append((code, terms))
+        activities[division].add((code, terms))
         for term in terms:
             divisions[term].add(division)
     return {term: len(codes) for term, codes in divisions.items()}, dict(activities)
+
+
+def _normalize_code(value: object) -> str:
+    code = str(value).strip()
+    if not re.fullmatch(r"\d{1,2}(?:\.\d+)*", code):
+        return ""
+    division, dot, rest = code.partition(".")
+    return division.zfill(2) + (dot + rest if rest and rest != "0" else "")
+
+
+def _catalog():
+    global _catalog_profiles, _catalog_data
+    profiles = get_store().profiles
+    if profiles is not _catalog_profiles:
+        _catalog_data = _build_catalog(profiles)
+        _catalog_profiles = profiles
+        _profile_signature.cache_clear()
+    return _catalog_data
 
 
 @lru_cache(maxsize=2048)
@@ -49,10 +75,10 @@ def _profile_signature(name: str, code: str) -> tuple[frozenset[str], tuple[froz
     terms = _activity_terms(name)
     breadth, activities = _catalog()
     anchors = frozenset(t for t in terms if breadth.get(t, 0) <= _ANCHOR_DIVISIONS)
-    alternatives = tuple(
+    alternatives = tuple(dict.fromkeys(
         other_terms for other_code, other_terms in activities.get(code[:2], ())
         if not (code.startswith(other_code) or other_code.startswith(code)) and other_terms & anchors
-    )
+    ))
     return anchors, alternatives
 
 
@@ -73,6 +99,8 @@ def matches_activity_name(
 
     Для одиночного совпадения требуется отдельный деловой сигнал. Лид
     уточняет заголовок, когда в обоих есть один и тот же узкий термин.
+    title_context и lead_context означают наличие делового действия или
+    фактора в соответствующей части новости по результатам классификации.
     """
     if not name:
         return False
@@ -81,7 +109,9 @@ def matches_activity_name(
     title_terms = terms.intersection(title_tokens)
     if not title_terms:
         return False
-    anchors, alternatives = _profile_signature(name, str(code or ""))
+    with _CATALOG_LOCK:
+        _catalog()  # сбрасывает подписи до чтения их кеша при замене профилей
+        anchors, alternatives = _profile_signature(name, _normalize_code(code))
     anchors = anchors & title_terms
     if not anchors:
         return False
@@ -92,9 +122,9 @@ def matches_activity_name(
     # «Сбор опасных отходов» относится к другой деятельности, чем «сбор неопасных».
     if any(matched < (alternative & focus) for alternative in alternatives):
         return False
-    if _contains_subject(title_tokens, terms, anchors):
+    if any(_contains_subject(_terms(part), terms, anchors) for part in re.split(r"[!?;]|\.\s+(?=[А-ЯA-Z])", title)):
         return True
-    if shared and _contains_subject(lead_tokens, terms, shared):
+    if shared and any(_contains_subject(_terms(part), terms, shared) for part in re.split(r"[!?;]|\.\s+(?=[А-ЯA-Z])", lead)):
         return True
     # Для единственного термина в длинном профиле нужны повтор в лиде и отдельное подтверждение.
     return bool((shared or len(terms) == 1) and (title_context or (lead_context and shared)))
