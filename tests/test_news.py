@@ -347,3 +347,129 @@ class DeduplicationTests(unittest.TestCase):
         finally:
             for k in keys:
                 semantic._event_vecs.pop(k, None)
+
+    def test_pure_semantic_paraphrase_merges_without_shared_title_words_unless_conflicting(self):
+        import numpy as np
+        from backend.src.core import semantic
+        from backend.src.core.dedup import cluster
+
+        # Полностью перефразированные заголовки без пересечения основ (Жаккар = 0), но один фактор и косинус >= 0.94
+        cs = self.cards("Регулятор ужесточил денежно-кредитную политику", "Стоимость заимствований в экономике выросла")
+        cluster(cs)
+        self.assertIsNone(cs[1].get("duplicate_of"))
+        keys = [semantic._key(semantic.event_text(c)) for c in cs]
+        try:
+            semantic._event_vecs.update({keys[0]: np.array([1.0, 0.0]), keys[1]: np.array([0.99, 0.05])})
+            cluster(cs)
+            self.assertEqual(cs[1].get("duplicate_of"), "e0")
+
+            # Разные страны не склеиваются даже при косинусе ~1.0
+            cs[0]["countries"] = ["Россия"]
+            cs[1]["countries"] = ["Турция"]
+            cluster(cs)
+            self.assertIsNone(cs[1].get("duplicate_of"))
+        finally:
+            for k in keys:
+                semantic._event_vecs.pop(k, None)
+
+    def test_llm_batch_dedup_verifies_borderline_pairs_and_blocks_fact_conflicts(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import numpy as np
+        from backend.src.agent.triage import verify_dedup_pairs
+        from backend.src.core import semantic, triage_store
+        from backend.src.core.dedup import ambiguous_pairs, cluster
+
+        # Пограничная пара в векторной «серой зоне» (0.78 <= cosine < 0.90) из разных источников
+        cs = self.cards(
+            "ЦБ ужесточил макропруденциальные лимиты по потребкредитам",
+            "Регулятор ввёл новые ограничения для необеспеченных займов граждан",
+        )
+        cs[0]["source"], cs[0]["source_tag"] = "cbr_press", "ЦБ РФ"
+        cs[1]["source"], cs[1]["source_tag"] = "interfax_fin", "Интерфакс"
+        keys = [semantic._key(semantic.event_text(c)) for c in cs]
+
+        class FakeLLM:
+            available = True
+
+            def __init__(self, payload):
+                self.payload = payload
+                self.calls = 0
+
+            def json_call(self, *args, **kwargs):
+                self.calls += 1
+                return self.payload, {}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            with patch.object(triage_store, "DIR", tmp_dir), \
+                 patch.object(triage_store, "DEDUP_FILE", tmp_dir / "dedup_pairs.json"), \
+                 patch("backend.src.core.news_service.recluster", return_value=1) as recluster_mock:
+                triage_store.reset_memory()
+                try:
+                    # Векторы с косинусом ~0.85: синхронный cluster() не склеивает, но ambiguous_pairs находит кандидата
+                    semantic._event_vecs.update({keys[0]: np.array([1.0, 0.0]), keys[1]: np.array([0.85, 0.5268])})
+                    cluster(cs)
+                    self.assertIsNone(cs[1].get("duplicate_of"))
+                    cand = ambiguous_pairs(cs)
+                    self.assertEqual(len(cand), 1)
+                    self.assertGreaterEqual(cand[0][2]["cosine"], 0.78)
+                    self.assertLess(cand[0][2]["cosine"], 0.90)
+
+                    llm = FakeLLM({"pairs": [{"idx": 0, "same_event": True, "reason": "одно решение ЦБ по лимитам"}]})
+                    confirmed = verify_dedup_pairs(cs, llm=llm)
+                    self.assertEqual(confirmed, 1)
+                    self.assertEqual(llm.calls, 1)
+                    recluster_mock.assert_called_once()
+
+                    # Повторно эта пара в батч к LLM уже не попадает, а cluster() склеивает её за O(1) из кеша
+                    self.assertEqual(ambiguous_pairs(cs), [])
+                    cluster(cs)
+                    self.assertEqual(cs[1].get("duplicate_of"), "e0")
+
+                    # Защита от галлюцинации: если числа конфликтуют, даже ответ same_event=True отклоняется
+                    triage_store.reset_memory()
+                    conflict_pair = self.cards(
+                        "ЦБ снизил ключевую ставку до 16%",
+                        "Регулятор опустил ключевую ставку до 15%",
+                    )
+                    conflict_pair[0]["source"] = "cbr_press"
+                    conflict_pair[1]["source"] = "rbc_news"
+                    # Напрямую проверим защиту в verify_dedup_pairs, если пара попала в батч
+                    with patch("backend.src.agent.triage.ambiguous_pairs", return_value=[(conflict_pair[1], conflict_pair[0], {"cosine": 0.86})]):
+                        bad_confirmed = verify_dedup_pairs(conflict_pair, llm=FakeLLM(
+                            {"pairs": [{"idx": 0, "same_event": True, "reason": "ошибочный ответ модели"}]}
+                        ))
+                    self.assertEqual(bad_confirmed, 0)
+                    cluster(conflict_pair)
+                    self.assertIsNone(conflict_pair[1].get("duplicate_of"))
+                finally:
+                    triage_store.reset_memory()
+                    for k in keys:
+                        semantic._event_vecs.pop(k, None)
+
+    def test_semantic_warm_triggers_recluster_when_new_vectors_added(self):
+        from unittest.mock import patch
+        import numpy as np
+        from backend.src.core import semantic
+
+        cs = self.cards("ЦБ сохранил ключевую ставку", "Регулятор оставил ставку без изменений")
+        keys = [semantic._key(semantic.event_text(c)) for c in cs]
+        prev_enabled = semantic.ENABLED
+        prev_state = semantic._state["embedder"]
+        try:
+            for k in keys:
+                semantic._event_vecs.pop(k, None)
+            semantic.ENABLED = True
+            semantic._state["embedder"] = "idle"
+            fake_vecs = lambda texts: np.ones((len(texts), 4), dtype=np.float32)
+            with patch.object(semantic, "_encode", side_effect=fake_vecs), \
+                 patch("backend.src.core.news_service.recluster", return_value=1) as recluster_mock:
+                semantic.warm(cs)
+                recluster_mock.assert_called_once()
+        finally:
+            semantic.ENABLED = prev_enabled
+            semantic._state["embedder"] = prev_state
+            for k in keys:
+                semantic._event_vecs.pop(k, None)

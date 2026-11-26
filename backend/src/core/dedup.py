@@ -3,15 +3,18 @@
 (решение ЦБ по ставке → ЦБ, Коммерсантъ, Ведомости, Интерфакс…), показывается
 одной карточкой с перечнем источников.
 
-Сходство: доля общих основ слов заголовка (Жаккар) или общие факторы + общие
-числа; только для новостей, вышедших в пределах 3 суток. Похожие заголовки не склеиваются,
-если противоречат друг другу: разные числа («ставка 16%» и «ставка 15%») или отрицание только
-в одном из них («снизил ставку» и «не стал снижать ставку»).
+Многоступенчатая схема без задержки выдачи:
+  1. Жёсткие фильтры (окно ≤72 ч, конфликт чисел или отрицания, разные страны) — никогда не обходятся.
+  2. Лексическая и фактологическая ступень: совпадение канонического URL, Жаккар основ заголовка ≥0,40
+     либо Жаккар ≥0,20 + общий фактор + общие числа.
+  3. Векторная ступень (BGE-M3 / MiniLM, косинус из предрассчитанного кеша semantic.py):
+     косинус ≥0,94 при общем факторе (чистый перефраз без общих слов в заголовке) или ≥0,90 при Жаккаре ≥0,12.
+     Модель в пути запроса не вызывается; когда фоновый прогрев досчитывает векторы, кеш перекластеризуется.
+  4. Модельная ступень (LLM-верификатор пограничных пар): для «серой зоны» (косинус 0,78–0,90 или Жаккар 0,18–0,40
+     при общем факторе в окне ≤48 ч) фоновый батч в agent/triage.py уточняет, одно ли это событие, и пишет вердикт
+     в triage_store; cluster() читает готовые вердикты за O(1) без сетевых вызовов.
 
-Смысловая ступень: пересказ с другими словами в заголовке (лексическое сходство 0,15–0,4) склеивается,
-если у новостей общий фактор и косинус векторов «заголовок + лид» не ниже 0,92. Векторы берутся только
-готовые (их считает фон, см. semantic.py) — склейка не ждёт модель и без неё работает по словам. Главная карточка —
-официальный источник (ЦБ, Правительство, рыночные данные), иначе самая ранняя.
+Главная карточка — официальный источник (ЦБ, Правительство, рыночные данные), иначе самая ранняя.
 """
 
 from __future__ import annotations
@@ -22,19 +25,30 @@ from typing import Optional
 from urllib.parse import parse_qsl, urlsplit
 
 from .events import parse_date
-from .tokenizer import _tokens
 from .semantic import cached_similarity
+from .tokenizer import _tokens
+from .triage_store import dedup_for
 
 OFFICIAL = ("cbr", "government", "minfin", "economy", "minpromtorg", "mcx", "rosstat", "fas", "regulation", "moex")
 WINDOW_H = 72
-LEXICAL_SAME = 0.4      # доля общих основ заголовка: тот же сюжет
-LEXICAL_FACTS = 0.2     # …или меньше, но общие факторы и общие числа
-LEXICAL_SEMANTIC = 0.15  # …или ещё меньше, но общий фактор и близкие векторы
-SEMANTIC_SAME = 0.92
+LLM_WINDOW_H = 48
+LEXICAL_SAME = 0.4        # доля общих основ заголовка: тот же сюжет
+LEXICAL_FACTS = 0.2       # …или меньше, но общие факторы и общие числа
+LEXICAL_SEMANTIC = 0.12   # минимальное пересечение слов для порога SEMANTIC_SAME
+LEXICAL_LLM_MIN = 0.18    # нижняя граница лексической «серой зоны» для фоновой проверки LLM
+SEMANTIC_STRONG = 0.94    # очень близкие векторы BGE-M3/MiniLM склеивают чистый перефраз при общем факторе
+SEMANTIC_SAME = 0.90      # близкие векторы + минимальная лексическая опора
+SEMANTIC_BORDERLINE = 0.78  # нижняя граница векторной «серой зоны» для фоновой проверки LLM
 
 
-SYNONYMS = [(r"банк\w* росси\w*|центробанк\w*|центральн\w* банк\w*", "ЦБ"),
-            (r"правительств\w* рф|кабмин\w*", "правительство"), (r"\bрф\b|россии|российск\w*", "")]
+SYNONYMS = [
+    (r"банк\w* росси\w*|центробанк\w*|центральн\w* банк\w*", "ЦБ"),
+    (r"правительств\w* рф|кабмин\w*|кабинет\w* министр\w*", "правительство"),
+    (r"министерств\w* финанс\w*|минфин\w*", "минфин"),
+    (r"федеральн\w* налогов\w* служб\w*", "фнс"),
+    (r"ключев\w* ставк\w*|ставк\w* цб", "ключставк"),
+    (r"\bрф\b|россии|российск\w*", ""),
+]
 
 
 def _sig(card: dict) -> set[str]:
@@ -97,24 +111,87 @@ def facts_conflict(a: dict, b: dict) -> bool:
     return _conflict(a, b, _sig(a), _sig(b))
 
 
+def _countries_conflict(a: dict, b: dict) -> bool:
+    sa, sb = set(a.get("countries") or []), set(b.get("countries") or [])
+    return bool(sa and sb and not (sa & sb))
+
+
 def _same_story(c: dict, h: dict, sigs: dict, facs: dict, nums: dict, same_url: bool = False) -> bool:
-    j = _jacc(sigs[c["id"]], sigs[h["id"]])
-    if not same_url and j < LEXICAL_SEMANTIC:
-        return False
-    if _conflict(c, h, sigs[c["id"]], sigs[h["id"]]):
-        return False
-    sc, sh = set(c.get("countries") or []), set(h.get("countries") or [])
-    if sc and sh and not sc & sh:
+    if _conflict(c, h, sigs[c["id"]], sigs[h["id"]]) or _countries_conflict(c, h):
         return False
     if same_url:
         return True
+    j = _jacc(sigs[c["id"]], sigs[h["id"]])
     common_factor = bool(facs[c["id"]] & facs[h["id"]])
-    if j >= LEXICAL_SAME or (j >= LEXICAL_FACTS and common_factor and nums[c["id"]] & nums[h["id"]]):
+    common_nums = bool(nums[c["id"]] & nums[h["id"]])
+    if j >= LEXICAL_SAME or (j >= LEXICAL_FACTS and common_factor and common_nums):
         return True
-    if j >= LEXICAL_SEMANTIC and common_factor:
+    if common_factor:
         sim = cached_similarity(c, h)
-        return sim is not None and sim >= SEMANTIC_SAME
+        if sim is not None and (sim >= SEMANTIC_STRONG or (j >= LEXICAL_SEMANTIC and sim >= SEMANTIC_SAME)):
+            return True
+    verdict = dedup_for(c["id"], h["id"])
+    if verdict is not None and not verdict.get("rejected"):
+        return bool(verdict.get("same_event"))
     return False
+
+
+def ambiguous_pairs(cards: list[dict], limit: int = 12) -> list[tuple[dict, dict, dict]]:
+    """Кандидаты в «серой зоне» (векторной или лексической) для фоновой батч-проверки через быструю LLM.
+
+    Возвращает список кортежей (card, head, meta) для ещё не оценённых пар, отсортированный по близости."""
+    pool = [c for c in cards if c.get("kind") in ("rss", "market")]
+    heads = [c for c in pool if not c.get("duplicate_of")]
+    if len(heads) < 2:
+        return []
+    sigs = {c["id"]: _sig(c) for c in heads}
+    facs = {c["id"]: {f["factor"] for f in c.get("factors", [])} for c in heads}
+    nums = {c["id"]: set(c.get("numbers", [])) for c in heads}
+    ordered = sorted(heads, key=_rank)
+    dates = {c["id"]: parse_date(c.get("published")) for c in ordered}
+
+    candidates: list[tuple[float, dict, dict, dict]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    for idx, c in enumerate(ordered):
+        dc = dates[c["id"]]
+        for h in ordered[:idx]:
+            dh = dates[h["id"]]
+            if dc and dh:
+                gap_h = abs((dc - dh).total_seconds()) / 3600.0
+                if gap_h > LLM_WINDOW_H:
+                    continue
+            else:
+                gap_h = 0.0
+            if c.get("source") and c.get("source") == h.get("source"):
+                continue  # один и тот же источник редко публикует перефраз самого себя как дубль
+            pair = (c["id"], h["id"]) if c["id"] <= h["id"] else (h["id"], c["id"])
+            if pair in seen_keys or dedup_for(c["id"], h["id"]) is not None:
+                continue
+            if _conflict(c, h, sigs[c["id"]], sigs[h["id"]]) or _countries_conflict(c, h):
+                continue
+            common_facs = facs[c["id"]] & facs[h["id"]]
+            if not common_facs:
+                continue
+            j = _jacc(sigs[c["id"]], sigs[h["id"]])
+            common_nums = bool(nums[c["id"]] & nums[h["id"]])
+            sim = cached_similarity(c, h)
+            in_vec_band = sim is not None and SEMANTIC_BORDERLINE <= sim < SEMANTIC_SAME
+            in_lex_band = (sim is None and LEXICAL_LLM_MIN <= j < LEXICAL_SAME) or (
+                sim is None and j >= LEXICAL_SEMANTIC and common_nums
+            )
+            if not (in_vec_band or in_lex_band):
+                continue
+            seen_keys.add(pair)
+            priority = (sim if sim is not None else 0.72 + j * 0.4) + (0.04 if common_nums else 0.0)
+            candidates.append((
+                priority,
+                c,
+                h,
+                {"jaccard": round(j, 3), "cosine": round(sim, 3) if sim is not None else None,
+                 "gap_hours": round(gap_h, 1), "factors": sorted(common_facs)},
+            ))
+    candidates.sort(key=lambda item: -item[0])
+    return [(c, h, meta) for _, c, h, meta in candidates[:limit]]
 
 
 def cluster(cards: list[dict]) -> None:
