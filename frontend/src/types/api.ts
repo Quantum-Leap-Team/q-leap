@@ -609,58 +609,6 @@ export interface PeriodBriefResponse {
   };
 }
 
-export interface DigestResponse {
-  company_id: string;
-  period: "day" | "week" | string;
-  role: string;
-  role_label: string;
-  focus: string;
-  quiet: boolean;
-  counts: Record<string, number>;
-  top: Array<{
-    event_id: string;
-    title: string;
-    impact: string;
-    published: string;
-    demo?: boolean;
-    why?: string;
-  }>;
-  stories: Array<{
-    event_id: string;
-    title: string;
-    sources: string[];
-  }>;
-  dates: Array<{
-    event_id: string;
-    date: string;
-    days: number;
-    title: string;
-  }>;
-  bank_revisions: Array<{
-    topic: string;
-    quote: string;
-    title: string;
-    date: string;
-  }>;
-}
-
-export interface ForecastsResponse {
-  company_id: string;
-  topics: Array<{
-    factor?: string;
-    label: string;
-    short?: string;
-    direction?: string;
-    views: Array<{
-      date: string;
-      title: string;
-      quote: string;
-      changed?: boolean;
-      stale?: boolean;
-    }>;
-  }>;
-}
-
 export interface CalendarEventItem {
   date: string;
   kind: "cbr" | "norm" | "task" | "remind" | string;

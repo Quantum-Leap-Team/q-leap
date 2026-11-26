@@ -1397,78 +1397,7 @@ textarea::placeholder {
   margin: 4px 6px;
 }
 
-/* ============================== SEARCH & CITATIONS ============================== */
-.searchbar {
-  display: flex;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-3);
-  align-items: flex-start;
-}
-
-.searchbar .alfa-input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.searchbar textarea.alfa-input {
-  height: auto;
-  min-height: 64px;
-  padding: var(--sp-3);
-  resize: vertical;
-}
-
-.results {
-  display: grid;
-  gap: var(--sp-3);
-}
-
-.result {
-  padding: var(--sp-4) var(--sp-5);
-}
-
-.result__top {
-  display: flex;
-  gap: var(--sp-2);
-  align-items: center;
-  flex-wrap: wrap;
-  margin-bottom: 6px;
-}
-
-.result__title {
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.result__title a {
-  text-decoration: none;
-}
-
-.result__title a:hover {
-  color: var(--red);
-}
-
-.result__snippet {
-  margin-top: 4px;
-  color: var(--ink-2);
-  line-height: 1.55;
-}
-
-.result__foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: var(--sp-3);
-  margin-top: var(--sp-3);
-}
-
-.result__actions {
-  display: flex;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-
+/* ============================== BANNERS & CITATIONS ============================== */
 .banner {
   display: flex;
   gap: var(--sp-3);
@@ -5472,7 +5401,7 @@ td.bad { color: var(--red); font-weight: 600; }
   padding-top: 0;
 }
 
-/* ============================== TRUST, IMPACT MAP, WHAT-IF & KANBAN ============================== */
+/* ============================== TRUST & KANBAN ============================== */
 .trust {
   display: inline-flex;
   align-items: center;
@@ -5521,119 +5450,6 @@ td.bad { color: var(--red); font-weight: 600; }
   margin: -2px 0 4px;
   font-size: 12px;
   color: var(--ink-3);
-}
-
-.imap__wrap {
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) auto minmax(0, 3fr);
-  gap: 8px;
-  align-items: stretch;
-}
-
-.imap__wrap > .imap__node--event {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.imap__grid {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-}
-
-.imap__row {
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) auto minmax(0, 1.4fr) auto minmax(0, 0.8fr);
-  gap: 8px;
-  align-items: stretch;
-}
-
-.imap__node {
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  font-size: 13px;
-  line-height: 1.35;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.imap__node small {
-  display: block;
-  font-size: 11px;
-  color: var(--ink-3);
-  margin-bottom: 2px;
-}
-
-.imap__node--event {
-  background: var(--fill);
-  font-weight: 700;
-}
-
-.imap__node--risk,
-.imap__node--mixed {
-  background: var(--red-tint);
-  color: var(--red-hover);
-  border-color: color-mix(in srgb, var(--red) 25%, transparent);
-  font-weight: 700;
-}
-
-.imap__node--opportunity {
-  background: var(--green-tint);
-  color: var(--green);
-  border-color: color-mix(in srgb, var(--green) 25%, transparent);
-  font-weight: 700;
-}
-
-.imap__arr {
-  align-self: center;
-  color: var(--ink-3);
-  font-weight: 700;
-}
-
-.whatif__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--sp-3) var(--sp-5);
-}
-
-.whatif__grid label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.whatif__grid input[type=range] {
-  accent-color: var(--red);
-}
-
-.whatif__out {
-  display: grid;
-  gap: 6px;
-  margin: var(--sp-4) 0 var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-
-.whatif__out div {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  font-size: 14px;
-}
-
-.whatif__total {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-  margin-top: 2px;
-  font-weight: 800;
 }
 
 .kanban {
@@ -6079,51 +5895,7 @@ td.bad { color: var(--red); font-weight: 600; }
   color: var(--ink-3);
 }
 
-/* ============================== DIGEST, FORECASTS, BUDGET & CALENDAR GRID ============================== */
-.fc__head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
-  margin-bottom: var(--sp-2);
-}
-
-.fc__view {
-  padding: var(--sp-2) 0 var(--sp-2) var(--sp-3);
-  border-left: 3px solid var(--red);
-  margin-bottom: var(--sp-3);
-}
-
-.fc__view--old {
-  border-left-color: var(--line);
-  opacity: 0.85;
-}
-
-.fc__view p {
-  margin-top: 4px;
-  line-height: 1.55;
-}
-
-.fc__meta {
-  display: flex;
-  gap: var(--sp-2);
-  align-items: baseline;
-  flex-wrap: wrap;
-  font-size: 13px;
-}
-
-.fc__chg {
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--amber-tint);
-  color: var(--amber);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 18px;
-}
-
+/* ============================== BUDGET & CALENDAR GRID ============================== */
 .budget__bar {
   height: 10px;
   border-radius: 5px;
@@ -6459,159 +6231,6 @@ td.bad { color: var(--red); font-weight: 600; }
   text-transform: uppercase;
   color: var(--ink-3);
   margin-bottom: 4px;
-}
-
-.dg {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: var(--sp-5);
-  align-items: start;
-}
-
-.dg-main__h {
-  font-size: 24px;
-  margin: 2px 0 var(--sp-3);
-}
-
-.dg-main__h .muted {
-  font-size: 14px;
-  font-weight: 400;
-}
-
-.dg-lead {
-  font-size: 15px;
-  line-height: 1.55;
-  margin: var(--sp-3) 0 var(--sp-4);
-}
-
-.dg-donut {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-5);
-  flex-wrap: wrap;
-}
-
-.dg-donut__n {
-  font-size: 24px;
-  font-weight: 800;
-  fill: var(--ink);
-}
-
-.dg-donut__l {
-  font-size: 10px;
-  fill: var(--ink-3);
-}
-
-.dg-legend {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-  font-size: 14px;
-}
-
-.dg-legend i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  margin-right: 8px;
-}
-
-.dg-list {
-  list-style: none;
-  padding: 0;
-  margin: 4px 0 var(--sp-4);
-  display: grid;
-  gap: 8px;
-}
-
-.dg-list li {
-  background: var(--fill);
-  border-radius: 12px;
-  padding: 10px 14px;
-  line-height: 1.45;
-}
-
-.dg-list a {
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.dg-list a:hover b {
-  text-decoration: underline;
-}
-
-.dg-side {
-  display: grid;
-  gap: var(--sp-4);
-  align-content: start;
-}
-
-.dg-side .panel {
-  margin: 0;
-}
-
-.dg-nums {
-  border-radius: 22px;
-  padding: var(--sp-5);
-  color: #fff;
-  background: radial-gradient(420px 220px at 100% 0%, rgba(239, 49, 36, 0.35), transparent 65%), #0b0d12;
-  box-shadow: var(--shadow-card);
-}
-
-.dg-nums .eyebrow {
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.dn-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: var(--sp-3);
-}
-
-.dn {
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 12px;
-  padding: 12px;
-  display: grid;
-  gap: 2px;
-}
-
-.dn b {
-  font-size: 26px;
-  line-height: 1.1;
-}
-
-.dn span {
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.dn--risk b { color: #ff6b5f; }
-.dn--opp b { color: #7fd36b; }
-
-.dg-nums__f {
-  margin-top: var(--sp-3);
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.dg-pdf {
-  display: flex;
-  gap: var(--sp-4);
-  align-items: center;
-}
-
-.dg-pdf__ico {
-  font-size: 40px;
-  flex: none;
-}
-
-.dg-pdf p {
-  margin: 4px 0 8px;
 }
 
 .sc-list {
@@ -7326,17 +6945,6 @@ img, svg, canvas { max-width: 100%; }
 .story-tl__link:hover {
   color: var(--red);
   text-decoration: underline;
-}
-
-.story-tl__score {
-  flex: none;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ink-3);
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--surface);
-  border: 1px solid var(--line);
 }
 
 /* Radar right-sidebar setup widget */
@@ -9571,8 +9179,6 @@ img, svg, canvas { max-width: 100%; }
   .hist-select, .hist-bar__filters .btn { width: 100%; }
   .wi-cta { flex-direction: column; align-items: stretch; }
   .wi-cta .btn { width: 100%; }
-  .dg-pdf { flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
-  .dg-pdf .btn { width: 100%; }
   .ins-hero__actions .btn, .page-head__btns .btn, .req-btns .btn { flex: 1 1 auto; }
   .kpis { grid-template-columns: minmax(0, 1fr); }
 }

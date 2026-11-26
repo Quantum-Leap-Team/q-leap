@@ -15,6 +15,7 @@ FastAPI/FAISS/LLM.
 
 from __future__ import annotations
 
+import logging
 import os
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -24,6 +25,8 @@ from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
+
+logger = logging.getLogger("qleap.core.data")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
@@ -124,7 +127,7 @@ def _read_profiles() -> tuple[pd.DataFrame, str]:
         try:
             return pd.read_parquet(PROFILES_PARQUET), str(PROFILES_PARQUET)
         except Exception as exc:  # нет pyarrow — падаем на JSON-выборку
-            print(f"[data] parquet недоступен ({exc}); использую JSON-выборку")
+            logger.warning("parquet недоступен (%s); использую JSON-выборку", exc)
     if PROFILES_JSON.exists():
         return pd.read_json(PROFILES_JSON), str(PROFILES_JSON)
     raise FileNotFoundError(
@@ -284,7 +287,7 @@ def get_store() -> DataStore:
             suppliers, customers = _build_graph_from_raw(raw)
             graph_source = f"raw:{raw.name}"
         except Exception as exc:
-            print(f"[data] Не удалось прочитать {raw}: {exc}")
+            logger.warning("Не удалось прочитать %s: %s", raw, exc)
     if not suppliers:
         suppliers, customers = _build_graph_from_profiles(df)
 
@@ -297,6 +300,11 @@ def get_store() -> DataStore:
     store = DataStore(profiles=df, source=source, suppliers=suppliers,
                       customers=customers, graph_source=graph_source,
                       groups=dict(groups))
-    print(f"[data] Профили: {len(df):,} ({source}); граф: {graph_source}; "
-          f"крупный бизнес (>15 млрд, с учётом группы): {int(df['is_large_business'].sum()):,}")
+    logger.info(
+        "Профили: %s (%s); граф: %s; крупный бизнес (>15 млрд, с учётом группы): %s",
+        f"{len(df):,}",
+        source,
+        graph_source,
+        f"{int(df['is_large_business'].sum()):,}",
+    )
     return store

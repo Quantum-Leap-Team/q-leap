@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import tempfile
-import threading
 import unittest
 import warnings
 from concurrent.futures import ThreadPoolExecutor
@@ -111,6 +110,31 @@ class ArchitectureTests(unittest.TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.headers.get("X-Request-ID"), "audit-req-42")
             self.assertIn("X-Process-Time-Ms", r.headers)
+
+    def test_audit_tail_skips_corrupted_jsonl_and_auth_secret_persists(self):
+        """_audit_tail устойчив к битым строкам JSONL, а .auth_secret сохраняет токены между перезапусками."""
+        from backend.src.api.routes.v2 import quality as api_quality
+        from backend.src.core import users as core_users
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audit_file = root / "tool_calls.jsonl"
+            audit_file.write_text(
+                '{"tool": "first", "ms": 5}\n'
+                '{truncated_json_line\n'
+                '{"tool": "second", "ms": 12}\n',
+                encoding="utf-8",
+            )
+            with patch.object(api_quality, "AUDIT_FILE", audit_file):
+                tail = api_quality._audit_tail(10)
+            self.assertEqual([x["tool"] for x in tail], ["second", "first"])
+
+            with patch.object(core_users, "RUNTIME_DIR", root), \
+                    patch.dict("os.environ", {"QLEAP_SECRET": ""}):
+                s1 = core_users._load_or_create_secret()
+                s2 = core_users._load_or_create_secret()
+            self.assertEqual(s1, s2)
+            self.assertGreaterEqual(len(s1), 32)
 
 
 if __name__ == "__main__":

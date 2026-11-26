@@ -41,11 +41,11 @@ import {
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import {
-  ChatLogEntry,
-  ChatThread,
+  type ChatLogEntry,
+  type ChatThread,
   loadChatThreads,
   saveChatThreads,
-} from "../components/Modals/FloatingChatAndTour";
+} from "../utils/chatStorage";
 import {
   AiDisclaimer,
   getRefInfo,

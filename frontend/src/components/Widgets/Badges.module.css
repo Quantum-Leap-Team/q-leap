@@ -3,18 +3,6 @@
   letter-spacing: 0.01em;
 }
 
-.scorePill {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 1px;
-  font-variant-numeric: tabular-nums;
-  transition: transform 0.15s ease;
-}
-
-.scorePill:hover {
-  transform: translateY(-1px);
-}
-
 .tooltipBox {
   position: absolute;
   bottom: calc(100% + 8px);

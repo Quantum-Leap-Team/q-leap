@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
-from ..core.text_utils import NUM_RE, extract_canonical_numbers
+from ..core.text_utils import extract_canonical_numbers
 
 # разделы, где неподтверждённое число — ошибка; в «Что сделать» числа — это параметры шагов, а не факты
 FACT_SECTIONS = ("what_happened", "bank_view", "why_it_matters", "consequences")

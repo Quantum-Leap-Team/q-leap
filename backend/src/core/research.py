@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import threading
@@ -33,6 +34,8 @@ import numpy as np
 
 from .data import DATA_DIR
 from .taxonomy import FACTOR_PATTERNS
+
+logger = logging.getLogger("qleap.core.research")
 
 CMI_DIR = DATA_DIR / "cmi_text"
 CACHE_DIR = DATA_DIR / "vector_index"
@@ -230,7 +233,7 @@ class ResearchIndex:
             self._embed = embed_texts
             self._dense_state = "ready"
         except Exception as exc:
-            print(f"[research] dense-поиск недоступен: {exc}")
+            logger.warning("dense-поиск недоступен: %s", exc)
             self._dense_state = "unavailable"
 
     @property
@@ -253,7 +256,7 @@ class ResearchIndex:
                     raise ValueError("в эмбеддингах есть NaN/inf")
                 rankings.append(np.argsort(-dense_scores))
             except Exception as exc:  # модель недоступна — работаем на BM25
-                print(f"[research] dense-поиск отключён: {exc}")
+                logger.warning("dense-поиск отключён: %s", exc)
                 self._dense_state = "unavailable"
                 dense_scores = None
         fused = np.zeros(len(self.chunks))

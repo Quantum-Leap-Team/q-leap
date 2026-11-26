@@ -21,9 +21,8 @@ import type { UserCompanyBrief } from "../types/api";
 import { short } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import {
-  ChatBox,
-  ChatFolder,
-  ChatThread,
+  type ChatFolder,
+  type ChatThread,
   createChatFolder,
   createChatThread,
   deleteChatFolder,
@@ -34,7 +33,8 @@ import {
   renameChatFolder,
   renameChatThread,
   updateChatThreadCompany,
-} from "../components/Modals/FloatingChatAndTour";
+} from "../utils/chatStorage";
+import { ChatBox } from "../components/Modals/FloatingChatAndTour";
 
 export const ChatPage: React.FC = () => {
   const me = useAppStore((s) => s.me);
