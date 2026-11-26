@@ -1,5 +1,6 @@
 import io
 import os
+import pathlib
 import time
 import unittest
 from contextlib import redirect_stdout
@@ -12,7 +13,7 @@ helpers.setup_env()
 from fastapi.testclient import TestClient
 
 from backend.src.agent import triage
-from backend.src.api import main
+from backend.src.api import lifespan, main, system
 from backend.src.api.routes.v2 import deps
 from backend.src.core import news_service
 from backend.src.core.data import get_store
@@ -37,11 +38,20 @@ class ReadyTests(unittest.TestCase):
 
     def test_db_down_is_not_ready(self):
         main.app.state.warmed_up = True
-        with mock.patch.object(main, "engine", side_effect=RuntimeError("нет базы")), \
+        with mock.patch.object(system, "engine", side_effect=RuntimeError("нет базы")), \
                 self.assertLogs("qleap.api", "WARNING"):
             r = self.client.get("/ready")
         self.assertEqual(r.status_code, 503)
         self.assertEqual(r.json()["problems"], {"db": "недоступна"})
+
+    def test_db_down_warning_has_no_traceback(self):
+        main.app.state.warmed_up = True
+        with mock.patch.object(system, "engine", side_effect=RuntimeError("нет базы")), \
+                self.assertLogs("qleap.api", "WARNING") as logs:
+            self.client.get("/ready")
+        record = next(r for r in logs.records if r.levelname == "WARNING")
+        self.assertIn("нет базы", record.getMessage())
+        self.assertIsNone(record.exc_info)
 
     def test_health_is_liveness_only(self):
         main.app.state.warmed_up = False
@@ -50,9 +60,19 @@ class ReadyTests(unittest.TestCase):
     def test_warmup_failure_is_logged_not_printed(self):
         with mock.patch("backend.src.core.data.get_store", side_effect=RuntimeError("нет профилей")), \
                 self.assertLogs("qleap.api", "ERROR") as logs, redirect_stdout(io.StringIO()) as out:
-            self.assertFalse(main._warmup())
+            self.assertFalse(lifespan._warmup())
         self.assertEqual(str(logs.records[0].exc_info[1]), "нет профилей")
         self.assertEqual(out.getvalue(), "")
+
+    def test_missing_frontend_is_503_not_200(self):
+        nowhere = pathlib.Path(os.environ["QLEAP_RUNTIME_DIR"]) / "no_frontend"
+        with mock.patch.object(system, "FRONTEND_DIR", nowhere), \
+                mock.patch.object(system, "DIST_DIR", nowhere), \
+                self.assertLogs("qleap.api", "ERROR") as logs:
+            response = system._page("index.html")
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("не собран", response.body.decode("utf-8"))
+        self.assertIn("frontend", logs.records[0].getMessage())
 
 
 class AccessScopeTests(unittest.TestCase):
@@ -100,21 +120,76 @@ class BackgroundStopTests(unittest.TestCase):
         self.assertFalse(thread.is_alive())
         run.assert_called_once()
 
+    def test_research_dense_thread_stops(self):
+        from backend.src.core import research
+        with mock.patch.dict(os.environ, {"QLEAP_DENSE": "1"}), \
+                mock.patch.object(research.ResearchIndex, "_build_dense", lambda self: time.sleep(0.2)):
+            index = research.ResearchIndex()
+            self.assertFalse(index._ensure_dense())  # расчёт ушёл в фон
+            self.assertIsNotNone(index._dense_thread)
+            self.assertTrue(index.shutdown(timeout=3))
+        self.assertFalse(index._dense_thread.is_alive())
+
+    def test_research_shutdown_without_start_is_noop(self):
+        from backend.src.core import research
+        self.assertTrue(research.ResearchIndex().shutdown())
+
     def test_stop_without_start_is_noop(self):
         self.assertTrue(news_service.stop_auto_refresh())
         self.assertTrue(triage.stop_background())
 
 
+class UnhandledErrorTests(unittest.TestCase):
+    """Необработанное исключение: стандартная обработка (ServerErrorMiddleware) + единый JSON 500."""
+
+    def test_unhandled_exception_is_json_500_with_request_id(self):
+        async def _boom():
+            raise RuntimeError("тест: необработанное исключение")
+
+        routes_before = list(main.app.router.routes)
+        main.app.add_api_route("/api/v2/_test_boom", _boom, methods=["GET"], include_in_schema=False)
+
+        def _remove_test_route():
+            main.app.router.routes[:] = routes_before
+
+        self.addCleanup(_remove_test_route)
+        client = TestClient(main.app, raise_server_exceptions=False)
+        with self.assertLogs("qleap.api.http", level="INFO") as logs:
+            r = client.get("/api/v2/_test_boom")
+        self.assertEqual(r.status_code, 500)
+        body = r.json()
+        self.assertEqual(body["detail"], "Внутренняя ошибка сервера")
+        self.assertRegex(body["request_id"], r"^[0-9a-f]{12}$")
+        self.assertEqual(r.headers["x-request-id"], body["request_id"])
+        self.assertIn("x-process-time-ms", r.headers)
+        # завершённые исключением запросы логируются в том же формате, что и успешные
+        logged = " ".join(rec.getMessage() for rec in logs.records)
+        self.assertIn("http_request", logged)
+        self.assertIn("status=500", logged)
+        self.assertIn("http_unhandled_error", logged)
+
+
 class LifespanShutdownTests(unittest.TestCase):
     def test_background_threads_stopped_and_pool_closed(self):
-        with mock.patch.object(main, "_warmup", return_value=True), \
-                mock.patch.object(main, "_stop_background_threads", return_value=True) as stop_threads, \
-                mock.patch.object(main.ThreadPoolExecutor, "shutdown", autospec=True) as shutdown:
+        with mock.patch.object(lifespan, "_warmup", return_value=True), \
+                mock.patch.object(lifespan, "_stop_background_threads", return_value=True) as stop_threads, \
+                mock.patch.object(lifespan.ThreadPoolExecutor, "shutdown", autospec=True) as shutdown:
             with TestClient(main.app) as client:
                 self.assertEqual(client.get("/ready").status_code, 200)
             self.assertFalse(main.app.state.warmed_up)
         stop_threads.assert_called_once()
         self.assertEqual(shutdown.call_args_list[0].kwargs, {"wait": False, "cancel_futures": True})
+
+    def test_shutdown_stops_research_dense_thread(self):
+        from backend.src.core import research
+        with mock.patch.dict(os.environ, {"QLEAP_DENSE": "1"}), \
+                mock.patch.object(research.ResearchIndex, "_build_dense", lambda self: time.sleep(0.2)), \
+                mock.patch.object(research, "get_research") as get:
+            index = research.ResearchIndex()
+            get.return_value = index
+            index._ensure_dense()
+            self.assertTrue(lifespan._stop_background_threads())
+        self.assertFalse(index._dense_thread.is_alive())
 
 
 if __name__ == "__main__":

@@ -168,6 +168,8 @@ class ResearchIndex:
         self.bm25 = BM25([_tokens(f"{c.title} {c.text}") for c in self.chunks])
         self._dense: Optional[np.ndarray] = None
         self._dense_state = "not_loaded"
+        self._dense_thread: Optional[threading.Thread] = None
+        self._dense_stop = threading.Event()
 
     # -------------------------------------------------------------- dense
     def _ensure_dense(self) -> bool:
@@ -180,7 +182,9 @@ class ResearchIndex:
             return False
         # векторы отчётов считаются в фоне: запрос не ждёт модель, пока идёт расчёт — поиск BM25
         self._dense_state = "loading"
-        threading.Thread(target=self._build_dense, daemon=True).start()
+        self._dense_stop.clear()
+        self._dense_thread = threading.Thread(target=self._build_dense, daemon=True, name="research-dense")
+        self._dense_thread.start()
         return False
 
     def _build_dense(self) -> None:
@@ -199,6 +203,10 @@ class ResearchIndex:
                     cache.unlink()
                     self._dense = None
             if self._dense is None:
+                if self._dense_stop.is_set():
+                    # приложение останавливается: тяжёлый расчёт не начинаем, повторим при следующем старте
+                    self._dense_state = "not_loaded"
+                    return
                 self._dense = np.array(embed_texts(texts, batch_size=16, show_progress=False), dtype=np.float32)
                 CACHE_DIR.mkdir(parents=True, exist_ok=True)
                 np.save(cache, self._dense)
@@ -207,6 +215,15 @@ class ResearchIndex:
         except Exception as exc:
             logger.warning("dense-поиск недоступен: %s", exc)
             self._dense_state = "unavailable"
+
+    def shutdown(self, timeout: float = 5.0) -> bool:
+        """Остановить фоновый расчёт dense-индекса (вызывается при остановке приложения)."""
+        self._dense_stop.set()
+        thread = self._dense_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout)
+            return not thread.is_alive()
+        return True
 
     @property
     def mode(self) -> str:
