@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,11 +27,7 @@ from .routes import v2
 _CFG = get_settings()
 PROJECT_ROOT = _CFG.project_root
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
-STATIC_DIR = (
-    FRONTEND_DIR / "dist"
-    if (FRONTEND_DIR / "dist" / "index.html").exists()
-    else FRONTEND_DIR
-)
+DIST_DIR = FRONTEND_DIR / "dist"
 THREAD_POOL = _CFG.thread_pool
 SHUTDOWN_TIMEOUT = _CFG.shutdown_timeout_sec
 READY_DB_TIMEOUT = _CFG.ready_db_timeout_sec
@@ -185,19 +179,12 @@ async def index():
 
 
 def _page(name: str) -> HTMLResponse:
-    dist_path = FRONTEND_DIR / "dist" / name
-    path = dist_path if dist_path.exists() else (STATIC_DIR / name)
+    dist_path = DIST_DIR / name
+    path = dist_path if dist_path.exists() else (FRONTEND_DIR / name)
     if not path.exists():
         return HTMLResponse(f"<h1>Backend OK</h1><p>Static {name} не найден.</p>", status_code=200)
-    html = path.read_text(encoding="utf-8")
-    js_dir = path.parent / "js"
-    for asset in ["styles.css", *(f"js/{p.name}" for p in sorted(js_dir.glob("*.js")) if js_dir.exists())]:
-        f = path.parent / asset
-        if f.exists():
-            html = html.replace(f"/static/{asset}", f"/static/{asset}?v={int(f.stat().st_mtime)}")
-    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(path.read_text(encoding="utf-8"), headers={"Cache-Control": "no-cache"})
 
 
-# Статика (CSS/JS).
-if STATIC_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+# Статика production-бандла Vite (check_dir=False позволяет запускать тесты и сервер до сборки фронтенда).
+app.mount("/static", StaticFiles(directory=str(DIST_DIR), check_dir=False), name="static")

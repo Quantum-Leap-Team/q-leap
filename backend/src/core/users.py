@@ -15,13 +15,37 @@ import secrets
 from typing import Optional
 
 from .companies import group_companies, pick_demo_companies
-from .data import get_store
+from .data import RUNTIME_DIR, get_store
 from .taxonomy import ROLE_LENSES
 
 DEMO_PASSWORD = os.environ.get("QLEAP_DEMO_PASSWORD", "alfa2026")
 DEFAULT_LOGIN = "ivanov"
 DEMO_ROLE = "cfo"
-_SECRET = (os.environ.get("QLEAP_SECRET") or secrets.token_hex(16)).encode()
+
+
+def _load_or_create_secret() -> bytes:
+    env_secret = os.environ.get("QLEAP_SECRET", "").strip()
+    if env_secret:
+        return env_secret.encode("utf-8")
+    secret_file = RUNTIME_DIR / ".auth_secret"
+    try:
+        if secret_file.exists():
+            raw = secret_file.read_text(encoding="utf-8").strip()
+            if len(raw) >= 32:
+                return raw.encode("utf-8")
+        secret_file.parent.mkdir(parents=True, exist_ok=True)
+        generated = secrets.token_hex(32)
+        secret_file.write_text(generated, encoding="utf-8")
+        try:
+            secret_file.chmod(0o600)
+        except OSError:
+            pass
+        return generated.encode("utf-8")
+    except OSError:
+        return secrets.token_hex(32).encode("utf-8")
+
+
+_SECRET = _load_or_create_secret()
 
 USER_SPECS = [
     # логин, ФИО, роль по умолчанию, какие компании видит

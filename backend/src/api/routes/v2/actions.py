@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from ....core import actions as acts
 from ....core.news_service import event_title
-from .deps import check_company, current_user, visible_companies
+from .deps import check_company, current_user, in_thread, visible_companies
 
 router = APIRouter()
 
@@ -39,9 +39,10 @@ async def list_tasks():
 @router.post("/tasks")
 async def create_task(body: TaskIn):
     check_company(body.company_id)
+    ev_title = await in_thread(event_title, body.event_id) if body.event_id else ""
     task, dup = await acts.add_task(body.company_id, body.text.strip(), owner=body.owner.strip(),
                               due=body.due or acts.default_due(body.priority), event_id=body.event_id or "",
-                              event_title=event_title(body.event_id), insight_id=body.insight_id or "",
+                              event_title=ev_title, insight_id=body.insight_id or "",
                               created_by=current_user()["login"])
     return {"task": task, "duplicate": dup}
 
@@ -112,8 +113,9 @@ async def list_requests():
 async def create_request(body: RequestIn):
     """Обращение к менеджеру после разбора. В прототипе сохраняется; в банке уходит в CRM менеджеру клиента."""
     check_company(body.company_id)
+    ev_title = await in_thread(event_title, body.event_id) if body.event_id else ""
     req = await acts.add_request(body.company_id, body.kind, product=body.product.strip(), comment=body.comment.strip(),
-                           event_id=body.event_id or "", event_title=event_title(body.event_id),
+                           event_id=body.event_id or "", event_title=ev_title,
                            created_by=current_user()["login"])
     return {"request": req, "message": "Менеджер свяжется в течение рабочего дня. В демо обращение сохранено со статусом «принято»."}
 

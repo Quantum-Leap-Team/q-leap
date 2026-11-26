@@ -150,7 +150,6 @@ interface AppState {
   histImpact: "all" | "risk" | "opportunity" | "watch";
   histMode: "all" | "llm" | "deterministic";
   histDays: "" | "7" | "30";
-  digestPeriod: "day" | "week";
   pfFilter: "all" | "multi" | "risk";
 
   // Notifications & Background Polling
@@ -213,7 +212,6 @@ interface AppState {
   setHistMode: (m: "all" | "llm" | "deterministic") => void;
   setHistDays: (d: "" | "7" | "30") => void;
   resetHistFilters: () => void;
-  setDigestPeriod: (p: "day" | "week") => void;
   setPfFilter: (f: "all" | "multi" | "risk") => void;
 
   // Notifications & Feed Risks
@@ -354,7 +352,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   histImpact: "all",
   histMode: "all",
   histDays: "",
-  digestPeriod: "week",
   pfFilter: "all",
 
   notes: loadJSON<NotificationNote[]>("qleap.notes", []),
@@ -609,7 +606,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       histMode: "all",
       histDays: "",
     }),
-  setDigestPeriod: (digestPeriod) => set({ digestPeriod }),
   setPfFilter: (pfFilter) => set({ pfFilter }),
 
   addNote: (title, href) => {

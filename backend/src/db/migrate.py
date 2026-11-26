@@ -9,6 +9,7 @@ usage/events.jsonl, feedback/feedback.jsonl). При первом запуске
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from sqlalchemy import func, select, text
 
 from .engine import RUNTIME_DIR, engine, session
 from .models import BankRequest, Feedback, Reminder, Task, UsageEvent
+
+logger = logging.getLogger("qleap.db.migrate")
 
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -87,7 +90,7 @@ async def import_legacy_files() -> None:
         try:
             await _import(model, rows)
         except Exception as exc:
-            print(f"[db] перенос в {model.__tablename__} пропущен: {str(exc)[:300]}")
+            logger.warning("перенос в %s пропущен: %s", model.__tablename__, str(exc)[:300])
 
 
 async def _import(model, rows: list[dict]) -> None:
@@ -100,4 +103,4 @@ async def _import(model, rows: list[dict]) -> None:
         if keep_id and s.bind.dialect.name == "postgresql":  # id перенесены явно — сдвигаем счётчик
             t = model.__tablename__
             await s.execute(text(f"SELECT setval(pg_get_serial_sequence('{t}', 'id'), (SELECT MAX(id) FROM {t}))"))
-    print(f"[db] перенесено из JSON в {model.__tablename__}: {len(rows)}")
+    logger.info("перенесено из JSON в %s: %s", model.__tablename__, len(rows))

@@ -11,6 +11,20 @@ export default defineConfig({
     commonjsOptions: {
       transformMixedEsModules: true,
     },
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "vendor-react": [
+            "react",
+            "react-dom",
+            "react-router-dom",
+            "@tanstack/react-query",
+            "zustand",
+          ],
+          "vendor-ui": ["lucide-react", "@alfalab/core-components/status"],
+        },
+      },
+    },
   },
   server: {
     port: 5173,
