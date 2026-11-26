@@ -28,12 +28,13 @@ logger = logging.getLogger("qleap.core.triage_store")
 DIR = RUNTIME_DIR / "triage"
 TOPICS_FILE = DIR / "topics.json"
 IMPORTANCE_FILE = DIR / "importance.json"
+DEDUP_FILE = DIR / "dedup_pairs.json"
 NOT_BUSINESS = "not_business"
 LLM_TOPIC_STRENGTH = 0.45  # фактор, который нашла только модель: средняя сила, направление не определено
 MAX_TRIAGE_CACHE = 4000
 
 _lock = threading.Lock()
-_mem: dict[str, Optional[OrderedDict]] = {"topics": None, "importance": None}
+_mem: dict[str, Optional[OrderedDict]] = {"topics": None, "importance": None, "dedup": None}
 
 
 def _load(name: str, path: Path) -> OrderedDict:
@@ -107,7 +108,26 @@ def save_importance(company_id: str, event_id: str, result: dict) -> None:
     _save("importance", IMPORTANCE_FILE, {f"{company_id}|{event_id}": result})
 
 
+# ---------------------------------------------------------------- склейка пограничных дублей (LLM)
+def dedup_pair_key(id_a: str, id_b: str) -> str:
+    return f"{id_a}|{id_b}" if id_a <= id_b else f"{id_b}|{id_a}"
+
+
+def dedup_for(id_a: str, id_b: str) -> Optional[dict]:
+    return _load("dedup", DEDUP_FILE).get(dedup_pair_key(id_a, id_b))
+
+
+def save_dedup_pairs(results: dict[str, dict]) -> None:
+    """Сохранить вердикты склейки пар и перекластеризовать кеш событий, если нашлись дубли."""
+    if not results:
+        return
+    _save("dedup", DEDUP_FILE, results)
+    if any(isinstance(v, dict) and v.get("same_event") and not v.get("rejected") for v in results.values()):
+        from .news_service import recluster
+        recluster()
+
+
 def reset_memory() -> None:
     """Перечитать файлы при следующем обращении (тесты, смена RUNTIME_DIR)."""
     with _lock:
-        _mem.update(topics=None, importance=None)
+        _mem.update(topics=None, importance=None, dedup=None)

@@ -242,6 +242,29 @@ def invalidate() -> None:
         _cache.clear()
 
 
+def recluster() -> int:
+    """Перекластеризовать уже загруженные в память события без чтения диска (после досчёта BGE-M3 или вердиктов LLM)."""
+    changed = False
+    merged = 0
+    with _lock:
+        if not _cache:
+            return 0
+        cards = list(_cache.values())
+        before = {c["id"]: c.get("duplicate_of") for c in cards}
+        from .dedup import cluster
+        cluster(cards)
+        after = {c["id"]: c.get("duplicate_of") for c in cards}
+        changed = before != after
+        merged = sum(1 for v in after.values() if v)
+    if changed:
+        try:
+            from .feed import invalidate_portfolio_cache
+            invalidate_portfolio_cache()
+        except Exception:
+            pass
+    return merged
+
+
 def get_event(eid: str) -> Optional[dict]:
     all_events()
     return _cache.get(eid) or _user_events.get(eid) or _live_events.get(eid)
