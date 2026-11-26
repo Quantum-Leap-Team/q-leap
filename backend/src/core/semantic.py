@@ -37,7 +37,7 @@ logger = logging.getLogger("qleap.core.semantic")
 
 ENABLED = os.environ.get("QLEAP_SEMANTIC", "1") != "0"
 MIN_POOL = 12  # на малом наборе статистика по пулу ненадёжна
-CACHE_DIR: Path = DATA_DIR / "index_cache"
+CACHE_DIR: Path = DATA_DIR / "vector_index"
 
 # Пороги семантического матчинга по матрице 546 ОКВЭД и прототипам факторов
 OKVED_Z_MIN = 3.2          # минимум стандартных отклонений над средним по 546 кодам ОКВЭД

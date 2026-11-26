@@ -230,7 +230,7 @@ data/news_cache/
 
 # Рантайм Q-Leap (инсайты, аудит, обратная связь) и кеши
 data/runtime/
-data/vector_index/research_*.npy
+data/vector_index/*.npy
 data/index_cache/*.npy
 
 # Frontend Node modules

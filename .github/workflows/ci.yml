@@ -70,7 +70,7 @@ jobs:
             --exclude .git --exclude .env --exclude ci_runtime \
             --exclude .npm-preheat \
             --exclude data/runtime --exclude data/news_cache --exclude data/vector_index \
-            --exclude data/llm_cache --exclude data/news_archive \
+            --exclude data/index_cache --exclude data/llm_cache --exclude data/news_archive \
             ./ "$APP_DIR/"
           # архив новостей и сохранённые ответы моделей только досеиваем: то, что накоплено на сервере, не затираем
           rsync -az --ignore-existing data/news_archive/ "$APP_DIR/data/news_archive/"
