@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { PeriodBriefResponse } from "../types/api";
 import { useAppStore } from "../store/useAppStore";
-import { PeriodBriefPanel } from "../components/Widgets/DashboardWidgets";
+import { PeriodBriefPanel } from "../components/Widgets/PeriodBriefPanel";
 import { PdfDownloadLink } from "../components/Widgets/PdfDownloadLink";
 
 export const BriefPage: React.FC = () => {

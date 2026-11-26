@@ -1,0 +1,126 @@
+export interface EventFactor {
+  factor?: string;
+  label: string;
+  by_model?: boolean;
+}
+
+export interface EventCard {
+  id: string;
+  title: string;
+  summary?: string;
+  source_tag?: string;
+  link?: string;
+  published: string;
+  is_synthetic?: boolean;
+  kind?: string;
+  trust?: "official" | "agency" | "media" | string;
+  factors?: EventFactor[];
+  effective_dates?: string[];
+  also_reported_by?: Array<{ source_tag: string; title?: string; link?: string }>;
+  triage?: {
+    business_relevant: boolean;
+    evidence: string[];
+  };
+}
+
+export interface RelevanceReason {
+  type:
+    | "factor"
+    | "subsector"
+    | "sector"
+    | "counterparty"
+    | "group"
+    | "region"
+    | "semantic"
+    | string;
+  factor?: string;
+  label?: string;
+  text?: string;
+  value?: number;
+  impact?: string;
+  event_signal?: string;
+  channel_kind?: string;
+}
+
+export interface ModelImportance {
+  level: "high" | "medium" | "low" | string;
+  reason: string;
+  evidence: Array<{ quote: string }>;
+}
+
+export interface StoryUpdate {
+  id: string;
+  title: string;
+  published?: string | null;
+  source_tag?: string | null;
+  relevance: number;
+  impact: string;
+}
+
+export interface LivingStory {
+  topic: string;
+  count: number;
+  latest_at?: string | null;
+  delta: string;
+  updates: StoryUpdate[];
+}
+
+export interface ScoredEventItem {
+  event: EventCard;
+  relevance: number;
+  impact: "risk" | "opportunity" | "mixed" | "watch" | "uncertain" | string;
+  priority_level?: "high" | "medium" | "low" | string;
+  priority_justification?: string;
+  diversified?: boolean;
+  why?: string;
+  reasons?: RelevanceReason[];
+  model_importance?: ModelImportance | null;
+  story?: LivingStory | null;
+  saved_at?: string;
+  _lowered?: string;
+}
+
+export interface RiskGaugeData {
+  level: "high" | "mid" | "low" | string;
+  index: number;
+  percentile?: number | null;
+  calibrated?: boolean;
+  events?: number;
+  min_relevance?: number;
+  attention: {
+    threshold: number;
+    risk: number;
+    opportunity: number;
+    watch: number;
+  };
+  contributors?: Array<{
+    factor?: string;
+    label: string;
+    events: number;
+    share?: number;
+  }>;
+}
+
+export interface FeedResponse {
+  company_id: string;
+  period: string;
+  items: ScoredEventItem[];
+  weak_items?: ScoredEventItem[];
+  risk: RiskGaugeData;
+  period_counts: Record<string, number>;
+  sources: Array<{ name: string; count: number }>;
+  selection?: {
+    server_side?: boolean;
+    min_relevance?: number;
+    filtered_weak?: number;
+    filtered_hidden?: number;
+    weak_total?: number;
+    weak_returned?: number;
+    stories_merged?: number;
+  };
+  summary: {
+    merged_duplicates?: number;
+    weak?: number;
+    total_events?: number;
+  };
+}

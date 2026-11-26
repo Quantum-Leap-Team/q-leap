@@ -1,16 +1,9 @@
+import { fetchTasksAndRequests } from "../api/tasks";
 import React, { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { BankRequestRecord, TaskRecord } from "../types/api";
-import {
-  daysTo,
-  fmtDay,
-  OWNER,
-  plural,
-  plusDays,
-  short,
-  unent,
-} from "../utils/format";
+import type { TaskRecord } from "../types/api";
+import { daysTo, fmtDay, OWNER, plural, plusDays, short, unent } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 
 const ACT_COLS: Array<["todo" | "doing" | "done", string]> = [
@@ -41,12 +34,9 @@ export const ActionsPage: React.FC = () => {
   const { data, isLoading } = useQuery({
     queryKey: ["tasks-requests"],
     queryFn: async () => {
-      const [t, r] = await Promise.all([
-        api<{ tasks: TaskRecord[] }>("/api/v2/tasks"),
-        api<{ items: BankRequestRecord[] }>("/api/v2/requests"),
-      ]);
-      setTasksAndRequests(t.tasks, r.items);
-      return { tasks: t.tasks, reqs: r.items };
+      const { tasks, requests } = await fetchTasksAndRequests();
+      setTasksAndRequests(tasks, requests);
+      return { tasks, requests };
     },
   });
 

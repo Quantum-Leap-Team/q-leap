@@ -308,3 +308,9 @@ export function dedupeFacts(
   }
   return out;
 }
+
+export const MODEL_LEVEL: Record<string, string> = {
+  high: "высокая",
+  medium: "средняя",
+  low: "низкая",
+};
