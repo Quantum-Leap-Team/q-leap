@@ -1,0 +1,39 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+import { AppLayout } from "../components/Layout/AppLayout";
+import { HomePage } from "../pages/HomePage";
+import { RadarPage } from "../pages/RadarPage";
+import { PortfolioPage } from "../pages/PortfolioPage";
+import { InsightPage } from "../pages/InsightPage";
+import { BriefPage } from "../pages/BriefPage";
+import { ActionsPage } from "../pages/ActionsPage";
+import { CalendarPage } from "../pages/CalendarPage";
+import { ChatPage } from "../pages/ChatPage";
+import { HistoryPage } from "../pages/HistoryPage";
+import { SourcesPage } from "../pages/SourcesPage";
+import { QualityPage } from "../pages/QualityPage";
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route index element={<Navigate to="/home" replace />} />
+        <Route path="/home" element={<HomePage />} />
+        <Route path="/radar" element={<RadarPage />} />
+        <Route path="/portfolio" element={<PortfolioPage />} />
+        <Route path="/event/:id" element={<InsightPage mode="event" />} />
+        <Route path="/insight/:id" element={<InsightPage mode="insight" />} />
+        <Route path="/brief/:id" element={<BriefPage />} />
+        <Route path="/digest" element={<Navigate to="/radar" replace />} />
+        <Route path="/forecasts" element={<Navigate to="/radar" replace />} />
+        <Route path="/actions" element={<ActionsPage />} />
+        <Route path="/calendar" element={<CalendarPage />} />
+        <Route path="/chat" element={<ChatPage />} />
+        <Route path="/search" element={<Navigate to="/radar" replace />} />
+        <Route path="/history" element={<HistoryPage />} />
+        <Route path="/sources" element={<SourcesPage />} />
+        <Route path="/quality" element={<QualityPage />} />
+        <Route path="*" element={<Navigate to="/home" replace />} />
+      </Route>
+    </Routes>
+  );
+}

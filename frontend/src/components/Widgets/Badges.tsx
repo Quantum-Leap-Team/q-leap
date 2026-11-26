@@ -1,12 +1,9 @@
 import React, { useState } from "react";
 import { Info } from "lucide-react";
 import { Status } from "@alfalab/core-components/status";
-import type {
-  EvidenceRecord,
-  EventCard,
-  ModelImportance,
-} from "../../types/api";
+import type { EvidenceRecord, EventCard, ModelImportance } from "../../types/api";
 import {
+  MODEL_LEVEL,
   bestSentence,
   fmtDay,
   getTrustLevel,
@@ -123,12 +120,6 @@ export const EffectiveDateTag: React.FC<{ event: Partial<EventCard> }> = ({
         : `через ${days} ${plural(days, "день", "дня", "дней")}`}
     </a>
   );
-};
-
-const MODEL_LEVEL: Record<string, string> = {
-  high: "высокая",
-  medium: "средняя",
-  low: "низкая",
 };
 
 export const ModelImportanceChip: React.FC<{

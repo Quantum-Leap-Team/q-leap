@@ -1,0 +1,85 @@
+export interface SourcesResponse {
+  refresh?: {
+    interval_min?: number;
+    last_at?: string;
+    last_error?: string;
+  };
+  live_events: number;
+  merged: number;
+  noise: number;
+  market_events?: number;
+  demo_events: number;
+  items: Array<{
+    id: string;
+    title: string;
+    home?: string;
+    lang: string;
+    trust: "official" | "agency" | "media" | string;
+    enabled: boolean;
+    status: "ok" | "error" | "wait" | "off" | string;
+    error?: string;
+    off_reason?: string;
+    ms?: number;
+    polled_at?: string;
+    last_success_at?: string | null;
+    latest_published?: string | null;
+    fallback?: boolean;
+    received?: number;
+    events: number;
+    merged: number;
+    noise: number;
+    offtopic?: number;
+  }>;
+}
+
+export interface MetricsResponse {
+  insights: number;
+  personalization: {
+    distinct_companies: number;
+  };
+  content_quality: {
+    grounding_ratio_avg: number;
+    bank_view_coverage: number;
+    self_correction_rate: number;
+    critic_issues: Record<string, number>;
+  };
+  ai_components: {
+    latency_sec_avg?: number;
+    cost_rub_avg?: number;
+    cost_rub_total?: number;
+    llm_share?: number;
+  };
+  feedback: {
+    positive_share?: number;
+    total: number;
+  };
+  product?: {
+    days: number;
+    events: number;
+    active_users: number;
+    returning_share?: number;
+    feed_to_insight?: number;
+    median_open_rank?: number;
+    action_rate?: number;
+    bank_requests: number;
+    tasks_done_share?: number;
+    hide_rate?: number;
+    useful_share?: number;
+    pdf_exports: number;
+  };
+  offline_eval?: {
+    "hit@3"?: number;
+    completeness?: number;
+    grounding?: number;
+    bank_view_coverage?: number;
+    top5_overlap?: number;
+  };
+  judges?: {
+    insights: number;
+    generated_at: string;
+    cost_rub: number;
+    axes: Record<string, string>;
+    summary: Record<string, Record<string, number>>;
+    issues: string[];
+  };
+}

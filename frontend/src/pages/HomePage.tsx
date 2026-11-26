@@ -1,9 +1,10 @@
+import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileText, Radar } from "lucide-react";
 import { api } from "../api/client";
-import type { CompanyContextResponse, FeedResponse } from "../types/api";
+import type { FeedResponse } from "../types/api";
 import {
   BRIEF_LABEL,
   fmtDate,
@@ -16,12 +17,10 @@ import {
 import { useAppStore } from "../store/useAppStore";
 import { ImpactTag } from "../components/Widgets/Badges";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
-import {
-  BankStoriesWidget,
-  SectorBenchmarkWidget,
-  TodoAttentionCard,
-  UpcomingDatesWidget,
-} from "../components/Widgets/DashboardWidgets";
+import { BankStoriesWidget } from "../components/Widgets/BankStoriesWidget";
+import { SectorBenchmarkWidget } from "../components/Widgets/SectorBenchmarkWidget";
+import { TodoAttentionCard } from "../components/Widgets/TodoAttentionCard";
+import { UpcomingDatesWidget } from "../components/Widgets/UpcomingDatesWidget";
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
@@ -45,14 +44,7 @@ export const HomePage: React.FC = () => {
       ),
   });
 
-  const { data: ctx, isLoading: ctxLoading } = useQuery({
-    queryKey: ["company-context", companyId, role],
-    enabled: Boolean(companyId),
-    queryFn: () =>
-      api<CompanyContextResponse>(
-        `/api/v2/companies/${encodeURIComponent(companyId)}/context?role=${role}`
-      ),
-  });
+  const { data: ctx, isLoading: ctxLoading } = useCompanyContext(companyId, role);
 
   useEffect(() => {
     if (feed) {
