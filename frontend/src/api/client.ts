@@ -32,6 +32,9 @@ async function request(
   });
 
   if (!response.ok) {
+    if (response.status === 401 && path !== "/api/v2/login") {
+      useAppStore.getState().logout();
+    }
     let detail = `Ошибка ${response.status}`;
     try {
       const errJson = await response.json();
