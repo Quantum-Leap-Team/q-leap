@@ -111,9 +111,11 @@ def warm(events: Optional[list[dict]] = None) -> None:
     if probe is None:
         return
     # «готово» — только когда посчитаны векторы новостей: иначе первый запрос ленты считал бы их сам
-    if events:
-        _ensure_event_vecs(events)
+    added = _ensure_event_vecs(events) if events else 0
     _state["embedder"] = "ready"
+    if added > 0:
+        from .news_service import recluster
+        recluster()
 
 
 def warm_async(events_provider) -> None:
@@ -130,17 +132,18 @@ def _key(text: str) -> str:
     return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
 
 
-def _ensure_event_vecs(events: list[dict]) -> bool:
+def _ensure_event_vecs(events: list[dict]) -> int:
     todo = [(e, _key(event_text(e))) for e in events]
     todo = [(e, k) for e, k in todo if k not in _event_vecs]
-    if todo:
-        vecs = _encode([event_text(e) for e, _ in todo])
-        if vecs is None:
-            return False
-        with _lock:
-            for (_, k), v in zip(todo, vecs):
-                _event_vecs[k] = v
-    return True
+    if not todo:
+        return 0
+    vecs = _encode([event_text(e) for e, _ in todo])
+    if vecs is None:
+        return 0
+    with _lock:
+        for (_, k), v in zip(todo, vecs):
+            _event_vecs[k] = v
+    return len(todo)
 
 
 def cached_similarity(a: dict, b: dict) -> Optional[float]:
@@ -188,7 +191,9 @@ def _encode_missing_async(events: list[dict]) -> None:
 
     def run():
         try:
-            _ensure_event_vecs(events)
+            if _ensure_event_vecs(events) > 0:
+                from .news_service import recluster
+                recluster()
         finally:
             _bg["busy"] = False
     threading.Thread(target=run, daemon=True).start()
