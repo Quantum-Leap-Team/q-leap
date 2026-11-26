@@ -5,7 +5,12 @@ FROM public.ecr.aws/docker/library/node:20-alpine AS frontend-build
 
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --ignore-scripts
+# Кэш пакетов переживает сборки: при обрыве сети докачивается только недостающее;
+# таймауты/ретраи терпят медленный registry.npmjs.org (важно для деплоя из РФ)
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --ignore-scripts \
+      --fetch-timeout=600000 --fetch-retries=5 \
+      --fetch-retry-mintimeout=30000 --fetch-retry-maxtimeout=600000
 
 COPY frontend/ ./
 RUN npm run build
