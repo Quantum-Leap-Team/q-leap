@@ -47,6 +47,23 @@ def _matches_activity(code: object, prefixes: list[str]) -> bool:
     return any(code.startswith(p) for p in prefixes)
 
 
+def _matches_semantic_okved(code: object, semantic_okveds: list[dict]) -> Optional[dict]:
+    """Проверяет попадание кода ОКВЭД компании (или подкода) в топ-5 матрицы 546 ОКВЭД (BGE-M3)."""
+    c = str(code or "").strip()
+    if not c or not semantic_okveds:
+        return None
+    parts = c.split(".")
+    if len(parts[0]) == 1 and parts[0].isdigit():
+        c = "0" + c
+    for item in semantic_okveds:
+        sc = str(item.get("code") or "")
+        if not sc:
+            continue
+        if c == sc or (len(sc) >= 4 and c.startswith(sc + ".")) or (len(c) >= 4 and sc.startswith(c + ".")):
+            return item
+    return None
+
+
 def _impact(polarity: int, direction: float, mixed: bool) -> str:
     if direction == 0:
         return "uncertain"
@@ -95,6 +112,13 @@ def score_event(
     strength = 0
     matched_factors = set()
     business_action = not rejected and evidence.get("business_action", False)
+    sem_okveds = [] if rejected else (event.get("semantic_okveds") or [])
+    sem_okved_hit = (
+        _matches_semantic_okved(code, sem_okveds)
+        if (scope_matches and not rule_match and not name_match and (business_action or evidence.get("title_context")))
+        else None
+    )
+    direct = direct or bool(sem_okved_hit)
 
     for f in event.get("factors", []):
         factor = f["factor"]
@@ -162,6 +186,12 @@ def score_event(
         contribs.append({"type": "subsector", "label": "Ваш вид деятельности", "value": 0.75,
                          "impact": "uncertain", "text": f"Тема новости совпадает с деятельностью из профиля: {comp['okved']}",
                          "evidence": ["MAINOKVED_NAME"]})
+    elif sem_okved_hit:
+        strength = max(strength, 2)
+        contribs.append({"type": "subsector", "label": "Ваш вид деятельности", "value": 0.68,
+                         "impact": "uncertain",
+                         "text": f"Тема новости по смыслу соответствует вашему ОКВЭД {code}: {comp.get('okved')}",
+                         "evidence": ["MAINOKVED_NAME"]})
     focused_sector = (broad_sector and matched_factors - GENERAL_FACTORS
                        or freight_market and matched_factors & {"logistics", "tariffs"})
     if focused_sector:
@@ -178,6 +208,7 @@ def score_event(
             and (
                 (_matches_activity(c.get("okved_code"), prefixes) and (business_action or matched_factors))
                 or matches_activity_name(c.get("okved"), c.get("okved_code"), title, lead, **activity_context)
+                or (business_action and _matches_semantic_okved(c.get("okved_code"), sem_okveds) is not None)
             )
         ]
         if hit:
