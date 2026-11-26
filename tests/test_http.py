@@ -55,6 +55,7 @@ class HttpApiTests(unittest.TestCase):
 
     def test_insight_draft_comes_back_with_six_blocks(self):
         ev = self.get("/feed", params={"company_id": self.uid, "limit": 1, "period": "month"}).json()["items"][0]["event"]
+        tasks_before = self.get("/tasks").json()["tasks"]
         d = self.post("/insights", {"company_id": self.uid, "event_id": ev["id"]}).json()
         for key in ("what_happened", "why_it_matters", "consequences", "actions", "bank_view", "confidence"):
             self.assertIn(key, d)
@@ -62,6 +63,7 @@ class HttpApiTests(unittest.TestCase):
         pdf = self.get(f"/insights/{d['id']}/pdf")
         self.assertEqual(pdf.status_code, 200)
         self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertEqual(self.get("/tasks").json()["tasks"], tasks_before)
 
     def test_task_lifecycle(self):
         t = self.post("/tasks", {"company_id": self.uid, "text": "Проверить ковенанты по кредиту", "priority": "high"}).json()["task"]

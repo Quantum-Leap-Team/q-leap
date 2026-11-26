@@ -69,6 +69,27 @@ class ActionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await acts.delete_task(t["id"], {"U_1"}))
         self.assertFalse(await acts.delete_task(t["id"], {"U_1"}))
 
+    async def test_same_action_text_is_deduplicated_only_for_the_same_event(self):
+        text = "Оценить влияние на бюджет"
+        first, _ = await acts.add_task("U_1", text, event_id="e1", insight_id="i1")
+        second, duplicate = await acts.add_task("U_1", text, event_id="e2")
+        self.assertFalse(duplicate)
+        self.assertNotEqual(first["id"], second["id"])
+
+        repeated, duplicate = await acts.add_task("U_1", text, event_id="e1", insight_id="i2")
+        self.assertTrue(duplicate)
+        self.assertEqual(repeated["id"], first["id"])
+
+        await acts.update_task(first["id"], {"U_1"}, status="doing")
+        await acts.update_task(first["id"], {"U_1"}, status="done")
+        reopened = await acts.update_task(first["id"], {"U_1"}, status="doing")
+        self.assertEqual(reopened["status"], "doing")
+
+        legacy, _ = await acts.add_task("U_1", text, insight_id="i3")
+        linked, duplicate = await acts.add_task("U_1", text, event_id="e3", insight_id="i3")
+        self.assertTrue(duplicate)
+        self.assertEqual(linked["id"], legacy["id"])
+
     async def test_reminder_shows_in_calendar(self):
         from datetime import date, timedelta
         uid = demo_users()[0]["companies"][0]["id"]

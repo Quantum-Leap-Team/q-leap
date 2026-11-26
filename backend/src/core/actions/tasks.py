@@ -1,7 +1,7 @@
 """Действия компаний и разрешённые переходы."""
 from typing import Optional
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 
 from ...db.engine import session
 from ...db.models import Task
@@ -17,12 +17,12 @@ async def list_tasks(companies: Optional[set[str]] = None) -> list[dict]:
 
 async def add_task(company_id: str, text: str, *, owner: str = "", due: str = "", event_id: str = "",
                    event_title: str = "", insight_id: str = "", created_by: str = "") -> tuple[dict, bool]:
-    """Добавляет действие; то же открытое действие по компании второй раз не создаётся (возвращает его)."""
+    """Добавляет действие, если такой шаг ещё не открыт для компании и события."""
     due = normalize_due(due)
     async with session() as s:
         await begin_write(s)
         await lock_company(s, company_id)
-        dup = await _open_duplicate(s, company_id, text)
+        dup = await _open_duplicate(s, company_id, text, event_id=event_id, insight_id=insight_id)
         if dup:
             return _dict(dup), True
         task = Task(company_id=company_id, text=text, owner=owner, due=due, status="todo", event_id=event_id,
@@ -33,8 +33,17 @@ async def add_task(company_id: str, text: str, *, owner: str = "", due: str = ""
         return _dict(task), False
 
 
-async def _open_duplicate(s, company_id, text, exclude_id=None):
+async def _open_duplicate(s, company_id, text, *, event_id, insight_id, exclude_id=None):
     query = select(Task).where(Task.company_id == company_id, Task.text == text, Task.status != "done")
+    if event_id:
+        same_event = Task.event_id == event_id
+        if insight_id:
+            same_event = or_(same_event, and_(Task.event_id == "", Task.insight_id == insight_id))
+        query = query.where(same_event)
+    elif insight_id:
+        query = query.where(Task.insight_id == insight_id)
+    else:
+        query = query.where(Task.event_id == "", Task.insight_id == "")
     if exclude_id is not None:
         query = query.where(Task.id != exclude_id)
     return await s.scalar(query.order_by(Task.id).limit(1))
@@ -55,7 +64,10 @@ async def update_task(task_id: int, companies: set[str] | None, *, status: str |
         if status is not None and status != task.status:
             if status not in TASK_STATUS or task.status not in TASK_STATUS or abs(TASK_STATUS.index(status) - TASK_STATUS.index(task.status)) != 1:
                 raise ActionConflict("Переместите действие на соседний этап")
-            if task.status == "done" and await _open_duplicate(s, company_id, task.text, task.id):
+            if task.status == "done" and await _open_duplicate(
+                s, company_id, task.text, event_id=task.event_id,
+                insight_id=task.insight_id, exclude_id=task.id,
+            ):
                 raise ActionConflict("Такое действие уже открыто")
             task.status = status
         if owner is not None:

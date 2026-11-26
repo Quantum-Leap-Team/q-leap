@@ -41,7 +41,7 @@ export const ImpactTag: React.FC<{ impact?: string }> = ({
       size={20}
       shape="rounded"
       uppercase={false}
-      className={`impact impact--${impact} ${styles.statusBadge}`}
+      className={`impact impact--${impact} ${styles.statusBadge}${color === "grey" ? ` ${styles.neutralBadge}` : ""}`}
     >
       {label}
     </Status>

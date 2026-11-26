@@ -3,6 +3,18 @@
   letter-spacing: 0.01em;
 }
 
+:global(:root[data-theme="dark"]) .neutralBadge {
+  background: var(--line-strong);
+  color: var(--ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme="light"])) .neutralBadge {
+    background: var(--line-strong);
+    color: var(--ink);
+  }
+}
+
 .tooltipBox {
   position: absolute;
   bottom: calc(100% + 8px);

@@ -12,7 +12,7 @@ import { buildRequestDraft } from "./buildRequestDraft";
 
 interface InsightRecommendationsProps {
   actionsNoProduct: InsightActionItem[];
-  tasks: TaskRecord[];
+  addingTask: boolean;
   insight: InsightReport;
   citationNumbers: Record<string, number>;
   handleAddAction: (action: InsightActionItem) => Promise<void>;
@@ -24,7 +24,7 @@ interface InsightRecommendationsProps {
 
 export function InsightRecommendations({
   actionsNoProduct,
-  tasks,
+  addingTask,
   insight,
   citationNumbers,
   handleAddAction,
@@ -42,11 +42,8 @@ export function InsightRecommendations({
       {actionsNoProduct.length > 0 ? (
         <div className="ins-actions">
           {actionsNoProduct.map((a, idx) => {
-            const alreadyInTasks = tasks.some(
-              (t) =>
-                t.company_id === insight.company.id &&
-                t.text === a.text &&
-                t.status !== "done"
+            const alreadyInTasks = eventTasks.some(
+              (task) => task.text === a.text && task.status !== "done"
             );
             return (
               <div key={idx} className="ins-act-row">
@@ -73,11 +70,9 @@ export function InsightRecommendations({
                   </div>
                 </div>
                 <button
-                  className={`btn btn--small ${
-                    alreadyInTasks ? "btn--ghost" : "btn--ghost"
-                  } ins-act-row__btn`}
+                  className="btn btn--small btn--ghost ins-act-row__btn"
                   type="button"
-                  disabled={alreadyInTasks}
+                  disabled={alreadyInTasks || addingTask}
                   onClick={() => handleAddAction(a)}
                 >
                   {alreadyInTasks ? (
