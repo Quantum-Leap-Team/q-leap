@@ -66,6 +66,10 @@ class HttpApiTests(unittest.TestCase):
     def test_task_lifecycle(self):
         t = self.post("/tasks", {"company_id": self.uid, "text": "Проверить ковенанты по кредиту", "priority": "high"}).json()["task"]
         self.assertEqual(t["status"], "todo")
+        skipped = self.client.patch(f"/api/v2/tasks/{t['id']}", headers=self.auth, json={"status": "done"})
+        self.assertEqual(skipped.status_code, 409)
+        started = self.client.patch(f"/api/v2/tasks/{t['id']}", headers=self.auth, json={"status": "doing"})
+        self.assertEqual(started.json()["task"]["status"], "doing")
         r = self.client.patch(f"/api/v2/tasks/{t['id']}", headers=self.auth, json={"status": "done"})
         self.assertEqual(r.json()["task"]["status"], "done")
         self.assertEqual(self.client.delete(f"/api/v2/tasks/{t['id']}", headers=self.auth).status_code, 200)

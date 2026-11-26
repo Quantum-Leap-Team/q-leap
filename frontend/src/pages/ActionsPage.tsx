@@ -190,7 +190,9 @@ export const ActionsPage: React.FC = () => {
                   e.currentTarget.classList.remove("is-over");
                   const tid = Number(e.dataTransfer.getData("text/plain"));
                   const targetTask = tasks.find((t) => t.id === tid);
-                  if (targetTask && targetTask.status !== colKey) {
+                  const from = ACT_COLS.findIndex(([key]) => key === targetTask?.status);
+                  const to = ACT_COLS.findIndex(([key]) => key === colKey);
+                  if (from >= 0 && Math.abs(from - to) === 1) {
                     patchTask(tid, { status: colKey });
                   }
                 }}
@@ -413,7 +415,7 @@ export const ActionsPage: React.FC = () => {
                 <span className={`pill pill--${REQ_CLS[x.status] || "watch"}`}>
                   {x.status_label}
                 </span>
-                {x.status === "accepted" && (
+                {(x.status === "accepted" || x.status === "contacted") && (
                   <span className="reqs__btns">
                     <button
                       className="btn btn--ghost btn--small"

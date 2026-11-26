@@ -17,7 +17,8 @@ from ..core.news_service import all_events
 from ..core.events import classify
 from ..core.periods import in_window, now_utc
 from ..core.ranking import score_event
-from ..core.research import VIEW_RE, _tokens, get_research
+from ..core.research import VIEW_RE, get_research
+from ..core.tokenizer import _tokens
 from ..core.search import search_corpus, snippet
 from ..core.text_utils import is_readable_prose
 from .llm import AgentLLM, sanitize_external

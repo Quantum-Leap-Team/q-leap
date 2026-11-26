@@ -22,7 +22,7 @@ from typing import Optional
 from urllib.parse import parse_qsl, urlsplit
 
 from .events import parse_date
-from .research import _tokens
+from .tokenizer import _tokens
 from .semantic import cached_similarity
 
 OFFICIAL = ("cbr", "government", "minfin", "economy", "minpromtorg", "mcx", "rosstat", "fas", "regulation", "moex")

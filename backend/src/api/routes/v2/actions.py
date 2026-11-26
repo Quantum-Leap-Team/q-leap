@@ -5,16 +5,24 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ....core import actions as acts
+from ....core.actions._common import normalize_due
 from ....core.news_service import event_title
 from .deps import check_company, current_user, in_thread, visible_companies
 
 router = APIRouter()
 
 
-class TaskIn(BaseModel):
+class DatedAction(BaseModel):
+    @field_validator("due", check_fields=False)
+    @classmethod
+    def valid_due(cls, due: str | None) -> str | None:
+        return None if due is None else normalize_due(due)
+
+
+class TaskIn(DatedAction):
     company_id: str
     text: str = Field(..., min_length=3, max_length=500)
     owner: str = Field("", max_length=60)
@@ -24,7 +32,7 @@ class TaskIn(BaseModel):
     insight_id: Optional[str] = Field(None, max_length=80)
 
 
-class TaskPatch(BaseModel):
+class TaskPatch(DatedAction):
     status: Optional[str] = Field(None, pattern="^(todo|doing|done)$")
     owner: Optional[str] = Field(None, max_length=60)
     due: Optional[str] = Field(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
@@ -49,14 +57,19 @@ async def create_task(body: TaskIn):
 
 @router.patch("/tasks/{task_id}")
 async def patch_task(task_id: int, body: TaskPatch):
-    task = await acts.update_task(task_id, visible_companies(), status=body.status,
-                            owner=None if body.owner is None else body.owner.strip(), due=body.due)
+    try:
+        task = await acts.update_task(task_id, visible_companies(), status=body.status,
+                                 owner=None if body.owner is None else body.owner.strip(), due=body.due)
+    except acts.ActionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, "Укажите существующую дату в формате ГГГГ-ММ-ДД") from exc
     if not task:
         raise HTTPException(404, "Действие не найдено")
     return {"task": task}
 
 
-class ReminderIn(BaseModel):
+class ReminderIn(DatedAction):
     company_id: str
     title: str = Field(..., min_length=3, max_length=500)
     due: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
@@ -122,7 +135,10 @@ async def create_request(body: RequestIn):
 
 @router.patch("/requests/{req_id}")
 async def patch_request(req_id: int, body: RequestPatch):
-    req = await acts.update_request(req_id, visible_companies(), body.status)
+    try:
+        req = await acts.update_request(req_id, visible_companies(), body.status)
+    except acts.ActionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     if not req:
         raise HTTPException(404, "Обращение не найдено")
     return {"request": req}

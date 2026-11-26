@@ -16,6 +16,31 @@ from backend.src.db import migrate
 
 
 class ActionsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_concurrent_additions_and_reminder_identity(self):
+        import asyncio
+
+        created = await asyncio.gather(*(acts.add_task("U_1", "Одна задача") for _ in range(6)))
+        self.assertEqual(len({row["id"] for row, _ in created}), 1)
+        self.assertEqual(sum(not duplicate for _, duplicate in created), 1)
+
+        async def reminder(due, event_id):
+            return await acts.add_reminder("U_1", "Одинаковое название", due=due, event_id=event_id)
+
+        results = await asyncio.gather(
+            reminder("2026-12-01", "e1"), reminder("2026-12-01", "e1"),
+            reminder("2026-12-01", "e2"), reminder("2026-12-02", "e1"),
+        )
+        self.assertEqual(len({row["id"] for row, _ in results}), 3)
+        self.assertEqual(sum(not duplicate for _, duplicate in results), 3)
+
+    async def test_invalid_transition_and_due_preserve_task(self):
+        row, _ = await acts.add_task("U_1", "Одна задача")
+        with self.assertRaises(acts.ActionConflict):
+            await acts.update_task(row["id"], {"U_1"}, status="done")
+        with self.assertRaises(ValueError):
+            await acts.update_task(row["id"], {"U_1"}, status="doing", due="2026-11-31")
+        self.assertEqual(await acts.list_tasks({"U_1"}), [row])
+
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.old = os.environ.get("DATABASE_URL")
@@ -47,7 +72,7 @@ class ActionsTests(unittest.IsolatedAsyncioTestCase):
         due = (date.today() + timedelta(days=10)).isoformat()
         row, dup = await acts.add_reminder(uid, "Проверить прайс-листы", due=due, note="разбор", event_id="e1")
         self.assertFalse(dup)
-        _, dup = await acts.add_reminder(uid, "Проверить прайс-листы", due=due)
+        _, dup = await acts.add_reminder(uid, "Проверить прайс-листы", due=due, event_id="e1")
         self.assertTrue(dup)
         self.assertEqual(row["id"], (await acts.list_reminders({uid}))[0]["id"])
         cal = await api_bank.calendar(uid, days=90, demo=True)
