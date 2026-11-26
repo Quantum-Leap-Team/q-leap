@@ -1,16 +1,22 @@
+ARG DOCKER_MIRROR=dockerhub.timeweb.cloud/library
+ARG NPM_REGISTRY=https://registry.npmjs.org
+
 # ---------------------------------------------------------------------------
 # Stage 1: Build React 18 + TypeScript + Vite + @alfalab/core-components UI
 # ---------------------------------------------------------------------------
-FROM public.ecr.aws/docker/library/node:20-alpine AS frontend-build
+FROM ${DOCKER_MIRROR}/node:20-alpine AS frontend-build
+ARG NPM_REGISTRY
 
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
-# Кэш пакетов переживает сборки: при обрыве сети докачивается только недостающее;
-# таймауты/ретраи терпят медленный registry.npmjs.org (важно для деплоя из РФ)
+# В РФ прямые скачивания больших архивов с registry.npmjs.org (Cloudflare) режутся ТСПУ после 16 КБ.
+# Зеркало npmmirror отдаёт те же архивы с проверкой SHA-512 integrity из package-lock.json,
+# а кэш /root/.npm + --prefer-offline делает повторные сборки мгновенными.
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --ignore-scripts \
-      --fetch-timeout=600000 --fetch-retries=5 \
-      --fetch-retry-mintimeout=30000 --fetch-retry-maxtimeout=600000
+    sed -i "s|https://registry.npmjs.org/|${NPM_REGISTRY%/}/|g" package-lock.json && \
+    npm ci --ignore-scripts --prefer-offline \
+      --registry="${NPM_REGISTRY}" \
+      --fetch-timeout=60000 --fetch-retries=3
 
 COPY frontend/ ./
 RUN npm run build
@@ -18,7 +24,7 @@ RUN npm run build
 # ---------------------------------------------------------------------------
 # Stage 2: FastAPI Python 3.12 Backend + Built Frontend Static Bundle
 # ---------------------------------------------------------------------------
-FROM public.ecr.aws/docker/library/python:3.12-slim
+FROM ${DOCKER_MIRROR}/python:3.12-slim
 
 WORKDIR /app
 

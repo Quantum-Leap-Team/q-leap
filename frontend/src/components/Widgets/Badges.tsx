@@ -51,19 +51,6 @@ export const ImpactTag: React.FC<{ impact?: string }> = ({
   );
 };
 
-export const ScoreBadge: React.FC<{ score: number }> = ({ score }) => {
-  const cls = score >= 70 ? "high" : score >= 45 ? "mid" : "low";
-  return (
-    <span
-      className={`score score--${cls} ${styles.scorePill}`}
-      title={`Значимость для вашей компании: ${score} из 100`}
-    >
-      {score}
-      <small>/100</small>
-    </span>
-  );
-};
-
 export const OriginTag: React.FC<{ origin?: string }> = ({ origin = "ai" }) => {
   return (
     <span className={`origin origin--${origin}`}>

@@ -51,7 +51,6 @@ import {
   EffectiveDateTag,
   ImpactTag,
   ModelImportanceChip,
-  ScoreBadge,
   TrustTag,
 } from "../components/Widgets/Badges";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
@@ -476,9 +475,7 @@ export const RadarPage: React.FC = () => {
         method: "POST",
         body: { text, company_id: companyId, role },
       });
-      setOwnResult(
-        `Значимость ${r.score.relevance}/100, ${IMPACT[r.score.impact]}`
-      );
+      setOwnResult(IMPACT[r.score.impact] || "Оценено");
       setQuickScore(r.event.id, {
         ...r.score,
         event: r.event,
@@ -1379,9 +1376,6 @@ export const RadarPage: React.FC = () => {
                                           {unent(u.title)}
                                         </a>
                                       </div>
-                                      <span className="story-tl__score">
-                                        {u.relevance}
-                                      </span>
                                     </li>
                                   ))}
                                 </ol>
@@ -1533,7 +1527,7 @@ export const RadarPage: React.FC = () => {
                 >
                   <div className="radar-weak-section__head">
                     <span className="radar-weak-section__title">
-                      Слабый информационный фон (&lt; 20/100)
+                      Слабый информационный фон
                     </span>
                     <span className="radar-weak-section__note">
                       {weakFilteredItems.length > 0
@@ -1566,7 +1560,7 @@ export const RadarPage: React.FC = () => {
                               onClick={(e) => handleCardClick(e, ev.id)}
                             >
                               <div className="item__top">
-                                <ScoreBadge score={x.relevance} />
+                                <ImpactTag impact={x.impact} />
                                 {!ev.is_synthetic && (
                                   <span>{ev.source_tag || ""}</span>
                                 )}
@@ -1617,8 +1611,8 @@ export const RadarPage: React.FC = () => {
                 <div className="radar-weak-bar">
                   <span>
                     {includeWeak
-                      ? "Показана полная лента, включая слабый информационный фон (< 20/100)"
-                      : `Отсеяно фоновых новостей со слабой связью с бизнесом (< 20/100): ${weakFilteredCount}`}
+                      ? "Показана полная лента, включая слабый информационный фон"
+                      : `Отсеяно фоновых новостей со слабой связью с бизнесом: ${weakFilteredCount}`}
                   </span>
                   <button
                     type="button"
@@ -1640,7 +1634,6 @@ export const RadarPage: React.FC = () => {
             <div className="preview">
               <div className="preview__head">
                 <ImpactTag impact={previewItem.impact} />
-                <ScoreBadge score={previewItem.relevance} />
                 <button
                   className="preview__close"
                   type="button"

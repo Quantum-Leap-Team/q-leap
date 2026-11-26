@@ -15,11 +15,13 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
-from functools import lru_cache
 from typing import Sequence
+
+logger = logging.getLogger("qleap.rag.embeddings")
 
 os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "60")
 os.environ.setdefault("TRANSFORMERS_OFFLINE", "0")
@@ -40,7 +42,7 @@ def _get_profile():
     """Возвращает (model_name, embed_dim) по EMBED_MODEL env."""
     profile = os.environ.get("EMBED_MODEL", "light").lower()
     if profile not in MODEL_PROFILES:
-        print(f"[embeddings] Неизвестный EMBED_MODEL={profile!r}, использую 'light'")
+        logger.warning("Неизвестный EMBED_MODEL=%r, использую 'light'", profile)
         profile = "light"
     return MODEL_PROFILES[profile]
 
@@ -48,27 +50,23 @@ def _get_profile():
 MODEL_NAME, EMBED_DIM = _get_profile()
 
 
-@lru_cache(maxsize=1)
 def get_embedder():
-    """Возвращает singleton embedding-модель.
-
-    Только один поток грузит модель, остальные ждут.
-    Без этого при параллельных запросах модель грузится несколько раз одновременно.
-    """
+    """Возвращает потокобезопасный singleton embedding-модели."""
     global _embedder
     if _embedder is not None:
         return _embedder
     with _embedder_lock:
-        if _embedder is not None:  # double-check после ожидания lock
+        if _embedder is not None:
             return _embedder
         from sentence_transformers import SentenceTransformer
 
-        print(f"[embeddings] Загрузка модели {MODEL_NAME}...")
+        logger.info("Загрузка модели эмбеддингов %s...", MODEL_NAME)
         t0 = time.time()
         model = SentenceTransformer(MODEL_NAME, device="cpu")
-        print(
-            f"[embeddings] Модель загружена за {time.time()-t0:.1f} сек. "
-            f"dim={model.get_embedding_dimension()}"
+        logger.info(
+            "Модель эмбеддингов загружена за %.1f с (dim=%s)",
+            time.time() - t0,
+            model.get_embedding_dimension(),
         )
         _embedder = model
         return _embedder
@@ -89,8 +87,3 @@ def embed_texts(
         convert_to_numpy=True,
     )
     return embs.tolist()
-
-
-def embed_query(text: str) -> "list[float]":
-    """Эмбеддинг одного текста."""
-    return embed_texts([text], show_progress=False)[0]

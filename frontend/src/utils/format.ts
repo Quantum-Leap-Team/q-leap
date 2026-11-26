@@ -72,15 +72,6 @@ export const CAL_KIND: Record<string, [string, string]> = {
   remind: ["Напоминание", "Напомнить"],
 };
 
-export const CHANNEL: Record<string, string> = {
-  sector: "Отрасль компании",
-  product: "Продукт банка",
-  group: "Компания группы",
-  fts: "ВЭД (данные ФТС)",
-  counterparty: "Контрагент",
-  region: "Регион",
-};
-
 export const EV_TYPE_LABELS: Record<string, string> = {
   news: "Новость",
   company: "Данные о компании",
@@ -168,10 +159,6 @@ export function short(s?: string | null, n = 90): string {
   return clean.length > n ? clean.slice(0, n - 1).trimEnd() + "…" : clean;
 }
 
-export function cap(t?: string | null): string {
-  return t ? t[0].toUpperCase() + t.slice(1) : "";
-}
-
 export function plural(n: number, a: string, b: string, c: string): string {
   const abs = Math.abs(n);
   const m = abs % 100;
@@ -183,7 +170,7 @@ export function isoNow(): string {
   return new Date().toISOString().slice(0, 19);
 }
 
-export function todayIso(): string {
+function todayIso(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
     d.getDate()

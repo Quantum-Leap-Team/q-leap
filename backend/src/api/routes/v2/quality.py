@@ -27,23 +27,27 @@ router = APIRouter()
 
 @router.get("/status")
 async def status():
-    store, research = await in_thread(get_store), await in_thread(get_research)
-    as_of = news_as_of()
-    return {
-        "llm": await in_thread(lambda: AgentLLM().status()),
-        "profiles_source": store.source.split("/")[-1],
-        "companies": int(len(store.profiles)),
-        "large_business": int(store.profiles["is_large_business"].sum()),
-        "graph_source": store.graph_source,
-        "research_chunks": len(research.chunks),
-        "research_mode": research.mode,
-        "semantic_mode": semantic_mode(),
-        "events": len(all_events()),
-        "real_events": len(all_events(include_demo=False)),
-        "news_refresh": REFRESH_STATUS,
-        "news_as_of": as_of.isoformat(timespec="minutes") if as_of else None,  # нет свежих новостей
-        "roles": {k: v["label"] for k, v in ROLE_LENSES.items()},
-    }
+    def _collect_status() -> dict:
+        store = get_store()
+        research = get_research()
+        as_of = news_as_of()
+        return {
+            "llm": AgentLLM().status(),
+            "profiles_source": store.source.split("/")[-1],
+            "companies": int(len(store.profiles)),
+            "large_business": int(store.profiles["is_large_business"].sum()),
+            "graph_source": store.graph_source,
+            "research_chunks": len(research.chunks),
+            "research_mode": research.mode,
+            "semantic_mode": semantic_mode(),
+            "events": len(all_events()),
+            "real_events": len(all_events(include_demo=False)),
+            "news_refresh": REFRESH_STATUS,
+            "news_as_of": as_of.isoformat(timespec="minutes") if as_of else None,
+            "roles": {k: v["label"] for k, v in ROLE_LENSES.items()},
+        }
+
+    return await in_thread(_collect_status)
 
 
 class TrackIn(BaseModel):
@@ -140,5 +144,29 @@ async def agent_audit(limit: int = Query(50, ge=1, le=500)):
 def _audit_tail(limit: int) -> list[dict]:
     if not AUDIT_FILE.exists():
         return []
-    lines = AUDIT_FILE.read_text(encoding="utf-8").splitlines()[-limit:]
-    return [json.loads(x) for x in reversed(lines) if x.strip()]
+    try:
+        size = AUDIT_FILE.stat().st_size
+        chunk_bytes = max(65536, limit * 1024)
+        with AUDIT_FILE.open("rb") as f:
+            if size > chunk_bytes:
+                f.seek(size - chunk_bytes)
+                raw = f.read().decode("utf-8", errors="replace")
+                lines = raw.splitlines()[1:]  # первая строка может быть разрезана seek'ом
+            else:
+                lines = f.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    out: list[dict] = []
+    for line in reversed(lines):
+        s = line.strip()
+        if not s:
+            continue
+        try:
+            item = json.loads(s)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(item, dict):
+            out.append(item)
+            if len(out) >= limit:
+                break
+    return out

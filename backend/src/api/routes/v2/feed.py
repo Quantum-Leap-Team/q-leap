@@ -97,8 +97,9 @@ async def create_event(body: EventIn):
         raise HTTPException(502, f"Не удалось загрузить новость: {exc}")
     out = {"event": card}
     if body.company_id:
-        ctx = await in_thread(build_context, body.company_id, role=norm_role(body.role))
-        out["score"] = score_event(ctx, card)
+        out["score"] = await in_thread(
+            lambda: score_event(build_context(body.company_id, role=norm_role(body.role)), card)
+        )
     return out
 
 
@@ -109,4 +110,5 @@ async def news_refresh():
         res = await in_thread(refresh_rss)
     except Exception as exc:
         raise HTTPException(502, f"Не удалось обновить RSS: {exc}")
-    return {**res, "events": len(all_events()), "real_events": len(all_events(include_demo=False))}
+    total_ev, real_ev = await in_thread(lambda: (len(all_events()), len(all_events(include_demo=False))))
+    return {**res, "events": total_ev, "real_events": real_ev}

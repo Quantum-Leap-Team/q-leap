@@ -41,18 +41,17 @@ import {
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import {
-  ChatLogEntry,
-  ChatThread,
+  type ChatLogEntry,
+  type ChatThread,
   loadChatThreads,
   saveChatThreads,
-} from "../components/Modals/FloatingChatAndTour";
+} from "../utils/chatStorage";
 import {
   AiDisclaimer,
   getRefInfo,
   ImpactTag,
   InlineCitations,
   OriginTag,
-  ScoreBadge,
 } from "../components/Widgets/Badges";
 
 interface InlineQaEntry {
@@ -310,7 +309,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                   {q.event.source_tag || ""}, быстрая оценка до полного разбора
                 </div>
               </div>
-              <ScoreBadge score={q.relevance} />
             </div>
             <p className="item__why">{whyLine(q)}</p>
           </div>

@@ -408,15 +408,16 @@ class SemanticNonBlockingTests(unittest.TestCase):
 
 class StaleNewsClockTests(unittest.TestCase):
     def test_windows_follow_the_latest_news_when_archive_is_old(self):
-        from datetime import datetime, timedelta
+        from datetime import datetime, timedelta, timezone
         from backend.src.core import periods
+        now_naive = lambda: datetime.now(timezone.utc).replace(tzinfo=None)
         old = periods._latest["news"]
         try:
-            periods.set_latest_news(datetime.utcnow() - timedelta(days=10))
-            self.assertLess(datetime.utcnow() - periods.now_utc(), timedelta(days=11))
-            self.assertGreater(datetime.utcnow() - periods.now_utc(), timedelta(days=9))
-            periods.set_latest_news(datetime.utcnow() - timedelta(hours=2))  # свежие новости — обычные часы
+            periods.set_latest_news(now_naive() - timedelta(days=10))
+            self.assertLess(now_naive() - periods.now_utc(), timedelta(days=11))
+            self.assertGreater(now_naive() - periods.now_utc(), timedelta(days=9))
+            periods.set_latest_news(now_naive() - timedelta(hours=2))  # свежие новости — обычные часы
             self.assertIsNone(periods.news_as_of())
-            self.assertLess(datetime.utcnow() - periods.now_utc(), timedelta(seconds=5))
+            self.assertLess(now_naive() - periods.now_utc(), timedelta(seconds=5))
         finally:
             periods.set_latest_news(old)

@@ -18,6 +18,7 @@ QLEAP_SEMANTIC=0 отключает слой целиком.
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import os
 import re
@@ -29,6 +30,8 @@ import numpy as np
 
 from .research import _tokens
 from .taxonomy import OKVED_KEYWORDS, SECTION_KEYWORDS
+
+logger = logging.getLogger("qleap.core.semantic")
 
 ENABLED = os.environ.get("QLEAP_SEMANTIC", "1") != "0"
 MIN_POOL = 12  # на малом наборе статистика по пулу ненадёжна
@@ -94,7 +97,7 @@ def _encode(texts: list[str]) -> Optional[np.ndarray]:
     except Exception as exc:
         if _state["embedder"] != "ready":
             if _state["embedder"] != "unavailable":
-                print(f"[semantic] модель эмбеддингов недоступна, работает словарный режим: {exc}")
+                logger.info("модель эмбеддингов недоступна, работает словарный режим: %s", exc)
             _state["embedder"] = "unavailable"
         return None
 

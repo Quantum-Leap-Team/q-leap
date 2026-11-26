@@ -1,5 +1,5 @@
 """
-Системные маршруты: /health, /ready и раздача интерфейса из frontend/ (сборка Vite или dev-копия).
+Системные маршруты: /health, /ready и раздача интерфейса из frontend/dist (сборка Vite).
 
 Ошибка сборки/деплоя фронтенда не маскируется ответом 200: если index.html не найден,
 главная отвечает 503 с пояснением (мониторинг увидит проблему деплоя, а не «живой» UI).
@@ -20,11 +20,7 @@ from ..db.engine import engine
 
 _CFG = get_settings()
 FRONTEND_DIR = _CFG.project_root / "frontend"
-STATIC_DIR = (
-    FRONTEND_DIR / "dist"
-    if (FRONTEND_DIR / "dist" / "index.html").exists()
-    else FRONTEND_DIR
-)
+DIST_DIR = FRONTEND_DIR / "dist"
 READY_DB_TIMEOUT = _CFG.ready_db_timeout_sec
 
 logger = logging.getLogger("qleap.api")
@@ -74,24 +70,17 @@ async def index():
 
 
 def _page(name: str) -> HTMLResponse:
-    dist_path = FRONTEND_DIR / "dist" / name
-    path = dist_path if dist_path.exists() else (STATIC_DIR / name)
+    dist_path = DIST_DIR / name
+    path = dist_path if dist_path.exists() else (FRONTEND_DIR / name)
     if not path.exists():
         logger.error("frontend не найден: %s — сборка не выполнена (task frontend-build)", path)
         return HTMLResponse(
             f"<h1>Backend OK</h1><p>Интерфейс не собран: {name} не найден в frontend/dist.</p>",
             status_code=503,
         )
-    html = path.read_text(encoding="utf-8")
-    js_dir = path.parent / "js"
-    for asset in ["styles.css", *(f"js/{p.name}" for p in sorted(js_dir.glob("*.js")) if js_dir.exists())]:
-        f = path.parent / asset
-        if f.exists():
-            html = html.replace(f"/static/{asset}", f"/static/{asset}?v={int(f.stat().st_mtime)}")
-    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(path.read_text(encoding="utf-8"), headers={"Cache-Control": "no-cache"})
 
 
 def mount_static(app) -> None:
-    """Статика (CSS/JS) из собранного frontend/dist (или dev-копии frontend/)."""
-    if STATIC_DIR.exists():
-        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    """Статика production-бандла Vite (check_dir=False позволяет запускать тесты и сервер до сборки фронтенда)."""
+    app.mount("/static", StaticFiles(directory=str(DIST_DIR), check_dir=False), name="static")

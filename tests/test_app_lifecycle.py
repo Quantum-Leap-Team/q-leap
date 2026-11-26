@@ -67,7 +67,7 @@ class ReadyTests(unittest.TestCase):
     def test_missing_frontend_is_503_not_200(self):
         nowhere = pathlib.Path(os.environ["QLEAP_RUNTIME_DIR"]) / "no_frontend"
         with mock.patch.object(system, "FRONTEND_DIR", nowhere), \
-                mock.patch.object(system, "STATIC_DIR", nowhere), \
+                mock.patch.object(system, "DIST_DIR", nowhere), \
                 self.assertLogs("qleap.api", "ERROR") as logs:
             response = system._page("index.html")
         self.assertEqual(response.status_code, 503)
