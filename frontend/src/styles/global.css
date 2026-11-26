@@ -9391,13 +9391,44 @@ img, svg, canvas { max-width: 100%; }
   color: var(--ink-2);
 }
 
-.mmr-pill {
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--fill);
-  color: var(--ink-3);
-  font-size: 10.5px;
+.radar-weak-section {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--line-strong);
+  background: var(--surface);
+}
+
+.radar-weak-section__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.radar-weak-section__title {
   font-weight: 600;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.radar-weak-section__note {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.feed--weak .item {
+  border: none;
+  border-left: 4px solid var(--line);
+  box-shadow: none;
+  background: transparent;
+  opacity: 0.9;
+}
+
+.feed--weak .item:hover {
+  background: var(--fill);
 }
 
 .radar-weak-section {

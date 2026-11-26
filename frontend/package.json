@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:pdf": "node tests/pdf-download.mjs"
   },
   "dependencies": {
     "@alfalab/core-components": "^48.0.0",

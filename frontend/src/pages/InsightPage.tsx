@@ -16,6 +16,7 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import { api } from "../api/client";
+import { PdfDownloadLink } from "../components/Widgets/PdfDownloadLink";
 import type {
   BankRequestRecord,
   CompanyContextResponse,
@@ -773,15 +774,14 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
 
         {/* Заметная панель действий внутри шапки документа */}
         <div className="ins-doc-head__toolbar no-print">
-          <a
+          <PdfDownloadLink
             className="btn ins-doc-btn ins-doc-btn--primary"
             id="reportBtn"
             href={`/api/v2/insights/${encodeURIComponent(d.id)}/pdf`}
-            download
           >
             <Download size={16} aria-hidden="true" />
             <span>Скачать отчёт PDF</span>
-          </a>
+          </PdfDownloadLink>
 
           <button
             type="button"

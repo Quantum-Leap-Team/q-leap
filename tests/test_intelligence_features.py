@@ -482,7 +482,14 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
             return score_event(ctx, event)["score_breakdown"]["role_channel_raw"]
 
         self.assertGreater(role_weight(tr, fx_event), role_weight(acc, fx_event))
-        self.assertGreater(role_weight(acc, retail_event), role_weight(tr, retail_event))
+        # Импортёр из демо-набора может работать вне торговли: тогда розничная
+        # новость неприменима к нему и оба веса закономерно равны нулю.
+        retail_uid = helpers.pick_company(("47",))
+        self.assertIsNotNone(retail_uid, "Для проверки розничного спроса нужна торговая компания")
+        retail_acc = core_context.build_context(retail_uid, role="accountant")
+        retail_tr = core_context.build_context(retail_uid, role="treasurer")
+        self.assertGreater(role_weight(retail_tr, retail_event), 0)
+        self.assertGreater(role_weight(retail_acc, retail_event), role_weight(retail_tr, retail_event))
 
 
 if __name__ == "__main__":

@@ -30,63 +30,63 @@ jobs:
         run: python scripts/eval_quality.py
       - name: Проверка качества против базовой линии
         run: python scripts/quality_gate.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Сборка фронтенда (TypeScript + Vite)
+        run: cd frontend && npm ci --ignore-scripts && npm run build
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: eval-report
           path: ci_runtime/eval_report.*
 
-  # Автодеплой: каждый push в main после зелёного CI → код на сервер по SSH (rsync) → docker compose up --build.
-  # Секреты репозитория: DEPLOY_HOST, DEPLOY_USER, DEPLOY_KEY (приватный ключ), DEPLOY_PATH. Настройка сервера —
-  # scripts/server_setup.sh. Пока секретов нет, шаг пропускается и CI остаётся зелёным.
+  # Автодеплой: push в main после зелёного CI → код в каталог
+  # приложения → docker compose up --build. Выполняется НА САМОМ СЕРВЕРЕ self-hosted
+  # раннером qleap-prod: сетевого хода из GitHub нет, флапы входящих не влияют.
+  # Каталог приложения — секрет DEPLOY_PATH. Старый SSH-деплой (DEPLOY_HOST/USER/KEY)
+  # больше не используется; после успешной проверки раннера секрета DEPLOY_KEY можно лишить.
   deploy:
     needs: test-and-quality
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, qleap-prod]
     timeout-minutes: 40
     concurrency: { group: deploy-prod, cancel-in-progress: false }
     env:
-      HOST: ${{ secrets.DEPLOY_HOST }}
-      USER_NAME: ${{ secrets.DEPLOY_USER }}
       APP_DIR: ${{ secrets.DEPLOY_PATH }}
     steps:
-      - name: Есть ли секреты деплоя
+      - name: Есть ли путь приложения (DEPLOY_PATH)
         id: cfg
-        run: echo "ready=$([ -n "$HOST" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+        run: echo "ready=$([ -n "$APP_DIR" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.cfg.outputs.ready == 'yes'
-      - name: SSH-ключ
-        if: steps.cfg.outputs.ready == 'yes'
-        env:
-          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
-        run: |
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
-          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          # keep-alive: соединение не рвётся, пока команда молча работает минутами
-          printf 'Host *\n  IdentityFile ~/.ssh/deploy\n  BatchMode yes\n  ServerAliveInterval 20\n  ServerAliveCountMax 15\n' > ~/.ssh/config
-      - name: Код на сервер
+      - name: Код в каталог приложения (локально, без сети)
         if: steps.cfg.outputs.ready == 'yes'
         run: |
           # .env, кеши и накопленные на сервере данные не трогаем; архив новостей только досеиваем, не затираем
           rsync -az --delete \
             --exclude .git --exclude .env --exclude ci_runtime \
+            --exclude .npm-preheat \
             --exclude data/runtime --exclude data/news_cache --exclude data/vector_index \
             --exclude data/llm_cache --exclude data/news_archive \
-            ./ "$USER_NAME@$HOST:$APP_DIR/"
+            ./ "$APP_DIR/"
           # архив новостей и сохранённые ответы моделей только досеиваем: то, что накоплено на сервере, не затираем
-          rsync -az --ignore-existing data/news_archive/ "$USER_NAME@$HOST:$APP_DIR/data/news_archive/"
+          rsync -az --ignore-existing data/news_archive/ "$APP_DIR/data/news_archive/"
       - name: Сборка и запуск
         if: steps.cfg.outputs.ready == 'yes'
         run: |
-          ssh "$USER_NAME@$HOST" "cd '$APP_DIR' && docker compose up -d --build --remove-orphans && docker image prune -f >/dev/null"
+          # docker image prune НЕ делаем: dangling-слои — это кэш сборки;
+          # вычищать их = каждый деплой собирать npm/pip с нуля
+          cd "$APP_DIR" && NPM_REGISTRY=https://registry.npmmirror.com docker compose up -d --build --remove-orphans
       - name: Сервис отвечает
         if: steps.cfg.outputs.ready == 'yes'
         run: |
           for i in $(seq 1 60); do
-            if ssh "$USER_NAME@$HOST" "curl -fsS http://localhost:8000/health" >/dev/null; then
-              echo "Сервис работает: http://$HOST:8000"; exit 0; fi
+            if curl -fsS http://localhost:8000/health >/dev/null; then
+              echo "Сервис работает: http://92.53.115.56:8000"; exit 0; fi
             sleep 5
           done
-          ssh "$USER_NAME@$HOST" "cd '$APP_DIR' && docker compose logs --tail 80"
+          cd "$APP_DIR" && docker compose logs --tail 80
           exit 1
