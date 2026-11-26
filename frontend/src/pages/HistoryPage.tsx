@@ -46,7 +46,8 @@ export const HistoryPage: React.FC = () => {
     return () => clearTimeout(t);
   }, [histQ]);
 
-  const mine = me?.companies || [];
+  const companies = me?.companies;
+  const mine = useMemo(() => companies ?? [], [companies]);
   const myIds = useMemo(() => new Set(mine.map((c) => c.id)), [mine]);
   const validHistCompany =
     histCompany && myIds.has(histCompany) ? histCompany : "";

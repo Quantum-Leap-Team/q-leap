@@ -1,0 +1,95 @@
+import type { ScoredEventItem } from "../../types/api";
+import { whyLine } from "../../utils/format";
+import type { RadarFilter } from "../../store/radarStore";
+
+export type RadarCategory = [filter: RadarFilter, label: string, count: number];
+
+interface RadarFeedViewInput {
+  all: ScoredEventItem[];
+  weakItems: ScoredEventItem[];
+  savedEvents: Record<string, ScoredEventItem>;
+  seenPrev: string | null;
+  filter: RadarFilter;
+  search: string;
+  shown: number;
+  weakShown: number;
+  previewEventId: string | null;
+}
+
+export function getRadarFeedView({
+  all,
+  weakItems,
+  savedEvents,
+  seenPrev,
+  filter,
+  search,
+  shown,
+  weakShown,
+  previewEventId,
+}: RadarFeedViewInput) {
+  const isNew = (x: ScoredEventItem) =>
+    Boolean(
+      seenPrev && x.event.published && String(x.event.published).slice(0, 19) > seenPrev
+    );
+
+  const count = (fn: (x: ScoredEventItem) => boolean) => all.filter(fn).length;
+  const nNew = count(isNew);
+  const nSaved = Object.keys(savedEvents).length;
+  const nBy = (imp: string) =>
+    count((x) =>
+      imp === "risk" ? x.impact === "risk" || x.impact === "mixed" : x.impact === imp
+    );
+
+  const categories: RadarCategory[] = [
+    ["all", "Все", all.length],
+    ["risk", "Риски", nBy("risk")],
+    ["opportunity", "Возможности", nBy("opportunity")],
+    ["watch", "Под наблюдением", nBy("watch")],
+    ...(seenPrev && nNew ? ([["new", "Новое", nNew]] as RadarCategory[]) : []),
+    ["saved", "Избранное", nSaved],
+  ];
+
+  // Filter items by selected tab & search query
+  const q = search.trim().toLowerCase();
+  let byCat: ScoredEventItem[];
+  if (filter === "saved") {
+    byCat = Object.values(savedEvents).sort((a, b) =>
+      String(b.saved_at || "").localeCompare(String(a.saved_at || ""))
+    );
+  } else {
+    byCat = all.filter(
+      (x) =>
+        filter === "all" ||
+        (filter === "new"
+          ? isNew(x)
+          : x.impact === filter || (filter === "risk" && x.impact === "mixed"))
+    );
+  }
+  const matchesQuery = (x: ScoredEventItem) =>
+    `${x.event.title} ${x.event.summary || ""} ${x.event.source_tag || ""} ${whyLine(x)}`
+      .toLowerCase()
+      .includes(q);
+  const filteredItems = q ? byCat.filter(matchesQuery) : byCat;
+
+  const shownItems = filteredItems.slice(0, shown);
+  // Секция слабого фона применяет тот же поиск, что и основная лента
+  const weakFilteredItems = q ? weakItems.filter(matchesQuery) : weakItems;
+  const weakShownItems = weakFilteredItems.slice(0, weakShown);
+  const previewItem = previewEventId
+    ? all.find((x) => x.event.id === previewEventId) ||
+      weakItems.find((x) => x.event.id === previewEventId) ||
+      savedEvents[previewEventId] ||
+      null
+    : null;
+
+  return {
+    isNew,
+    categories,
+    q,
+    filteredItems,
+    shownItems,
+    weakFilteredItems,
+    weakShownItems,
+    previewItem,
+  };
+}
