@@ -1,7 +1,19 @@
 # ---------------------------------------------------------------------------
 # Stage 1: Build React 18 + TypeScript + Vite + @alfalab/core-components UI
 # ---------------------------------------------------------------------------
+# ВРЕМЕННАЯ стадия-прогрев: кладёт npm-кэш с машины разработчика (.npm-preheat/
+# в каталоге приложения, в git не попадает) внутрь buildkit cache-mount,
+# чтобы npm ci не качал пакеты по нестабильной сети. После первого успешного
+# билда стадию и папку убрать.
+FROM public.ecr.aws/docker/library/node:20-alpine AS npm-preheat
+COPY .npm-preheat/ /preheat/
+RUN --mount=type=cache,target=/root/.npm \
+    cp -a /preheat/. /root/.npm/ && touch /root/preheat-marker
+
 FROM public.ecr.aws/docker/library/node:20-alpine AS frontend-build
+
+# ждём прогрева кэша, чтобы npm ci стартовал с уже наполненным cache-mount
+COPY --from=npm-preheat /root/preheat-marker /npm-preheat.done
 
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./

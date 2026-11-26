@@ -64,6 +64,7 @@ jobs:
           # .env, кеши и накопленные на сервере данные не трогаем; архив новостей только досеиваем, не затираем
           rsync -az --delete \
             --exclude .git --exclude .env --exclude ci_runtime \
+            --exclude .npm-preheat \
             --exclude data/runtime --exclude data/news_cache --exclude data/vector_index \
             --exclude data/llm_cache --exclude data/news_archive \
             ./ "$APP_DIR/"
