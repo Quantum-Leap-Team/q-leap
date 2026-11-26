@@ -1,9 +1,7 @@
-import { fetchTasksAndRequests } from "../../api/tasks";
-import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Layers, Plus, Star, X } from "lucide-react";
-import { api, track } from "../../api/client";
-import type { ScoredEventItem, TaskRecord } from "../../types/api";
-import { fmtDate, fmtDay, OWNER, plural, short, unent, whyLine } from "../../utils/format";
+import { track } from "../../api/client";
+import type { ScoredEventItem } from "../../types/api";
+import { fmtDate, OWNER, plural, short, unent, whyLine } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
 import {
   EffectiveDateTag,
@@ -12,6 +10,7 @@ import {
   TrustTag,
 } from "../../components/Widgets/Badges";
 import type { MouseEvent } from "react";
+import { useAddTask } from "../actions/useAddTask";
 
 interface RadarEventCardProps {
   item: ScoredEventItem;
@@ -32,11 +31,10 @@ export function RadarEventCard({
   onToggleStory,
   onSelect,
 }: RadarEventCardProps) {
-  const queryClient = useQueryClient();
+  const { addTask, addingTask } = useAddTask();
   const companyId = useAppStore((state) => state.companyId);
   const role = useAppStore((state) => state.role);
   const tasks = useAppStore((state) => state.tasks);
-  const setTasksAndRequests = useAppStore((state) => state.setTasksAndRequests);
   const toggleSaved = useAppStore((state) => state.toggleSaved);
   const hideEvent = useAppStore((state) => state.hideEvent);
   const unhideEvent = useAppStore((state) => state.unhideEvent);
@@ -56,41 +54,6 @@ export function RadarEventCard({
   const hasTask = tasks.some(
     (t) => t.company_id === companyId && t.event_id === event.id && t.status !== "done"
   );
-
-  const addTask = async () => {
-    try {
-      const r = await api<{
-        task: TaskRecord;
-        duplicate?: boolean;
-      }>("/api/v2/tasks", {
-        method: "POST",
-        body: {
-          company_id: companyId,
-          text: `Оценить влияние и план действий: ${short(unent(event.title), 110)}`,
-          owner: OWNER[role] || "",
-          priority: item.priority_level === "high" ? "high" : "medium",
-          event_id: event.id,
-        },
-      });
-      const { tasks, requests } = await fetchTasksAndRequests();
-      setTasksAndRequests(tasks, requests);
-      queryClient.invalidateQueries({
-        queryKey: ["tasks-requests"],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["calendar"],
-      });
-      showToast(
-        r.duplicate
-          ? "Уже в «Моих действиях»"
-          : `Добавлено в задачи до ${fmtDay(r.task.due)}`,
-        false,
-        { label: "Открыть", href: "#/actions" }
-      );
-    } catch (err) {
-      showToast(`Не удалось добавить: ${(err as Error).message}`, true);
-    }
-  };
 
   return (
     <article
@@ -247,15 +210,21 @@ export function RadarEventCard({
                 className={`btn btn--ghost btn--small item__quick-task ${
                   hasTask ? "is-done" : ""
                 }`}
-                disabled={hasTask}
+                disabled={hasTask || addingTask}
                 title={
                   hasTask
                     ? "Событие уже в разделе «Мои действия»"
                     : "Поставить задачу в «Мои действия» в 1 клик"
                 }
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void addTask();
+                onClick={(click) => {
+                  click.stopPropagation();
+                  void addTask({
+                    company_id: companyId,
+                    text: `Оценить влияние и план действий: ${short(unent(event.title), 110)}`,
+                    owner: OWNER[role] || "",
+                    priority: item.priority_level === "high" ? "high" : "medium",
+                    event_id: event.id,
+                  });
                 }}
               >
                 {hasTask ? (

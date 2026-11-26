@@ -9,13 +9,13 @@ import { useInsightQuestions } from "../features/insight/useInsightQuestions";
 import { STAGES, useInsightReport } from "../features/insight/useInsightReport";
 import { useCallback } from "react";
 import { useCompanyContext } from "../api/companyContext";
-import { fetchTasksAndRequests } from "../api/tasks";
+import { useAddTask } from "../features/actions/useAddTask";
 import React, { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { InsightClaim, InsightReport, TaskRecord } from "../types/api";
-import { dedupeFacts, fmtDay, OWNER, short, unent, whyLine } from "../utils/format";
+import type { InsightActionItem, InsightClaim } from "../types/api";
+import { dedupeFacts, OWNER, short, unent, whyLine } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import {
   AiDisclaimer,
@@ -34,6 +34,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
 }) => {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
+  const { addTask, addingTask } = useAddTask();
 
   const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
@@ -42,7 +43,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   const quickScores = useAppStore((s) => s.quickScores);
   const tasks = useAppStore((s) => s.tasks);
   const requests = useAppStore((s) => s.requests);
-  const setTasksAndRequests = useAppStore((s) => s.setTasksAndRequests);
   const openDrawer = useAppStore((s) => s.openDrawer);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -196,42 +196,23 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     .slice(0, 4);
 
   const eventTasks = tasks.filter(
-    (t) => t.company_id === insight.company.id && t.event_id === insight.event_id
+    (t) =>
+      t.company_id === insight.company.id &&
+      (t.event_id === insight.event_id || (!t.event_id && t.insight_id === insight.id))
   );
   const eventReqs = requests.filter(
     (x) => x.company_id === insight.company.id && x.event_id === insight.event_id
   );
 
-  const handleAddAction = async (a: InsightReport["actions"][0]) => {
-    try {
-      const r = await api<{ task: TaskRecord; duplicate?: boolean }>(
-        "/api/v2/tasks",
-        {
-          method: "POST",
-          body: {
-            company_id: insight.company.id,
-            text: a.text,
-            owner: (a.owner_role && OWNER[a.owner_role]) || a.owner_role || "",
-            priority: a.priority,
-            event_id: insight.event_id,
-            insight_id: insight.id,
-          },
-        }
-      );
-      const { tasks, requests } = await fetchTasksAndRequests();
-      setTasksAndRequests(tasks, requests);
-      queryClient.invalidateQueries({ queryKey: ["tasks-requests"] });
-      showToast(
-        r.duplicate
-          ? "Уже в «Моих действиях»"
-          : `Добавлено в задачи до ${fmtDay(r.task.due)}`,
-        false,
-        { label: "Открыть", href: "#/actions" }
-      );
-    } catch (e) {
-      showToast(`Не удалось добавить: ${(e as Error).message}`, true);
-    }
-  };
+  const handleAddAction = (action: InsightActionItem) =>
+    addTask({
+      company_id: insight.company.id,
+      text: action.text,
+      owner: (action.owner_role && OWNER[action.owner_role]) || action.owner_role || "",
+      priority: action.priority,
+      event_id: insight.event_id,
+      insight_id: insight.id,
+    });
 
   const handleRemindCalendar = async () => {
     if (reminded) return;
@@ -461,7 +442,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           {/* Блок 4: Рекомендуемые шаги и решение банка */}
           <InsightRecommendations
             actionsNoProduct={actionsNoProduct}
-            tasks={tasks}
+            addingTask={addingTask}
             insight={insight}
             citationNumbers={citationNumbers}
             handleAddAction={handleAddAction}
