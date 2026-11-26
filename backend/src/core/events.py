@@ -22,7 +22,7 @@ from datetime import datetime
 from functools import lru_cache
 from typing import Iterable, Optional
 
-from .dates import effective_dates
+from .dates import extract_effective
 from .taxonomy import FACTOR_PATTERNS, FACTORS, OKVED_KEYWORDS, SECTION_KEYWORDS, TRADE_COUNTRIES
 
 UP = r"повыс|повышени|(?<![а-яё])рост|вырос|растут|растёт|увелич|подорож|ужесточ|ускор|расшир|введ|ввод|продл|максимум|превыс|подскоч|взлет|взлёт"
@@ -255,6 +255,7 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
         category = "sector"
 
     sents = _sentences(text)
+    confirmed_dates, review_dates = extract_effective(text, published)
     card = {
         "id": event_id(raw_title, link),
         "title": title.strip(),
@@ -266,7 +267,8 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
         "kind": kind,
         "is_synthetic": kind == "demo",
         "noise_source": "rules",
-        "effective_dates": effective_dates(text, published),
+        "effective_dates": confirmed_dates,
+        "dates_review": review_dates,
         "category": category,
         "factors": flist,
         "sectors": sectors,

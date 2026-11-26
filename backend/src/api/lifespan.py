@@ -47,12 +47,13 @@ async def _shutdown(executor: ThreadPoolExecutor) -> None:
 
 
 def _stop_background_threads() -> bool:
-    from ..agent import triage
+    from ..agent import date_checker, triage
     from ..core.news_service import stop_auto_refresh
     from ..core.research import get_research
     rss = stop_auto_refresh(SHUTDOWN_TIMEOUT / 2)
     research = get_research().shutdown(SHUTDOWN_TIMEOUT / 2)
-    return triage.stop_background(SHUTDOWN_TIMEOUT / 2) and rss and research
+    dates = date_checker.stop_background(SHUTDOWN_TIMEOUT / 2)
+    return triage.stop_background(SHUTDOWN_TIMEOUT / 2) and rss and research and dates
 
 
 def _warmup() -> bool:
@@ -72,9 +73,11 @@ def _warmup() -> bool:
         from ..core.news_service import start_auto_refresh
         semantic.warm_async(lambda: [e for e in events if not e.get("duplicate_of")])
         start_auto_refresh()
-        from ..agent import triage
+        from ..agent import date_checker, triage
         # провайдер живой (не снапшот): фоновая разметка должна видеть события, пришедшие после старта
         triage.start_background(lambda: all_events(include_demo=False))
+        # гибридные даты (задача #37): серая зона правил верифицируется LLM в фоне и попадает в календарь только подтверждённой
+        date_checker.start_background(lambda: all_events(include_demo=False))
         from ..core import risk
         from ..core.periods import in_window, now_utc
         now = now_utc()

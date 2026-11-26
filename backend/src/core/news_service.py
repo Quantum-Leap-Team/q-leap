@@ -247,6 +247,19 @@ def get_event(eid: str) -> Optional[dict]:
     return _cache.get(eid) or _user_events.get(eid) or _live_events.get(eid)
 
 
+def resolve_effective_date(event_id: str, iso_date: str, *, confirmed: bool) -> bool:
+    """Итог LLM-верификации неоднозначной даты (задача #37): confirmed — перенести
+    из dates_review в effective_dates (календарь), иначе просто снять с проверки."""
+    with _lock:
+        card = _cache.get(event_id) or _user_events.get(event_id) or _live_events.get(event_id)
+        if not card or iso_date not in (card.get("dates_review") or []):
+            return False
+        card["dates_review"] = [d for d in card["dates_review"] if d != iso_date]
+        if confirmed:
+            card["effective_dates"] = sorted(set(card.get("effective_dates") or []) | {iso_date})[:3]
+        return True
+
+
 def event_title(eid: Optional[str]) -> str:
     ev = get_event(eid) if eid else None
     return ev["title"] if ev else ""
