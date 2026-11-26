@@ -2,9 +2,7 @@ name: CI
 
 on:
   push:
-    # ВРЕМЕННО: ci/runner-test — для проверки self-hosted раннера (qleap-prod) без вливания в main.
-    # После успешной проверки убрать отсюда и удалить ветку.
-    branches: [main, ci/runner-test]
+    branches: [main]
   pull_request:
 
 jobs:
@@ -38,15 +36,14 @@ jobs:
           name: eval-report
           path: ci_runtime/eval_report.*
 
-  # Автодеплой: push в main (и временно в ci/runner-test) после зелёного CI → код в каталог
+  # Автодеплой: push в main после зелёного CI → код в каталог
   # приложения → docker compose up --build. Выполняется НА САМОМ СЕРВЕРЕ self-hosted
   # раннером qleap-prod: сетевого хода из GitHub нет, флапы входящих не влияют.
   # Каталог приложения — секрет DEPLOY_PATH. Старый SSH-деплой (DEPLOY_HOST/USER/KEY)
   # больше не используется; после успешной проверки раннера секрета DEPLOY_KEY можно лишить.
   deploy:
     needs: test-and-quality
-    # ВРЕМЕННО добавлен ci/runner-test для проверки раннера без влития в main
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/runner-test')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, qleap-prod]
     timeout-minutes: 40
     concurrency: { group: deploy-prod, cancel-in-progress: false }
@@ -70,6 +67,30 @@ jobs:
             ./ "$APP_DIR/"
           # архив новостей и сохранённые ответы моделей только досеиваем: то, что накоплено на сервере, не затираем
           rsync -az --ignore-existing data/news_archive/ "$APP_DIR/data/news_archive/"
+      - name: Доступ раннера к перенесённому npm-кэшу
+        if: steps.cfg.outputs.ready == 'yes'
+        run: |
+          cache_dir="$APP_DIR/.npm-preheat"
+          if [ -L "$cache_dir" ]; then
+            echo "npm-кэш должен быть каталогом, а не символической ссылкой" >&2
+            exit 1
+          fi
+          if [ -d "$cache_dir" ]; then
+            # Кэш мог быть скопирован от root с закрытыми подкаталогами.
+            # Меняем владельца только этого кэша; символические ссылки не обходим.
+            # Используем уже работающий образ, без скачиваний и сети контейнера.
+            app_image="$(docker inspect --format '{{.Image}}' alpha_news_analytics)"
+            docker run --rm --network none --read-only --user 0 --entrypoint chown \
+              --mount "type=bind,source=$cache_dir,target=/npm-preheat" \
+              "$app_image" -R -h -P "$(id -u):$(id -g)" /npm-preheat
+            # Прогрев необязателен для чистой сборки; BuildKit использует тот же
+            # cache-mount /root/.npm при последующей сборке приложения.
+            docker build --progress=plain --file - "$cache_dir" <<'DOCKERFILE'
+          FROM public.ecr.aws/docker/library/node:20-alpine
+          COPY . /preheat/
+          RUN --mount=type=cache,target=/root/.npm cp -a /preheat/. /root/.npm/
+          DOCKERFILE
+          fi
       - name: Сборка и запуск
         if: steps.cfg.outputs.ready == 'yes'
         run: |
