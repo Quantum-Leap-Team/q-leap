@@ -10,8 +10,16 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Optional
+
+
+def _utc_today() -> date:
+    """Сегодня по UTC — единая конвенция меток проекта (см. core/periods.utc_now).
+
+    Локальный хелпер вместо импорта periods: periods → events → dates — импорт создал бы цикл.
+    """
+    return datetime.now(timezone.utc).date()
 
 MONTHS = {"январ": 1, "феврал": 2, "март": 3, "апрел": 4, "ма": 5, "июн": 6, "июл": 7, "август": 8,
           "сентябр": 9, "октябр": 10, "ноябр": 11, "декабр": 12}
@@ -63,9 +71,9 @@ def effective_dates(text: str, published: Optional[str] = None) -> list[str]:
     if not text:
         return []
     try:
-        base = datetime.fromisoformat(str(published)[:10]).date() if published else date.today()
+        base = datetime.fromisoformat(str(published)[:10]).date() if published else _utc_today()
     except ValueError:
-        base = date.today()
+        base = _utc_today()
     found = set()
     for sent in re.split(r"(?<=[.!?])\s+", text):
         hits = []
