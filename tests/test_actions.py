@@ -42,6 +42,9 @@ class ActionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await acts.list_tasks({"U_1"}), [row])
 
     async def asyncSetUp(self):
+        from backend.src.api.routes.v2.deps import CURRENT_USER
+        token = CURRENT_USER.set("ivanov")
+        self.addCleanup(CURRENT_USER.reset, token)
         self.tmp = tempfile.TemporaryDirectory()
         self.old = os.environ.get("DATABASE_URL")
         os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{Path(self.tmp.name) / 'test.db'}"

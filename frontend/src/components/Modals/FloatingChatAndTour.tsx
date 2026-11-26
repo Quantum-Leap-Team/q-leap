@@ -256,7 +256,6 @@ export const ChatBox: React.FC<{
 }) => {
   const me = useAppStore((s) => s.me);
   const storeCompanyId = useAppStore((s) => s.companyId);
-  const role = useAppStore((s) => s.role);
   const closeChat = useAppStore((s) => s.closeChat);
   const showToast = useAppStore((s) => s.showToast);
   const chatPendingQuestion = useAppStore((s) => s.chatPendingQuestion);
@@ -325,7 +324,7 @@ export const ChatBox: React.FC<{
     try {
       const r = await api<AssistResponse>("/api/v2/assist", {
         method: "POST",
-        body: { company_id: cid || null, question: trimmed, role },
+        body: { company_id: cid || null, question: trimmed },
       });
       aiMsg = { role: "ai", r, t: isoNow() };
     } catch (e) {

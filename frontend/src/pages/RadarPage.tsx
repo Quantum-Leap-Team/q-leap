@@ -1261,7 +1261,7 @@ export const RadarPage: React.FC = () => {
                             onClick={(e) => {
                               e.stopPropagation();
                               hideEvent(x, companyId);
-                              track("hide", { event_id: ev.id });
+                              track("hide", { event_id: ev.id, company_id: companyId });
                               showToast(
                                 "Скрыто. Похожие новости опущены ниже в ленте",
                                 false,

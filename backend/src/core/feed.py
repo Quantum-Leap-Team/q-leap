@@ -353,9 +353,14 @@ _PF_CACHE: OrderedDict[tuple, tuple] = OrderedDict()
 _PF_CACHE_LOCK = threading.Lock()
 
 
-def invalidate_portfolio_cache() -> None:
+def invalidate_portfolio_cache(company_id: str | None = None) -> None:
     with _PF_CACHE_LOCK:
-        _PF_CACHE.clear()
+        if company_id is None:
+            _PF_CACHE.clear()
+        else:
+            for key in list(_PF_CACHE):
+                if company_id in key[5]:
+                    _PF_CACHE.pop(key)
 
 
 def portfolio_feed(

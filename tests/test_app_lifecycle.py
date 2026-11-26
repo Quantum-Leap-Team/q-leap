@@ -16,7 +16,7 @@ from backend.src.api import main
 from backend.src.api.routes.v2 import deps
 from backend.src.core import news_service
 from backend.src.core.data import get_store
-from backend.src.core.users import find_user
+from backend.src.core.users import find_user, make_token
 
 
 class ReadyTests(unittest.TestCase):
@@ -63,7 +63,8 @@ class AccessScopeTests(unittest.TestCase):
         cls.client = TestClient(main.app)
 
     def status(self, headers):
-        return self.client.get(f"/api/v2/companies/{self.uid}/context", headers=headers).status_code
+        auth = {"Authorization": f"Bearer {make_token('ivanov')}"}
+        return self.client.get(f"/api/v2/companies/{self.uid}/context", headers={**auth, **headers}).status_code
 
     def test_default_scope_is_mine(self):
         self.assertEqual(deps.ACCESS_SCOPE.get(), "mine")

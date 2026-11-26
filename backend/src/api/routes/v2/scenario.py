@@ -2,26 +2,23 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 from fastapi import APIRouter
-from pydantic import BaseModel
 
 from ....agent import live_scenario
-from ....core.users import norm_role
-from .deps import current_user, in_thread, user_companies
+from .deps import current_user, failed_request, in_thread
+from ..schemas import ScenarioIn
 
 router = APIRouter()
-
-
-class ScenarioIn(BaseModel):
-    role: Optional[str] = None
 
 
 @router.post("/scenario/start")
 async def scenario_start(body: ScenarioIn):
     """Запустить (или перезапустить) сценарий для компаний текущего пользователя."""
-    return await in_thread(live_scenario.start, current_user()["login"], user_companies(), norm_role(body.role))
+    user = current_user()
+    try:
+        return await in_thread(live_scenario.start, user["login"], user["companies"], body.role or user["role"])
+    except Exception as exc:
+        raise failed_request(503, "Не удалось запустить сценарий", exc) from exc
 
 
 @router.get("/scenario")

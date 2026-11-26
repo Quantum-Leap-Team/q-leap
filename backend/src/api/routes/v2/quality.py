@@ -3,24 +3,24 @@
 from __future__ import annotations
 
 import json
-from typing import Optional
+import os
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from pydantic import BaseModel, Field
 
 from ....agent import quality
-from ....agent.insight_agent import load_insight
 from ....agent.llm import AgentLLM
 from ....agent.tools import AUDIT_FILE, REGISTRY
 from ....core import usage
 from ....core.feed import invalidate_portfolio_cache
 from ....core.data import get_store
-from ....core.news_service import REFRESH_STATUS, all_events
+from ....core.news_service import REFRESH_STATUS, event_counts
 from ....core.periods import news_as_of
 from ....core.research import get_research
 from ....core.semantic import mode as semantic_mode
 from ....core.taxonomy import ROLE_LENSES
-from .deps import CURRENT_USER, current_user, in_thread
+from .deps import check_company, current_user, failed_request, in_thread
+from .insights import visible_insight
+from ..schemas import TrackIn, FeedbackIn
 
 router = APIRouter()
 
@@ -31,6 +31,7 @@ async def status():
         store = get_store()
         research = get_research()
         as_of = news_as_of()
+        total_events, real_events = event_counts()
         return {
             "llm": AgentLLM().status(),
             "profiles_source": store.source.split("/")[-1],
@@ -40,8 +41,8 @@ async def status():
             "research_chunks": len(research.chunks),
             "research_mode": research.mode,
             "semantic_mode": semantic_mode(),
-            "events": len(all_events()),
-            "real_events": len(all_events(include_demo=False)),
+            "events": total_events,
+            "real_events": real_events,
             "news_refresh": REFRESH_STATUS,
             "news_as_of": as_of.isoformat(timespec="minutes") if as_of else None,
             "roles": {k: v["label"] for k, v in ROLE_LENSES.items()},
@@ -50,49 +51,24 @@ async def status():
     return await in_thread(_collect_status)
 
 
-class TrackIn(BaseModel):
-    kind: str = Field(..., max_length=20)
-    page: Optional[str] = Field(None, max_length=30)
-    company_id: Optional[str] = Field(None, max_length=20)
-    event_id: Optional[str] = Field(None, max_length=40)
-    rank: Optional[int] = Field(None, ge=1, le=500)  # позиция события в ленте, если открыто из ленты
-
-
 @router.post("/track")
 async def track(body: TrackIn):
     """События интерфейса для продуктовых метрик — без текста и содержимого запросов."""
+    if body.company_id:
+        check_company(body.company_id)
     try:
         await usage.record_usage(current_user()["login"], body.model_dump(exclude_none=True))
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise failed_request(422, "Некорректное событие статистики", exc) from exc
     if body.kind == "hide":
-        invalidate_portfolio_cache()
+        invalidate_portfolio_cache(body.company_id)
     return {"ok": True}
 
 
-class FeedbackIn(BaseModel):
-    insight_id: str = Field(..., min_length=1, max_length=80)
-    company_id: Optional[str] = Field(None, max_length=20)
-    event_id: Optional[str] = Field(None, max_length=80)
-    rating: int = Field(..., strict=True, ge=-1, le=1)
-    section: Optional[str] = Field(None, max_length=50)
-    comment: Optional[str] = Field(None, max_length=1000)
-    role: Optional[str] = Field(None, max_length=20)
-
-
 async def _feedback_insight(insight_id: str) -> tuple[str, dict]:
-    login = CURRENT_USER.get()
-    if not login:
-        raise HTTPException(401, "Войдите, чтобы оценить разбор")
     user = current_user()
-    if user["login"] != login:
-        raise HTTPException(401, "Сессия недействительна")
-    insight = await in_thread(load_insight, insight_id)
-    if not insight:
-        raise HTTPException(404, "Разбор не найден")
-    # Режим просмотра всей базы разрешает чтение, а оценки меняют ленту компании.
-    if insight["company_id"] not in {c["id"] for c in user["companies"]}:
-        raise HTTPException(403, "Вы можете оценивать разборы только по своим компаниям")
+    login = user["login"]
+    insight = await visible_insight(insight_id, own_company_only=True)
     return login, insight
 
 
@@ -113,7 +89,7 @@ async def feedback(body: FeedbackIn):
         raise HTTPException(422, "Оценка не соответствует указанному разбору")
     await usage.record_feedback(login, {"insight_id": body.insight_id, "rating": body.rating,
                                         "section": body.section, "comment": body.comment, **details})
-    invalidate_portfolio_cache()
+    invalidate_portfolio_cache(insight["company_id"])
     return {"ok": True, "rating": body.rating}
 
 
@@ -142,18 +118,18 @@ async def agent_audit(limit: int = Query(50, ge=1, le=500)):
 
 
 def _audit_tail(limit: int) -> list[dict]:
-    if not AUDIT_FILE.exists():
-        return []
     try:
-        size = AUDIT_FILE.stat().st_size
         chunk_bytes = max(65536, limit * 1024)
         with AUDIT_FILE.open("rb") as f:
-            if size > chunk_bytes:
-                f.seek(size - chunk_bytes)
-                raw = f.read().decode("utf-8", errors="replace")
-                lines = raw.splitlines()[1:]  # первая строка может быть разрезана seek'ом
-            else:
-                lines = f.read().decode("utf-8", errors="replace").splitlines()
+            size = os.fstat(f.fileno()).st_size
+            start = max(0, size - chunk_bytes)
+            partial = False
+            if start:
+                f.seek(start - 1)
+                partial = f.read(1) != b"\n"
+            lines = f.read(min(size, chunk_bytes)).decode("utf-8", errors="replace").splitlines()
+            if partial:
+                lines = lines[1:]
     except OSError:
         return []
     out: list[dict] = []
