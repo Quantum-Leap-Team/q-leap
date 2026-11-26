@@ -30,6 +30,13 @@ jobs:
         run: python scripts/eval_quality.py
       - name: Проверка качества против базовой линии
         run: python scripts/quality_gate.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Сборка фронтенда (TypeScript + Vite)
+        run: cd frontend && npm ci --ignore-scripts && npm run build
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -67,36 +74,12 @@ jobs:
             ./ "$APP_DIR/"
           # архив новостей и сохранённые ответы моделей только досеиваем: то, что накоплено на сервере, не затираем
           rsync -az --ignore-existing data/news_archive/ "$APP_DIR/data/news_archive/"
-      - name: Доступ раннера к перенесённому npm-кэшу
-        if: steps.cfg.outputs.ready == 'yes'
-        run: |
-          cache_dir="$APP_DIR/.npm-preheat"
-          if [ -L "$cache_dir" ]; then
-            echo "npm-кэш должен быть каталогом, а не символической ссылкой" >&2
-            exit 1
-          fi
-          if [ -d "$cache_dir" ]; then
-            # Кэш мог быть скопирован от root с закрытыми подкаталогами.
-            # Меняем владельца только этого кэша; символические ссылки не обходим.
-            # Используем уже работающий образ, без скачиваний и сети контейнера.
-            app_image="$(docker inspect --format '{{.Image}}' alpha_news_analytics)"
-            docker run --rm --network none --read-only --user 0 --entrypoint chown \
-              --mount "type=bind,source=$cache_dir,target=/npm-preheat" \
-              "$app_image" -R -h -P "$(id -u):$(id -g)" /npm-preheat
-            # Прогрев необязателен для чистой сборки; BuildKit использует тот же
-            # cache-mount /root/.npm при последующей сборке приложения.
-            docker build --progress=plain --file - "$cache_dir" <<'DOCKERFILE'
-          FROM public.ecr.aws/docker/library/node:20-alpine
-          COPY . /preheat/
-          RUN --mount=type=cache,target=/root/.npm cp -a /preheat/. /root/.npm/
-          DOCKERFILE
-          fi
       - name: Сборка и запуск
         if: steps.cfg.outputs.ready == 'yes'
         run: |
           # docker image prune НЕ делаем: dangling-слои — это кэш сборки;
           # вычищать их = каждый деплой собирать npm/pip с нуля
-          cd "$APP_DIR" && docker compose up -d --build --remove-orphans
+          cd "$APP_DIR" && NPM_REGISTRY=https://registry.npmmirror.com docker compose up -d --build --remove-orphans
       - name: Сервис отвечает
         if: steps.cfg.outputs.ready == 'yes'
         run: |

@@ -4,6 +4,8 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
     container_name: alpha_news_analytics
     restart: unless-stopped
     env_file:
@@ -30,7 +32,7 @@ services:
   # Действия, напоминания, обращения в банк, журнал использования, отзывы. Схема — миграции Alembic
   # (backend/migrations), применяются при старте backend.
   db:
-    image: public.ecr.aws/docker/library/postgres:16-alpine
+    image: dockerhub.timeweb.cloud/library/postgres:16-alpine
     container_name: qleap_db
     restart: unless-stopped
     environment:
