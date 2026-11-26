@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
 
 from ....core.taxonomy import ROLE_LENSES
 from ....core.users import DEMO_PASSWORD, authenticate, demo_users, make_token
 from .deps import current_user
+from ..schemas import DemoUsersOut, LoginIn, LoginOut, MeOut
 
 router = APIRouter()
 
 ROLES = {k: v["label"] for k, v in ROLE_LENSES.items()}
 
 
-@router.get("/demo-users")
+@router.get("/demo-users", response_model=DemoUsersOut)
 async def list_demo_users():
     """Демо-учётки для экрана входа (пароль у всех один — см. README)."""
     return {"password_hint": DEMO_PASSWORD, "items": [
@@ -23,12 +25,7 @@ async def list_demo_users():
         "roles": ROLES}
 
 
-class LoginIn(BaseModel):
-    login: str = Field(..., max_length=40)
-    password: str = Field(..., max_length=100)
-
-
-@router.post("/login")
+@router.post("/login", response_model=LoginOut)
 async def login(body: LoginIn):
     """Вход демо-учёткой. В продукте вход выполняет интернет-банк; здесь — мок с подписанным токеном."""
     user = authenticate(body.login, body.password)
@@ -37,10 +34,9 @@ async def login(body: LoginIn):
     return {"token": make_token(user["login"]), "login": user["login"], "role": user["role"]}
 
 
-@router.get("/me")
-async def me():
+@router.get("/me", response_model=MeOut)
+async def me(u: Annotated[dict, Depends(current_user)]):
     """Профиль пользователя: физлицо и компании, к которым у него есть доступ (мок интернет-банка)."""
-    u = current_user()
     return {"user": {"id": u["login"], "name": u["name"], "short": u["short"], "initials": u["initials"]},
             "auth": "Полномочия подтверждены при входе в интернет-банк Альфа-Бизнес",
             "role": u["role"], "role_label": u["role_label"], "companies": u["companies"], "roles": ROLES}

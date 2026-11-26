@@ -205,6 +205,11 @@ def all_events(include_demo: bool = True) -> list[dict]:
     return events if include_demo else [e for e in events if e.get("kind") not in SYNTHETIC_KINDS]
 
 
+def event_counts() -> tuple[int, int]:
+    events = all_events()
+    return len(events), sum(event.get("kind") not in SYNTHETIC_KINDS for event in events)
+
+
 def _all_events() -> list[dict]:
     with _lock:
         mtimes = _source_mtimes()
@@ -282,9 +287,9 @@ def refresh_rss() -> dict:
         market = []
     with _lock:
         _cache.clear()
-    all_events()
+    total, real = event_counts()
     REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"), last_fetched=len(items), last_error=None)
-    return {"fetched": len(items), "market_events": len(market)}
+    return {"fetched": len(items), "market_events": len(market), "events": total, "real_events": real}
 
 
 # ---------------------------------------------------------------------------
@@ -301,10 +306,10 @@ def _refresh_loop(interval_min: float, stop: threading.Event) -> None:
     while not stop.is_set():
         try:
             refresh_rss()
-        except Exception as exc:
+        except Exception:
             logger.exception("Ошибка фонового обновления RSS")
             REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"),
-                                  last_error=str(exc)[:200])
+                                  last_error="Не удалось обновить RSS")
         stop.wait(interval_min * 60)
 
 

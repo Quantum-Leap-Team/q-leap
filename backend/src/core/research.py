@@ -34,6 +34,7 @@ import numpy as np
 
 from .data import DATA_DIR
 from .taxonomy import FACTOR_PATTERNS
+from .tokenizer import _tokens
 
 logger = logging.getLogger("qleap.core.research")
 
@@ -52,38 +53,9 @@ REPORT_META = {
     "Бонд_Бриф_14092026": ("Бонд Бриф: итоги недели", "2026-09-14"),
 }
 
-STOP = set("""и в во не что он на я с со как а то все она так его но да ты к у же вы за бы по только ее мне было
-вот от меня еще нет о из ему теперь когда даже ну вдруг ли если уже или ни быть был него до вас нибудь опять уж
-вам ведь там потом себя ничего ей может они тут где есть надо ней для мы тебя их чем была сам чтобы без будто чего
-раз тоже себе под будет ж тогда кто этот того потому этого какой совсем ним здесь этом один почти мой тем чтобы
-нее сейчас были куда зачем всех никогда можно при наконец два об другой хоть после над больше тот через эти нас
-про всего них какая много разве три эту моя впрочем хорошо свою этой перед иногда лучше чуть том нельзя такой им
-более всегда конечно всю между это также г гг см рис""".split())
-
 VIEW_RE = re.compile(r"мы (?:ожида|полага|считае|сохраня|прогнозир|понизил|повысил|переставля|ориентиру)|"
                      r"наш\w* (?:прогноз|оценк|базов|ожидани)|по нашим оценкам|по нашей оценке|рекомендуем",
                      re.IGNORECASE)
-
-
-_ENDINGS = sorted("""ями ами ого его ому ему ыми ими иях ях ах ых их ой ей ий ый ая яя ое ее ые ие ов ев ам ям ом ем
-ую юю ость ости ия ие ий а я о е ы и у ю ь""".split(), key=len, reverse=True)
-
-
-def _stem(t: str) -> str:
-    """Лёгкий стеммер для русского: срез типовых окончаний + обрезка до 6 символов."""
-    if t[0].isdigit() or not re.match(r"[а-яё]", t):
-        return t
-    if len(t) > 4:
-        for e in _ENDINGS:
-            if t.endswith(e) and len(t) - len(e) >= 3:
-                t = t[: -len(e)]
-                break
-    return t[:6]
-
-
-def _tokens(text: str) -> list[str]:
-    toks = re.findall(r"[a-zа-яё0-9]+(?:[.,]\d+)?", text.lower().replace("ё", "е"))
-    return [_stem(t) for t in toks if t not in STOP and len(t) >= 2]
 
 
 def _is_garbage(line: str) -> bool:
@@ -196,6 +168,8 @@ class ResearchIndex:
         self.bm25 = BM25([_tokens(f"{c.title} {c.text}") for c in self.chunks])
         self._dense: Optional[np.ndarray] = None
         self._dense_state = "not_loaded"
+        self._dense_thread: Optional[threading.Thread] = None
+        self._dense_stop = threading.Event()
 
     # -------------------------------------------------------------- dense
     def _ensure_dense(self) -> bool:
@@ -208,7 +182,9 @@ class ResearchIndex:
             return False
         # векторы отчётов считаются в фоне: запрос не ждёт модель, пока идёт расчёт — поиск BM25
         self._dense_state = "loading"
-        threading.Thread(target=self._build_dense, daemon=True).start()
+        self._dense_stop.clear()
+        self._dense_thread = threading.Thread(target=self._build_dense, daemon=True, name="research-dense")
+        self._dense_thread.start()
         return False
 
     def _build_dense(self) -> None:
@@ -227,6 +203,10 @@ class ResearchIndex:
                     cache.unlink()
                     self._dense = None
             if self._dense is None:
+                if self._dense_stop.is_set():
+                    # приложение останавливается: тяжёлый расчёт не начинаем, повторим при следующем старте
+                    self._dense_state = "not_loaded"
+                    return
                 self._dense = np.array(embed_texts(texts, batch_size=16, show_progress=False), dtype=np.float32)
                 CACHE_DIR.mkdir(parents=True, exist_ok=True)
                 np.save(cache, self._dense)
@@ -235,6 +215,15 @@ class ResearchIndex:
         except Exception as exc:
             logger.warning("dense-поиск недоступен: %s", exc)
             self._dense_state = "unavailable"
+
+    def shutdown(self, timeout: float = 5.0) -> bool:
+        """Остановить фоновый расчёт dense-индекса (вызывается при остановке приложения)."""
+        self._dense_stop.set()
+        thread = self._dense_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout)
+            return not thread.is_alive()
+        return True
 
     @property
     def mode(self) -> str:

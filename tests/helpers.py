@@ -34,7 +34,13 @@ def migrate() -> None:
 def run(coro):
     """Выполнить корутину сервиса в синхронном тесте."""
     import asyncio
-    return asyncio.run(coro)
+    from backend.src.api.routes.v2.deps import CURRENT_USER
+    from backend.src.core.users import DEFAULT_LOGIN
+    token = CURRENT_USER.set(CURRENT_USER.get() or DEFAULT_LOGIN)
+    try:
+        return asyncio.run(coro)
+    finally:
+        CURRENT_USER.reset(token)
 
 
 def pick_company(prefixes):

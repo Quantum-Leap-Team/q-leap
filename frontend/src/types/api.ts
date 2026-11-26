@@ -626,6 +626,7 @@ export interface CalendarResponse {
   today: string;
   horizon_days: number;
   source_url?: string;
+  source_available?: boolean;
   items: CalendarEventItem[];
 }
 

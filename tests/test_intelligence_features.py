@@ -131,9 +131,11 @@ class HistorySearchAndFiltersTests(unittest.TestCase):
 
     def test_history_search_and_filters(self):
         uid, uid2, insights, briefs = self._sample_data()
+        from backend.src.agent import report_history
+
         with (
-            patch.object(api_reports, "list_insights", return_value=insights),
-            patch.object(api_reports, "list_briefs", return_value=briefs),
+            patch.object(report_history, "iter_insights", return_value=insights),
+            patch.object(report_history, "iter_briefs", return_value=briefs),
             patch.object(api_reports, "visible_companies", return_value={uid, uid2}),
         ):
             all_res = helpers.run(api_reports.history(limit=50))
@@ -176,6 +178,11 @@ class HistorySearchAndFiltersTests(unittest.TestCase):
         self.assertIsNone(res["company_id"])
         self.assertIn("answer", res)
         self.assertGreater(len(res["sources"]), 0)
+
+    def test_assistant_uses_session_role_even_when_request_specifies_another(self):
+        with patch.object(api_assistant, "assist_answer", return_value={}) as answer:
+            helpers.run(api_assistant.assist(api_assistant.AssistIn(question="Какие ставки сейчас?", role="owner")))
+        self.assertEqual(answer.call_args.kwargs["role"], demo_users()[0]["role"])
 
 
 class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):

@@ -727,6 +727,10 @@ def list_insights(limit: Optional[int] = None) -> list[dict]:
     return _INSIGHT_REPO.list_recent(limit=limit, sort_by_mtime_desc=False)
 
 
+def iter_insights():
+    return _INSIGHT_REPO.iter_recent()
+
+
 def history_item(d: dict) -> dict:
     """Строка истории отчётов для разбора."""
     ev = d.get("event") or {}

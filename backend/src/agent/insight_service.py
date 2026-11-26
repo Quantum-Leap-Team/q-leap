@@ -11,6 +11,9 @@ import logging
 import threading
 import uuid
 
+from ..core.context import build_context
+from ..core.news_service import get_event
+from ..core.ranking import score_event
 from .insight_agent import InsightAgent, find_insight, load_insight, save_insight
 from .llm import AgentLLM
 
@@ -28,7 +31,7 @@ def _finish(company_id: str, event_id: str, role: str, iid: str, draft: dict) ->
             InsightAgent(llm=AgentLLM()).run(company_id, event_id, role=role, session=iid, status="final")
     except Exception as exc:
         logger.warning("Уточнение LLM для %s (%s/%s) не удалось: %s", iid, company_id, event_id, exc)
-        save_insight({**draft, "status": "final", "ai_error": str(exc)[:200]})
+        save_insight({**draft, "status": "final", "ai_error": "Не удалось уточнить разбор"})
     finally:
         with _INFLIGHT_LOCK:
             _INFLIGHT.pop((company_id, event_id, role), None)
@@ -62,9 +65,15 @@ def get_or_create(
     iid = "ins_" + uuid.uuid4().hex[:10]
     with _INFLIGHT_LOCK:
         _INFLIGHT[key] = iid
-    draft = InsightAgent(llm=AgentLLM(force_offline=True)).run(
-        company_id, event_id, role=role, session=iid, fetch_article=False, status="draft"
-    )
+    try:
+        draft = InsightAgent(llm=AgentLLM(force_offline=True)).run(
+            company_id, event_id, role=role, session=iid, fetch_article=False, status="draft"
+        )
+    except Exception:
+        with _INFLIGHT_LOCK:
+            if _INFLIGHT.get(key) == iid:
+                _INFLIGHT.pop(key)
+        raise
     threading.Thread(
         target=_finish, args=(company_id, event_id, role, iid, draft), daemon=True, name=f"insight-{iid}"
     ).start()
@@ -76,7 +85,11 @@ def prefetch(company_id: str, event_ids: list[str], role: str) -> int:
     if not AgentLLM().available:
         return 0
     todo = []
-    for eid in event_ids[:3]:
+    context = build_context(company_id, role=role)
+    for eid in dict.fromkeys(event_ids[:3]):
+        event = get_event(eid)
+        if event is None or not score_event(context, event)["relevance_tier"]:
+            continue
         if find_insight(company_id, eid, role):
             continue
         with _INFLIGHT_LOCK:

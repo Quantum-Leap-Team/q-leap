@@ -2,77 +2,60 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException
 
 from ....core import actions as acts
 from ....core.news_service import event_title
 from .deps import check_company, current_user, in_thread, visible_companies
+from ..schemas import (
+    ReminderCreateOut, ReminderIn, RequestChangeOut, RequestCreateOut,
+    RequestIn, RequestListOut, RequestPatch, TaskChangeOut, TaskCreateOut,
+    TaskIn, TaskListOut, TaskPatch,
+)
 
 router = APIRouter()
 
 
-class TaskIn(BaseModel):
-    company_id: str
-    text: str = Field(..., min_length=3, max_length=500)
-    owner: str = Field("", max_length=60)
-    due: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
-    priority: Optional[str] = None
-    event_id: Optional[str] = Field(None, max_length=80)
-    insight_id: Optional[str] = Field(None, max_length=80)
-
-
-class TaskPatch(BaseModel):
-    status: Optional[str] = Field(None, pattern="^(todo|doing|done)$")
-    owner: Optional[str] = Field(None, max_length=60)
-    due: Optional[str] = Field(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
-
-
-@router.get("/tasks")
+@router.get("/tasks", response_model=TaskListOut)
 async def list_tasks():
     """Действия по всем компаниям пользователя: открытые сверху, по сроку."""
     return {"tasks": await acts.list_tasks(visible_companies()), "statuses": {"todo": "Сделать", "doing": "В работе", "done": "Готово"}}
 
 
-@router.post("/tasks")
-async def create_task(body: TaskIn):
+@router.post("/tasks", response_model=TaskCreateOut)
+async def create_task(body: TaskIn, user: Annotated[dict, Depends(current_user)]):
     check_company(body.company_id)
     ev_title = await in_thread(event_title, body.event_id) if body.event_id else ""
-    task, dup = await acts.add_task(body.company_id, body.text.strip(), owner=body.owner.strip(),
+    task, dup = await acts.add_task(body.company_id, body.text, owner=body.owner,
                               due=body.due or acts.default_due(body.priority), event_id=body.event_id or "",
                               event_title=ev_title, insight_id=body.insight_id or "",
-                              created_by=current_user()["login"])
+                              created_by=user["login"])
     return {"task": task, "duplicate": dup}
 
 
-@router.patch("/tasks/{task_id}")
+@router.patch("/tasks/{task_id}", response_model=TaskChangeOut)
 async def patch_task(task_id: int, body: TaskPatch):
-    task = await acts.update_task(task_id, visible_companies(), status=body.status,
-                            owner=None if body.owner is None else body.owner.strip(), due=body.due)
+    try:
+        task = await acts.update_task(task_id, visible_companies(), status=body.status,
+                                 owner=body.owner, due=body.due)
+    except acts.ActionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, "Укажите существующую дату в формате ГГГГ-ММ-ДД") from exc
     if not task:
         raise HTTPException(404, "Действие не найдено")
     return {"task": task}
 
 
-class ReminderIn(BaseModel):
-    company_id: str
-    title: str = Field(..., min_length=3, max_length=500)
-    due: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
-    note: str = Field("", max_length=300)
-    event_id: Optional[str] = Field(None, max_length=80)
-    insight_id: Optional[str] = Field(None, max_length=80)
-    priority: Optional[str] = None
-
-
-@router.post("/reminders")
-async def create_reminder(body: ReminderIn):
+@router.post("/reminders", response_model=ReminderCreateOut)
+async def create_reminder(body: ReminderIn, user: Annotated[dict, Depends(current_user)]):
     """Напоминание попадает в календарь на сайте, без файла для внешнего календаря."""
     check_company(body.company_id)
-    item, dup = await acts.add_reminder(body.company_id, body.title.strip(), due=body.due or acts.default_due(body.priority),
-                                  note=body.note.strip(), event_id=body.event_id or "", insight_id=body.insight_id or "",
-                                  created_by=current_user()["login"])
+    item, dup = await acts.add_reminder(body.company_id, body.title, due=body.due or acts.default_due(body.priority),
+                                  note=body.note, event_id=body.event_id or "", insight_id=body.insight_id or "",
+                                  created_by=user["login"])
     return {"reminder": item, "duplicate": dup}
 
 
@@ -91,38 +74,29 @@ async def remove_task(task_id: int):
     return {"ok": True}
 
 
-class RequestIn(BaseModel):
-    company_id: str
-    kind: str = Field(..., pattern="^(manager|callback|application)$")
-    product: str = Field("", max_length=200)
-    comment: str = Field("", max_length=1000)
-    event_id: Optional[str] = Field(None, max_length=80)
-
-
-class RequestPatch(BaseModel):
-    status: str = Field(..., pattern="^(accepted|resolved|cancelled)$")
-
-
-@router.get("/requests")
+@router.get("/requests", response_model=RequestListOut)
 async def list_requests():
     """Мои обращения в банк: номер, тип, продукт, событие, статус."""
     return {"items": await acts.list_requests(visible_companies()), "statuses": acts.REQUEST_STATUS}
 
 
-@router.post("/requests")
-async def create_request(body: RequestIn):
+@router.post("/requests", response_model=RequestCreateOut)
+async def create_request(body: RequestIn, user: Annotated[dict, Depends(current_user)]):
     """Обращение к менеджеру после разбора. В прототипе сохраняется; в банке уходит в CRM менеджеру клиента."""
     check_company(body.company_id)
     ev_title = await in_thread(event_title, body.event_id) if body.event_id else ""
-    req = await acts.add_request(body.company_id, body.kind, product=body.product.strip(), comment=body.comment.strip(),
+    req = await acts.add_request(body.company_id, body.kind, product=body.product, comment=body.comment,
                            event_id=body.event_id or "", event_title=ev_title,
-                           created_by=current_user()["login"])
+                           created_by=user["login"])
     return {"request": req, "message": "Менеджер свяжется в течение рабочего дня. В демо обращение сохранено со статусом «принято»."}
 
 
-@router.patch("/requests/{req_id}")
+@router.patch("/requests/{req_id}", response_model=RequestChangeOut)
 async def patch_request(req_id: int, body: RequestPatch):
-    req = await acts.update_request(req_id, visible_companies(), body.status)
+    try:
+        req = await acts.update_request(req_id, visible_companies(), body.status)
+    except acts.ActionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     if not req:
         raise HTTPException(404, "Обращение не найдено")
     return {"request": req}

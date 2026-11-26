@@ -17,6 +17,7 @@ from ....core.periods import DEFAULT_PERIOD, normalize as norm_period
 from ....core.taxonomy import FACTORS
 from ....core.users import DEMO_ROLE, norm_role
 from .deps import check_company, current_user, in_thread, user_companies
+from ..schemas import FeedPeriod, Role
 
 router = APIRouter()
 
@@ -46,13 +47,13 @@ async def demo_companies():
 
 @router.get("/portfolio")
 async def portfolio(
-    period: str = Query(DEFAULT_PERIOD),
-    role: Optional[str] = None,
+    period: FeedPeriod = Query(DEFAULT_PERIOD),
+    role: Role | None = None,
     demo: bool = True,
     limit: int = Query(40, ge=1, le=100),
 ):
     """Сводная лента по всем компаниям пользователя: одно событие — один раз, с перечнем затронутых компаний."""
-    t0 = time.time()
+    t0 = time.perf_counter()
     user = current_user()
     eff_role = norm_role(role or user.get("role") or DEMO_ROLE)
     companies = user_companies()
@@ -66,19 +67,19 @@ async def portfolio(
         limit=limit,
         feedback_by_company=await _portfolio_feedback(companies),
     )
-    return {**out, "elapsed_ms": int((time.time() - t0) * 1000)}
+    return {**out, "elapsed_ms": int((time.perf_counter() - t0) * 1000)}
 
 
 @router.get("/portfolio/matrix")
 async def portfolio_risk_matrix(
-    period: str = Query("week"),
-    role: Optional[str] = None,
+    period: FeedPeriod = Query("week"),
+    role: Role | None = None,
     demo: bool = True,
     max_events: int = Query(8, ge=3, le=15),
     max_factors: int = Query(7, ge=3, le=12),
 ):
     """Матрица рисков холдинга (Companies × Events и Companies × Macro Factors с оценкой ₽ под риском)."""
-    t0 = time.time()
+    t0 = time.perf_counter()
     user = current_user()
     eff_role = norm_role(role or user.get("role") or DEMO_ROLE)
     companies = user_companies()
@@ -93,11 +94,11 @@ async def portfolio_risk_matrix(
         max_factors=max_factors,
         feedback_by_company=await _portfolio_feedback(companies),
     )
-    return {**out, "elapsed_ms": int((time.time() - t0) * 1000)}
+    return {**out, "elapsed_ms": int((time.perf_counter() - t0) * 1000)}
 
 
 @router.get("/companies/{uid}/context")
-async def company_context(uid: str, role: Optional[str] = None):
+async def company_context(uid: str, role: Role | None = None):
     check_company(uid)
     return await in_thread(build_context, uid, role=norm_role(role))
 
@@ -126,10 +127,10 @@ async def read_profile_overrides(uid: str):
 
 @router.put("/companies/{uid}/profile-overrides")
 async def write_profile_overrides(uid: str, body: ProfileOverridesIn):
-    """Сохраняет уточнения профиля компании («Уточнить профиль бизнеса») и пересчитывает флаги/экспозиции."""
+    """Заменяет уточнения профиля целиком. Пропущенные поля очищаются."""
     check_company(uid)
     saved = await in_thread(save_profile_overrides, uid, body.model_dump(exclude_none=True))
-    invalidate_portfolio_cache()
+    invalidate_portfolio_cache(uid)
     ctx = await in_thread(build_context, uid)
     return {
         "company_id": uid,

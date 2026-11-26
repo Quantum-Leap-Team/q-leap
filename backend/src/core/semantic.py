@@ -28,7 +28,7 @@ from typing import Optional
 
 import numpy as np
 
-from .research import _tokens
+from .tokenizer import _tokens
 from .taxonomy import OKVED_KEYWORDS, SECTION_KEYWORDS
 
 logger = logging.getLogger("qleap.core.semantic")

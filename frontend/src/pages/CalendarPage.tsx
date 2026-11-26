@@ -582,6 +582,9 @@ export const CalendarPage: React.FC = () => {
             России по ключевой ставке, вступление законов и норм, дедлайны задач
             и ваши напоминания.
           </p>
+          {c.source_available === false && (
+            <p role="status">Расписание заседаний Банка России временно недоступно.</p>
+          )}
         </div>
         <div className="cal-head__actions">
           <button
