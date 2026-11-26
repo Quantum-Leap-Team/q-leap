@@ -72,7 +72,9 @@ jobs:
       - name: Сборка и запуск
         if: steps.cfg.outputs.ready == 'yes'
         run: |
-          cd "$APP_DIR" && docker compose up -d --build --remove-orphans && docker image prune -f >/dev/null
+          # docker image prune НЕ делаем: dangling-слои — это кэш сборки;
+          # вычищать их = каждый деплой собирать npm/pip с нуля
+          cd "$APP_DIR" && docker compose up -d --build --remove-orphans
       - name: Сервис отвечает
         if: steps.cfg.outputs.ready == 'yes'
         run: |
