@@ -43,6 +43,11 @@ def news_as_of() -> Optional[datetime]:
     return latest if latest and _utc_now_naive() - latest > STALE_AFTER else None
 
 
+def utc_now() -> datetime:
+    """Текущее время UTC без tzinfo — единая точка для меток создания/аудита/логов по всему проекту."""
+    return _utc_now_naive()
+
+
 def now_utc() -> datetime:
     return news_as_of() or _utc_now_naive()
 

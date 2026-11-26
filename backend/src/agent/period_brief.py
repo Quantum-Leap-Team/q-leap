@@ -20,7 +20,7 @@ from ..core.context import build_context
 from ..core.data import RUNTIME_DIR
 from ..core.events import parse_date
 from ..core.news_service import all_events
-from ..core.periods import PERIODS, in_window, now_utc, window
+from ..core.periods import PERIODS, in_window, now_utc, utc_now, window
 from ..core.ranking import rank_events
 from ..core.research import get_research
 from ..core.taxonomy import FACTORS, ROLE_LENSES
@@ -272,7 +272,7 @@ def build_period_brief(
         if not refresh and key in _cache:
             return {**_cache[key], "from_cache": True}
     llm = llm or AgentLLM()
-    generated = datetime.now().isoformat(timespec="seconds")
+    generated = utc_now().isoformat(timespec="seconds")
     bid = "brf_" + hashlib.sha1(f"{key}|{generated}".encode()).hexdigest()[:10]
     common = {**base, "id": bid, "events": events, "bank": bank, "exposures": exposures, "generated_at": generated}
 

@@ -21,6 +21,7 @@ from sqlalchemy.dialects.sqlite import insert as insert_sqlite
 
 from ..db.engine import session
 from ..db.models import Feedback, UsageEvent
+from .periods import utc_now
 from . import actions as acts
 
 logger = logging.getLogger("qleap.core.usage")
@@ -55,7 +56,7 @@ async def record_usage(user: str, event: dict) -> None:
     if event.get("kind") not in USAGE_KINDS:
         raise ValueError("Неизвестный тип события")
     async with session() as s:
-        s.add(UsageEvent(ts=datetime.now().replace(microsecond=0), user=user, **event))
+        s.add(UsageEvent(ts=utc_now().replace(microsecond=0), user=user, **event))
     if event.get("kind") == "hide":
         invalidate_feedback_cache(event.get("company_id"))
 
@@ -70,7 +71,7 @@ async def feedback_rating(login: str, insight_id: str) -> int | None:
 async def record_feedback(login: str, feedback: dict) -> None:
     async with session() as s:
         insert = insert_sqlite if s.get_bind().dialect.name == "sqlite" else insert_postgresql
-        vote = insert(Feedback).values(voter_login=login, ts=datetime.now(), **feedback)
+        vote = insert(Feedback).values(voter_login=login, ts=utc_now(), **feedback)
         await s.execute(vote.on_conflict_do_update(
             index_elements=[Feedback.voter_login, Feedback.insight_id],
             set_={key: getattr(vote.excluded, key) for key in ("rating", "ts", "section", "comment")},
@@ -97,7 +98,7 @@ async def load_feedback_adjustments(company_id: str, days: int = 90, *, include_
             _FB_CACHE.move_to_end(cache_key)
             return hit[1]
 
-    since_dt = datetime.now() - timedelta(days=days)
+    since_dt = utc_now() - timedelta(days=days)
     fb_rows: list[Feedback] = []
     hide_rows: list[UsageEvent] = []
     try:
@@ -187,7 +188,7 @@ async def load_feedback(since: datetime = datetime.min) -> list[dict]:
 
 async def product_metrics(days: int = 7) -> dict:
     """Продуктовые метрики за последние `days` дней. Визит — пара «пользователь × день»."""
-    since_dt = datetime.now() - timedelta(days=days)
+    since_dt = utc_now() - timedelta(days=days)
     since = since_dt.isoformat()
     async with session() as s:
         rows = [{"ts": _ts(r), "user": r.user, "kind": r.kind, "page": r.page, "event_id": r.event_id, "rank": r.rank}

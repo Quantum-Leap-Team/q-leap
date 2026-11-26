@@ -27,7 +27,7 @@ import os
 import re
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlsplit
@@ -38,6 +38,14 @@ import requests
 from ..repositories.file_store import atomic_write_json
 
 logger = logging.getLogger("qleap.news.rss_parser")
+
+
+def _utc_now_naive() -> datetime:
+    """Текущее время UTC без tzinfo — единая конвенция меток проекта (см. core/periods.utc_now).
+
+    Модуль слоя ниже core: локальный хелпер вместо импорта из core.
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 NEWS_CACHE_DIR = PROJECT_ROOT / "data" / "news_cache"
@@ -239,7 +247,7 @@ class NewsItem:
     link: str
     summary: str
     published: Optional[str] = None  # ISO-формат
-    fetched_at: str = field(default_factory=lambda: datetime.now().isoformat())
+    fetched_at: str = field(default_factory=lambda: _utc_now_naive().isoformat())
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -294,7 +302,7 @@ def parse_one_feed(
     parsed, error = None, None
     stop_hosts: set[str | None] = set()
     t0 = time.time()
-    health = {"polled_at": datetime.now().isoformat(timespec="seconds"), "ok": False}
+    health = {"polled_at": _utc_now_naive().isoformat(timespec="seconds"), "ok": False}
     for url in [feed_config["url"]] + list(feed_config.get("alt", [])):
         host = urlsplit(url).hostname
         if host in stop_hosts:

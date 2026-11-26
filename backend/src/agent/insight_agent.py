@@ -24,6 +24,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 from ..core.data import RUNTIME_DIR
+from ..core.periods import utc_now
 from ..core.taxonomy import FACTORS, ROLE_LENSES
 from ..core.text_utils import dedupe_facts, is_readable_prose
 from ..repositories.file_store import AtomicJsonStore
@@ -76,7 +77,7 @@ def _lookup_get(key: tuple[str, str, str]) -> Optional[tuple[str, float]]:
 
 
 def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
+    return utc_now().isoformat(timespec="seconds")
 
 
 class InsightAgent:

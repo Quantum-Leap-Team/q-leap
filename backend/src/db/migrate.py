@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from alembic import command
@@ -56,7 +56,8 @@ def _dt(value) -> datetime:
     try:
         return datetime.fromisoformat(str(value))
     except ValueError:
-        return datetime.now()
+        # единая конвенция проекта: naive UTC (см. core/periods.utc_now; слой db не импортирует core)
+        return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _row(model, data: dict):
