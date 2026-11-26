@@ -173,11 +173,25 @@ class EffectiveDatesTests(unittest.TestCase):
     def test_dates_with_trigger_only(self):
         from backend.src.core.dates import effective_dates as f
         self.assertEqual(f("Закон вступит в силу с 1 января 2027 года.", "2026-10-20"), ["2027-01-01"])
-        self.assertEqual(f("Пошлины будут введены с 1 декабря.", "2026-10-20"), ["2026-12-01"])
-        self.assertEqual(f("РЖД с января повышает тарифы на 9%", "2026-10-20"), ["2027-01-01"])
         self.assertEqual(f("Заседание ЦБ 23 октября.", "2026-10-20"), [])
         self.assertEqual(f("Курс превысил 12,5 рубля с 1 мая — данные биржи.", "2026-10-20"), [])
         self.assertEqual(f("Новые требования вступают в силу 01.09.2026.", "2026-10-20"), [])  # в прошлом
+
+    def test_weak_candidates_wait_for_confirmation(self):
+        """Гибрид (задача #37): слабые «с даты» не попадают в календарь без подтверждения семантикой/LLM."""
+        from unittest import mock
+
+        from backend.src.core import dates
+        for text, iso in [("Пошлины будут введены с 1 декабря.", "2026-12-01"),
+                          ("РЖД с января повышает тарифы на 9%", "2027-01-01")]:
+            with mock.patch.object(dates, "_sim_ready", return_value=False):
+                self.assertEqual(dates.extract_effective(text, "2026-10-20"), ([], [iso]))  # ушла на верификацию
+            with mock.patch.object(dates, "_sim_ready", return_value=True), \
+                    mock.patch.object(dates, "_cosine", return_value=dates.SIM_HI + 0.01):
+                self.assertEqual(dates.effective_dates(text, "2026-10-20"), [iso])  # семантика подтвердила
+            with mock.patch.object(dates, "_sim_ready", return_value=True), \
+                    mock.patch.object(dates, "_cosine", return_value=dates.SIM_LO - 0.01):
+                self.assertEqual(dates.effective_dates(text, "2026-10-20"), [])    # семантика отклонила
 
 
 NPA_RSS = """<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Правовые нормативные акты</title>

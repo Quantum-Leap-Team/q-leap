@@ -1,14 +1,23 @@
 """
-Даты вступления в силу и начала действия из текста новости — правилами, без LLM.
+Даты вступления в силу и начала действия из текста новости — гибрид (задача хаба #37).
 
-Берём дату, только если рядом есть слово о начале действия («вступит в силу», «начнёт действовать»,
-«вводится», «с 1 января»): так «заседание 23 октября» или «данные за 1 марта» не попадают в календарь.
-Год не указан — ближайшая такая дата после публикации. Даты в прошлом относительно публикации и дальше
-двух лет отбрасываются.
+Шаг 1 — правила: сильный признак («вступит в силу», «начнёт действовать») подтверждает любую
+дату предложения; слабый («повышает тарифы с 1 января») оставляет кандидата неоднозначным.
+Шаг 2 — семантика: неоднозначные кандидаты сверяются косинусным сходством предложения
+с эталонами «норма начинает действовать с даты» на развёрнутой модели эмбеддингов
+(rag/embeddings, локально, миллисекунды). Серая зона уходит на LLM-верификацию.
+Шаг 3 — валидатор: календарная корректность, не раньше публикации, горизонт два года.
+Шаг 4 — в календарь (event["effective_dates"]) попадают только подтверждённые;
+неоднозначные лежат в event["dates_review"], пока фоновый агент (agent/date_checker.py)
+не проверит их LLM. Если семантика не прогрета, а LLM недоступен — неоднозначные даты
+в календарь не попадают: недостающие данные — не факты.
+
+Год не указан — ближайшая такая дата после публикации.
 """
 
 from __future__ import annotations
 
+import os
 import re
 from datetime import date, datetime, timezone
 from typing import Optional
@@ -28,13 +37,28 @@ _TEXT_DATE = rf"(\d{{1,2}})\s+{_MONTH_RE}(?:\s+(20\d\d))?"
 _NUM_DATE = r"(\d{1,2})\.(\d{1,2})\.(20\d\d)"
 
 # «вступит в силу 1 марта» — сильный признак: берём любую дату в предложении;
-# «повышает тарифы с января» — изменение с даты: берём только дату после предлога «с»
+# «повышает тарифы с января» — изменение с даты: кандидат неоднозначен, пока не подтверждён
 _STRONG = re.compile(r"вступ\w*\s+в\s+силу|вступит|начн[её]т\s+действовать|начнут\s+действовать|"
                      r"будет\s+действовать|будут\s+действовать|заработа\w*|станет\s+обязательн\w*", re.I)
 _CHANGE = re.compile(r"ввод|введ|отмен|повыш|повыс|увелич|сниж|сократ|огранич|запрет|продл|индекс|ужесточ|"
                      r"расшир|обяза|тариф|пошлин|сбор|комисси|налог|ставк", re.I)
 _DATE_ANY = re.compile(rf"(?:{_TEXT_DATE}|{_NUM_DATE})", re.I)
 _DATE_FROM = re.compile(rf"\bс\s+(?:{_TEXT_DATE}|{_NUM_DATE}|{_MONTH_RE}(?:\s+(20\d\d))?|(20\d\d)\s+год)", re.I)
+
+# Пороги косинусного сходства (шаг 2). Калибровка на локальной light-модели (MiniLM-384d):
+# целевые фразы 0.37–0.49, шум («данные за 1 марта», «заседание 1 марта») 0.19–0.41 — перекрытие,
+# поэтому локально косинус решает только явные случаи, остальное проверяет LLM (серая зона).
+# На развёрнутой bge-m3 (EMBED_MODEL=full, сервер) сходства выше — авто-решений больше.
+SIM_HI = 0.60
+SIM_LO = 0.20
+
+_REFERENCE_PHRASES = (
+    "Норма вступает в силу с этой даты",
+    "Изменения начнут действовать с этой даты",
+    "С этой даты вводится новый порядок, требования становятся обязательными",
+    "Тарифы, ставки и требования применяются начиная с этой даты",
+)
+_ref_vecs: Optional[list[list[float]]] = None
 
 
 def _month(word: str) -> int:
@@ -66,20 +90,63 @@ def _parse(g: tuple, base: date) -> Optional[date]:
     return None
 
 
-def effective_dates(text: str, published: Optional[str] = None) -> list[str]:
-    """ISO-даты начала действия, упомянутые в тексте (до трёх, по возрастанию)."""
+def _sim_ready() -> bool:
+    """Косинус доступен, только если модель эмбеддингов уже прогрета (семантика) — не грузим её в пути классификации."""
+    if os.environ.get("QLEAP_DATE_SIM", "1") == "0":
+        return False
+    try:
+        from . import semantic
+        return semantic.mode() == "embeddings"
+    except Exception:
+        return False
+
+
+def _cosine(sent: str) -> float:
+    """Максимальное косинусное сходство предложения с эталонами начала действия."""
+    global _ref_vecs
+    from ..rag.embeddings import embed_texts
+    if _ref_vecs is None:
+        _ref_vecs = embed_texts(list(_REFERENCE_PHRASES), show_progress=False)
+    vec = embed_texts([sent], show_progress=False)[0]
+    return max(sum(a * b for a, b in zip(vec, ref)) for ref in _ref_vecs)
+
+
+def extract_effective(text: str, published: Optional[str] = None) -> tuple[list[str], list[str]]:
+    """(подтверждённые даты; неоднозначные — на LLM-верификацию). Каждая — до трёх, по возрастанию."""
     if not text:
-        return []
+        return [], []
     try:
         base = datetime.fromisoformat(str(published)[:10]).date() if published else _utc_today()
     except ValueError:
         base = _utc_today()
-    found = set()
+    sim_ready = _sim_ready()
+    confirmed: set[date] = set()
+    review: set[date] = set()
     for sent in re.split(r"(?<=[.!?])\s+", text):
-        hits = []
+        if not sent.strip():
+            continue
+        strong_hits = (d for d in (_parse(m.groups(), base) for m in _DATE_ANY.finditer(sent))
+                       if d and base <= d and (d - base).days <= 730)
+        from_hits = (d for d in (_parse(m.groups(), base) for m in _DATE_FROM.finditer(sent))
+                     if d and base <= d and (d - base).days <= 730)
         if _STRONG.search(sent):
-            hits += [_parse(m.groups(), base) for m in _DATE_ANY.finditer(sent)]
-        if _STRONG.search(sent) or _CHANGE.search(sent):
-            hits += [_parse(m.groups(), base) for m in _DATE_FROM.finditer(sent)]
-        found |= {d.isoformat() for d in hits if d and base <= d and (d - base).days <= 730}
-    return sorted(found)[:3]
+            confirmed |= set(strong_hits) | set(from_hits)  # сильный признак: даты предложения подтверждены
+        elif _CHANGE.search(sent):
+            candidates = set(from_hits)
+            if not candidates:
+                continue
+            if not sim_ready:
+                review |= candidates  # семантика не прогрета — решит LLM (или дата не попадёт в календарь)
+                continue
+            sim = _cosine(sent)
+            if sim >= SIM_HI:
+                confirmed |= candidates
+            elif sim >= SIM_LO:
+                review |= candidates  # серая зона — на LLM-верификацию
+            # ниже SIM_LO — отклонено семантикой: в календарь не попадает
+    return sorted(d.isoformat() for d in confirmed)[:3], sorted(d.isoformat() for d in review)[:3]
+
+
+def effective_dates(text: str, published: Optional[str] = None) -> list[str]:
+    """ISO-даты начала действия, упомянутые в тексте (до трёх, по возрастанию) — только подтверждённые."""
+    return extract_effective(text, published)[0]
