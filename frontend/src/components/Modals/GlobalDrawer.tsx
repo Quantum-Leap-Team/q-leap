@@ -18,6 +18,7 @@ import {
   fmtDate,
   fmtDateTime,
   plural,
+  RISK_LVL,
   safeUrl,
   short,
   unent,
@@ -522,7 +523,7 @@ const DeliveryDrawerContent: React.FC = () => {
 
   const [draft, setDraft] = useState(deliveryPrefs);
   const [topItems, setTopItems] = useState<FeedResponse["items"]>([]);
-  const [riskIdx, setRiskIdx] = useState<number | null>(null);
+  const [riskLevel, setRiskLevel] = useState<string | null>(null);
 
   const comp = me?.companies?.find((c) => c.id === companyId);
   const compName = comp?.demo_label || comp?.okved || companyId;
@@ -542,7 +543,7 @@ const DeliveryDrawerContent: React.FC = () => {
       .then((f) => {
         if (!active) return;
         setTopItems(f.items.slice(0, 3));
-        setRiskIdx(f.risk?.index ?? null);
+        setRiskLevel(f.risk?.level ?? null);
       })
       .catch(() => {});
     return () => {
@@ -736,9 +737,9 @@ const DeliveryDrawerContent: React.FC = () => {
           <div className="deliv__msg-title">
             ☀️ Утренний радар для «{short(compName, 38)}»
           </div>
-          {riskIdx !== null && (
+          {riskLevel && RISK_LVL[riskLevel] && (
             <div className="small muted" style={{ marginBottom: 6 }}>
-              Индекс риска за период: <b>{riskIdx}/100</b>
+              Оценка фона за период: <b>{RISK_LVL[riskLevel][0]}</b>
             </div>
           )}
           <ol className="deliv__msg-list">
@@ -753,7 +754,6 @@ const DeliveryDrawerContent: React.FC = () => {
                       : "⚪"}{" "}
                     {short(unent(it.event.title), 78)}
                   </b>
-                  <span className="muted"> ({it.relevance}/100)</span>
                 </li>
               ))
             ) : (

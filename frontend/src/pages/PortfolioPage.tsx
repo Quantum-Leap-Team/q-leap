@@ -14,7 +14,7 @@ import {
   unent,
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
-import { ImpactTag, ScoreBadge } from "../components/Widgets/Badges";
+import { ImpactTag } from "../components/Widgets/Badges";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
 
 export const PortfolioPage: React.FC = () => {
@@ -191,14 +191,12 @@ export const PortfolioPage: React.FC = () => {
                 <thead>
                   <tr>
                     <th>Компания</th>
-                    <th>Под риском</th>
+                    <th>Рисков</th>
                     {matrix.factors.map((f) => (
                       <th key={f.factor} title={f.label}>
                         <div>{f.short}</div>
                         <small className="muted">
-                          {f.total_at_risk_rub_m > 0
-                            ? `≈ ${f.total_at_risk_rub_m} млн ₽`
-                            : `${f.events_count} комп.`}
+                          {f.events_count} комп.
                         </small>
                       </th>
                     ))}
@@ -220,8 +218,8 @@ export const PortfolioPage: React.FC = () => {
                         </button>
                       </td>
                       <td className="hx-rub">
-                        {c.total_at_risk_rub_m > 0 ? (
-                          <b>{c.total_at_risk_rub_m} млн ₽</b>
+                        {c.risks_count > 0 ? (
+                          <b>{c.risks_count}</b>
                         ) : (
                           <span className="muted">—</span>
                         )}
@@ -235,7 +233,7 @@ export const PortfolioPage: React.FC = () => {
                               <button
                                 type="button"
                                 className={`hx-cell hx-cell--${imp}`}
-                                title={`${c.label} × ${f.label}: событий ${cell.total_events}, макс. значимость ${cell.max_relevance}/100`}
+                                title={`${c.label} × ${f.label}: событий ${cell.total_events}`}
                                 onClick={() =>
                                   goCompany(
                                     c.id,
@@ -243,12 +241,8 @@ export const PortfolioPage: React.FC = () => {
                                   )
                                 }
                               >
-                                <b>{cell.max_relevance}</b>
-                                <small>
-                                  {cell.est_rub_m > 0
-                                    ? `${cell.est_rub_m} млн`
-                                    : `${cell.total_events} соб.`}
-                                </small>
+                                <b>{cell.total_events} соб.</b>
+                                <small>{IMPACT[imp] || ""}</small>
                               </button>
                             ) : (
                               <span className="hx-cell hx-cell--none">—</span>
@@ -265,7 +259,7 @@ export const PortfolioPage: React.FC = () => {
                 <thead>
                   <tr>
                     <th>Компания</th>
-                    <th>Индекс</th>
+                    <th>Уровень</th>
                     {matrix.events.map((ev) => (
                       <th key={ev.id} title={unent(ev.title)}>
                         <div>{short(unent(ev.title), 36)}</div>
@@ -291,7 +285,11 @@ export const PortfolioPage: React.FC = () => {
                       </td>
                       <td>
                         <span className={`dot dot--${c.risk_level}`} />{" "}
-                        <b>{c.risk_index}</b>
+                        <span>
+                          {(RISK_LVL[c.risk_level]?.[0] || "")
+                            .replace(" риск", "")
+                            .toLowerCase()}
+                        </span>
                       </td>
                       {matrix.events.map((ev) => {
                         const cell = matrix.event_cells[c.id]?.[ev.id];
@@ -301,15 +299,10 @@ export const PortfolioPage: React.FC = () => {
                               <button
                                 type="button"
                                 className={`hx-cell hx-cell--${cell.impact}`}
-                                title={cell.why || `${cell.relevance}/100`}
+                                title={cell.why || IMPACT[cell.impact] || ""}
                                 onClick={() => goCompany(c.id, ev.id)}
                               >
-                                <b>{cell.relevance}</b>
-                                <small>
-                                  {cell.est_rub_m > 0
-                                    ? `${cell.est_rub_m} млн`
-                                    : IMPACT[cell.impact] || ""}
-                                </small>
+                                <b>{IMPACT[cell.impact] || "Затронуто"}</b>
                               </button>
                             ) : (
                               <span className="hx-cell hx-cell--none">—</span>
@@ -388,9 +381,6 @@ export const PortfolioPage: React.FC = () => {
                       {ev.is_synthetic ? "Демо" : ev.source_tag || ""}
                     </span>
                     <span>{fmtDate(ev.published)}</span>
-                    <span className="item__right">
-                      <ScoreBadge score={x.relevance} />
-                    </span>
                   </div>
                   <a
                     className="item__title"
@@ -408,16 +398,14 @@ export const PortfolioPage: React.FC = () => {
                         key={c.id}
                         className="hit"
                         href={`#/event/${ev.id}`}
-                        title={`Значимость ${c.relevance}/100, ${
-                          IMPACT[c.impact] || ""
-                        }`}
+                        title={IMPACT[c.impact] || ""}
                         onClick={(e) => {
                           e.preventDefault();
                           goCompany(c.id, ev.id);
                         }}
                       >
                         <span className={`dot dot--${c.impact}`} />
-                        {c.label} <b>{c.relevance}</b>
+                        {c.label}
                       </a>
                     ))}
                   </div>

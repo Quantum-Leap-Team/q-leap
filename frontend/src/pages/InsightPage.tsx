@@ -52,7 +52,6 @@ import {
   ImpactTag,
   InlineCitations,
   OriginTag,
-  ScoreBadge,
 } from "../components/Widgets/Badges";
 
 interface InlineQaEntry {
@@ -310,7 +309,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
                   {q.event.source_tag || ""}, быстрая оценка до полного разбора
                 </div>
               </div>
-              <ScoreBadge score={q.relevance} />
             </div>
             <p className="item__why">{whyLine(q)}</p>
           </div>
