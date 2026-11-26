@@ -400,7 +400,7 @@ def portfolio_feed(
                                    "impact": x["impact"]})
     items = []
     for g in by_event.values():
-        cs = sorted(g["companies"], key=lambda z: (-z["relevance_tier"], -z["relevance"], -z["feedback_factor"]))
+        cs = sorted(g["companies"], key=lambda z: (-z["relevance"], -z["feedback_factor"]))
         strong = [z for z in cs if z["relevance"] >= STRONG_RELEVANCE]
         sharp = [z for z in cs if z["relevance"] >= 60]
         worst = next((z["impact"] for z in cs if z["impact"] in ("risk", "mixed")), cs[0]["impact"])
@@ -412,7 +412,7 @@ def portfolio_feed(
         adjustment = relevance * (item["companies"][0]["feedback_factor"] - 1)
         half_gap = DIVERSITY_MAX_GAP / 2
         priority = relevance + max(-half_gap, min(half_gap, adjustment))
-        return -item["relevance_tier"], -priority, -relevance, -item["rank"]
+        return -priority, -relevance, -item["rank"]
 
     # Оценки меняют порядок сопоставимых карточек, сохраняя уровни релевантности.
     items.sort(key=portfolio_order)

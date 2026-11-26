@@ -247,10 +247,6 @@ class SemanticAndDiversityTests(unittest.TestCase):
         self.assertEqual(out[0]["relevance"], 80)
         self.assertEqual(out[1]["relevance"], 72)
         self.assertEqual(out[-1]["relevance"], 60)
-        items[3]["relevance_tier"] = 0
-        for x in items[:3]:
-            x["relevance_tier"] = 1
-        self.assertEqual(diversify(items)[1]["relevance"], 78)
 
     def test_coverage_counts_repeated_supported_topics(self):
         from backend.src.core.ranking import diversify
@@ -265,8 +261,6 @@ class SemanticAndDiversityTests(unittest.TestCase):
         }
         self.assertEqual(diversify([*rates, fuel]), [*rates[:2], fuel, rates[2]])
         self.assertTrue(fuel["diversified"])
-        fuel["relevance_tier"] = 1
-        self.assertEqual(diversify([*rates, fuel])[-1], fuel)
 
     def test_company_feed_diversifies_after_filtering_and_grouping(self):
         from backend.src.core import feed

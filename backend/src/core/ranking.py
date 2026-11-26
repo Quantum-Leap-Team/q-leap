@@ -21,8 +21,6 @@ ECONOMY_WIDE_FACTORS = {"tax_burden", "budget", "compliance_legal", "cyber_risk"
 COMMODITY_FACTORS = {"oil_gas", "metals", "agri", "gold", "energy_fuel"}
 FREIGHT_ACTIVITIES = ["49.2", "49.4", "50.2", "50.4", "51.2", "52"]
 CONFIRMED_CHANNELS = {"product", "fts", "user_profile", "scale"}
-# Диапазоны отделяют прямую связь от отраслевых и косвенных сигналов в API и интерфейсе.
-RELEVANCE_BANDS = {0: (0, 0), 1: (0, 69), 2: (0, 77), 3: (78, 100)}
 COUNTRY_ALIASES = {
     "кнр": "китай", "китайская народная республика": "китай",
     "турецкая республика": "турция", "республика казахстан": "казахстан",
@@ -296,8 +294,7 @@ def score_event(
             })
 
     score = (role_raw + semantic_bonus) * importance_factor * recency * feedback_factor
-    relevance_min, relevance_max = RELEVANCE_BANDS[strength]
-    relevance = max(relevance_min, min(relevance_max, round(100 * (1 - math.exp(-1.15 * raw)))))
+    relevance = 0 if not strength else max(0, min(100, round(100 * (1 - math.exp(-1.15 * raw)))))
 
     risk = sum(c["value"] for c in contribs if c["impact"] == "risk")
     opp = sum(c["value"] for c in contribs if c["impact"] == "opportunity")
@@ -346,7 +343,7 @@ def score_event(
 
 def relevance_order(item: dict) -> tuple:
     days = item["recency_days"]
-    return -item["relevance_tier"], -item["relevance"], -item["score"], days if days is not None else math.inf
+    return -item["score"], -item["relevance"], days if days is not None else math.inf
 
 
 def _topics(item: dict) -> tuple[str, ...]:
@@ -358,16 +355,14 @@ def _topics(item: dict) -> tuple[str, ...]:
 
 
 def diversify(items: list[dict], lam: float = DIVERSITY_LAMBDA, pool: int = DIVERSITY_POOL) -> list[dict]:
-    """Учитывает похожесть и охват тем, сохраняя порядок уровней доказательности."""
-    head, tail = list(items[:pool]), items[pool:]
+    """Учитывает похожесть и охват тем (MMR по пулу кандидатов)."""
+    head, tail = list(items[:pool]), list(items[pool:])
     topics = {id(x): _topics(x) for x in head}
     sigs = {key: frozenset(topic) for key, topic in topics.items()}
     coverage: Counter[str] = Counter()
     chosen: list[dict] = []
     while head:
-        tier = head[0].get("relevance_tier", 0)
-        peers = [x for x in head if x.get("relevance_tier", 0) == tier]
-        max_rem = max(x["relevance"] for x in peers)
+        max_rem = max(x["relevance"] for x in head)
 
         def priority(x):
             return x.get("score", x["relevance"]) if chosen else x["relevance"]
@@ -378,12 +373,10 @@ def diversify(items: list[dict], lam: float = DIVERSITY_LAMBDA, pool: int = DIVE
             if not topic:
                 return priority(x)
             sim = max((len(sx & sigs[id(c)]) / len(sx | sigs[id(c)]) for c in chosen if sx | sigs[id(c)]), default=0.0)
-            # Как в подходах к охвату тем, вклад следующего результата убывает
-            # с каждым уже выбранным результатом, раскрывающим основную тему.
             remaining = (1 - lam) ** coverage[topic[0]]
             return priority(x) * min(1 - lam * sim, remaining)
 
-        candidates = [x for x in peers if max_rem - x["relevance"] <= DIVERSITY_MAX_GAP]
+        candidates = [x for x in head if max_rem - x["relevance"] <= DIVERSITY_MAX_GAP]
         best = max(candidates, key=adjusted)
         head.remove(best)
         if best is not max(candidates, key=priority):
