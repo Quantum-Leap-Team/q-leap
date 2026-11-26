@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from urllib.robotparser import RobotFileParser
 from urllib.parse import urljoin, urlparse
 
+import requests
+
 logger = logging.getLogger("qleap.core.article")
 
 MAX_CHARS = 1500
@@ -86,18 +88,24 @@ class _Downloaded:
     url: str
 
 
+class _ManualRedirectSession(requests.Session):
+    def get_redirect_target(self, response: requests.Response) -> None:
+        # requests otherwise reads the redirect body while preparing Response.next,
+        # even with allow_redirects=False and stream=True.
+        return None
+
+
 def _safe_get(url: str, *, timeout: float, headers: dict[str, str], max_redirects: int = 5,
               check_robots: bool = False, max_bytes: int = _MAX_RESPONSE_BYTES) -> _Downloaded:
     """HTTP GET с проверкой SSRF на каждом шаге перенаправления."""
-    import requests
-
     current = (url or "").strip()
     for _ in range(max_redirects + 1):
         _safe_host(current)
         if check_robots and not robots_allowed(current):
             raise ValueError("robots.txt сайта запрещает автоматическую загрузку этой страницы")
         try:
-            with requests.get(current, timeout=timeout, allow_redirects=False, headers=headers, stream=True) as r:
+            with _ManualRedirectSession() as session, session.get(
+                    current, timeout=timeout, allow_redirects=False, headers=headers, stream=True) as r:
                 if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
                     current = urljoin(current, r.headers["location"])
                     continue
