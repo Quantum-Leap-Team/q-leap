@@ -19,7 +19,7 @@ from typing import Optional
 from ..news.archive import archive_key
 from .data import DATA_DIR, get_store
 from .events import classify, event_id, parse_date
-from .periods import set_latest_news
+from .periods import set_latest_news, utc_now
 from .triage_store import apply_topics
 
 logger = logging.getLogger("qleap.core.news_service")
@@ -263,7 +263,7 @@ def add_user_event(text: str, title: Optional[str] = None) -> dict:
         title, text = title or art["title"], art["text"]
     title = (title or text.split(".")[0])[:200]
     card = classify(title, text if text != title else "", source="user", source_tag=source_tag,
-                    link=link, published=published or datetime.now().isoformat(timespec="seconds"),
+                    link=link, published=published or utc_now().isoformat(timespec="seconds"),
                     kind="user", regions=_regions())
     card["id"] = event_id(title, link or text)
     card["trust"] = "user"
@@ -288,7 +288,7 @@ def refresh_rss() -> dict:
     with _lock:
         _cache.clear()
     total, real = event_counts()
-    REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"), last_fetched=len(items), last_error=None)
+    REFRESH_STATUS.update(last_at=utc_now().isoformat(timespec="seconds"), last_fetched=len(items), last_error=None)
     return {"fetched": len(items), "market_events": len(market), "events": total, "real_events": real}
 
 
@@ -308,7 +308,7 @@ def _refresh_loop(interval_min: float, stop: threading.Event) -> None:
             refresh_rss()
         except Exception:
             logger.exception("Ошибка фонового обновления RSS")
-            REFRESH_STATUS.update(last_at=datetime.now().isoformat(timespec="seconds"),
+            REFRESH_STATUS.update(last_at=utc_now().isoformat(timespec="seconds"),
                                   last_error="Не удалось обновить RSS")
         stop.wait(interval_min * 60)
 

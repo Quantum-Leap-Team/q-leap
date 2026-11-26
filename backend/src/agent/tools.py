@@ -26,6 +26,7 @@ from typing import Any, Callable, Optional
 from ..core.context import build_context
 from ..core.data import RUNTIME_DIR, get_store
 from ..core.news_service import all_events, get_event
+from ..core.periods import utc_now
 from ..core.ranking import score_event
 from ..core.research import get_research
 
@@ -61,7 +62,7 @@ class ToolRegistry:
     def call(self, name: str, args: dict, *, trace: list, role: Optional[str] = None,
              session: str = "") -> Any:
         t0 = time.time()
-        entry = {"ts": datetime.now().isoformat(timespec="seconds"), "session": session,
+        entry = {"ts": utc_now().isoformat(timespec="seconds"), "session": session,
                  "tool": name, "role": role,
                  "args_hash": hashlib.sha1(json.dumps(args, sort_keys=True, ensure_ascii=False,
                                                       default=str).encode()).hexdigest()[:10]}

@@ -14,9 +14,9 @@ import logging
 import os
 import re
 import threading
-from datetime import date
 from typing import Any, Optional
 
+from ..core.periods import utc_now
 from ..repositories.file_store import atomic_write_json
 from .llm_client import LLM_CACHE_DIR, LLMClient
 
@@ -92,7 +92,7 @@ def _spent_today() -> float:
         if not BUDGET_FILE.exists():
             return 0.0
         d = json.loads(BUDGET_FILE.read_text(encoding="utf-8"))
-        return float(d.get(str(date.today()), 0.0))
+        return float(d.get(str(utc_now().date()), 0.0))
     except Exception:
         logger.warning("Не удалось прочитать файл дневного бюджета %s", BUDGET_FILE, exc_info=True)
         return 0.0
@@ -107,7 +107,7 @@ def _add_spend(rub: float) -> None:
         except Exception:
             logger.warning("Сброс повреждённого файла бюджета %s", BUDGET_FILE)
             d = {}
-        key = str(date.today())
+        key = str(utc_now().date())
         d[key] = round(float(d.get(key, 0.0)) + rub, 4)
         try:
             atomic_write_json(BUDGET_FILE, d)
