@@ -19,29 +19,46 @@ import re
 import socket
 import threading
 from collections import OrderedDict
+from dataclasses import dataclass
+from urllib.robotparser import RobotFileParser
 from urllib.parse import urljoin, urlparse
 
 logger = logging.getLogger("qleap.core.article")
 
-URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
 MAX_CHARS = 1500
+_MAX_RESPONSE_BYTES = 2_000_000
 _MAX_ROBOTS_CACHE = 256
-_ROBOTS: OrderedDict[str, object] = OrderedDict()
+_ROBOTS: OrderedDict[str, RobotFileParser] = OrderedDict()
 _ROBOTS_LOCK = threading.Lock()
 
 
 def is_url(text: str) -> bool:
-    return bool(URL_RE.match((text or "").strip()))
+    try:
+        _parse_url(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _parse_url(url: str):
+    url = (url or "").strip()
+    if any(c.isspace() or ord(c) < 32 for c in url) or "\\" in url:
+        raise ValueError("Некорректный адрес сайта")
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Некорректный адрес сайта") from exc
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("Поддерживаются только ссылки http/https")
+    if not parsed.hostname or parsed.username is not None or port == 0 or "%" in parsed.hostname:
+        raise ValueError("Некорректный адрес сайта")
+    return parsed
 
 
 def _safe_host(url: str) -> None:
     """Защита от SSRF: запрещаем локальные и внутренние адреса, а также небезопасные схемы."""
-    parsed = urlparse((url or "").strip())
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError("Поддерживаются только ссылки http/https")
-    host = parsed.hostname or ""
-    if not host:
-        raise ValueError("Некорректный адрес сайта")
+    host = _parse_url(url).hostname
     try:
         for info in socket.getaddrinfo(host, None):
             ip = ipaddress.ip_address(info[4][0])
@@ -56,50 +73,68 @@ def _safe_host(url: str) -> None:
                 or ip.is_unspecified
             ):
                 raise ValueError("Ссылка ведёт на внутренний адрес — загрузка запрещена")
-    except socket.gaierror:
-        raise ValueError(f"Не удалось найти сайт {host}")
+    except (OSError, UnicodeError) as exc:
+        logger.debug("Не удалось разрешить адрес %s", host, exc_info=True)
+        raise ValueError("Не удалось определить сетевой адрес сайта") from exc
 
 
-def _safe_get(url: str, *, timeout: float, headers: dict[str, str], max_redirects: int = 5):
+@dataclass(frozen=True)
+class _Downloaded:
+    status_code: int
+    content_type: str
+    content: bytes
+    url: str
+
+
+def _safe_get(url: str, *, timeout: float, headers: dict[str, str], max_redirects: int = 5,
+              check_robots: bool = False, max_bytes: int = _MAX_RESPONSE_BYTES) -> _Downloaded:
     """HTTP GET с проверкой SSRF на каждом шаге перенаправления."""
     import requests
 
     current = (url or "").strip()
-    for _ in range(max_redirects):
+    for _ in range(max_redirects + 1):
         _safe_host(current)
-        r = requests.get(current, timeout=timeout, allow_redirects=False, headers=headers)
-        if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
-            current = urljoin(current, r.headers["location"])
-            if urlparse(current).scheme not in ("http", "https"):
-                raise ValueError("Перенаправление на неподдерживаемый адрес")
-            continue
-        return r
+        if check_robots and not robots_allowed(current):
+            raise ValueError("robots.txt сайта запрещает автоматическую загрузку этой страницы")
+        try:
+            with requests.get(current, timeout=timeout, allow_redirects=False, headers=headers, stream=True) as r:
+                if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                    current = urljoin(current, r.headers["location"])
+                    continue
+                content = bytearray()
+                if r.status_code == 200:
+                    for chunk in r.iter_content(chunk_size=32_768):
+                        content.extend(chunk[:max_bytes - len(content)])
+                        if len(content) >= max_bytes:
+                            break
+                return _Downloaded(r.status_code, r.headers.get("content-type", "html"), bytes(content), current)
+        except (requests.RequestException, OSError) as exc:
+            logger.debug("Ошибка загрузки с %s", _parse_url(current).hostname, exc_info=True)
+            raise ValueError("Не удалось загрузить страницу сайта") from exc
     raise ValueError("Слишком много перенаправлений")
 
 
 def robots_allowed(url: str, ua: str = "QLeapNewsBot") -> bool:
     """Проверка robots.txt с защитой от SSRF и ограниченным LRU-кешем."""
-    from urllib import robotparser
-
-    _safe_host(url)
-    parts = urlparse(url)
+    parts = _parse_url(url)
     site = f"{parts.scheme}://{parts.netloc}"
 
     with _ROBOTS_LOCK:
         cached = _ROBOTS.get(site)
         if cached is not None:
             _ROBOTS.move_to_end(site)
-            return cached.can_fetch(ua, url)  # type: ignore[attr-defined]
+            return cached.can_fetch(ua, url)
 
-    rp = robotparser.RobotFileParser()
-    try:
-        r = _safe_get(f"{site}/robots.txt", timeout=4, headers={"User-Agent": ua}, max_redirects=3)
-        rp.parse(r.text.splitlines() if r.status_code == 200 else [])
-    except ValueError:
-        raise
-    except Exception:
-        logger.debug("robots.txt недоступен для %s — считаем доступ разрешённым", site)
-        rp.parse([])
+    rp = RobotFileParser()
+    r = _safe_get(f"{site}/robots.txt", timeout=4, headers={"User-Agent": ua}, max_redirects=3, max_bytes=512_000)
+    if r.status_code == 200:
+        rp.parse(r.content.decode("utf-8-sig", errors="replace").splitlines())
+    elif r.status_code in (404, 410):
+        rp.allow_all = True
+    elif r.status_code in (401, 403):
+        rp.disallow_all = True
+    else:
+        raise ValueError("Не удалось проверить правила автоматической загрузки сайта")
 
     with _ROBOTS_LOCK:
         _ROBOTS[site] = rp
@@ -112,33 +147,29 @@ def robots_allowed(url: str, ua: str = "QLeapNewsBot") -> bool:
 
 def fetch_full_text(url: str, max_chars: int = 12000, timeout: int = 8) -> dict:
     """Полный текст статьи для анализа. Бросает ValueError, если загрузка запрещена или невозможна."""
-    _safe_host(url)
-    if not robots_allowed(url):
-        raise ValueError("robots.txt сайта запрещает автоматическую загрузку этой страницы")
-    return fetch_article(url, timeout=timeout, max_chars=max_chars)
+    return fetch_article(url, timeout=timeout, max_chars=max_chars, check_robots=True)
 
 
-def fetch_article(url: str, timeout: int = 15, max_chars: int = MAX_CHARS) -> dict:
+def fetch_article(url: str, timeout: int = 15, max_chars: int = MAX_CHARS, *, check_robots: bool = True) -> dict:
     from bs4 import BeautifulSoup
 
     url = (url or "").strip()
-    if urlparse(url).scheme not in ("http", "https"):
-        raise ValueError("Поддерживаются только ссылки http/https")
+    _parse_url(url)
     headers = {
         "User-Agent": "Mozilla/5.0 (compatible; QLeapNewsBot/1.0; +hackathon prototype)",
         "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
         "Accept-Language": "ru-RU,ru;q=0.9",
     }
-    r = _safe_get(url, timeout=timeout, headers=headers, max_redirects=5)
+    r = _safe_get(url, timeout=timeout, headers=headers, max_redirects=5, check_robots=check_robots)
     if r.status_code != 200:
         raise ValueError(f"Сайт ответил кодом {r.status_code}")
-    if "html" not in r.headers.get("content-type", "html"):
+    if "html" not in r.content_type.lower():
         raise ValueError("По ссылке не HTML-страница")
     try:
-        soup = BeautifulSoup(r.content[:2_000_000], "html.parser")
+        soup = BeautifulSoup(r.content, "html.parser")
     except Exception as exc:
-        logger.warning("Ошибка разбора HTML %s: %s", url, exc)
-        raise ValueError(f"Не удалось разобрать HTML-страницу: {exc}") from exc
+        logger.exception("Ошибка разбора HTML для %s", _parse_url(url).hostname)
+        raise ValueError("Не удалось разобрать HTML-страницу") from exc
 
     def meta(*names: str) -> str:
         for n in names:
