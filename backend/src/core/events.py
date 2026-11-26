@@ -23,6 +23,7 @@ from functools import lru_cache
 from typing import Iterable, Optional
 
 from .dates import effective_dates
+from .ru_nlp import extract_entities, resolve_regions_and_countries
 from .taxonomy import FACTOR_PATTERNS, FACTORS, OKVED_KEYWORDS, SECTION_KEYWORDS, TRADE_COUNTRIES
 
 UP = r"повыс|повышени|(?<![а-яё])рост|вырос|растут|растёт|увелич|подорож|ужесточ|ускор|расшир|введ|ввод|продл|максимум|превыс|подскоч|взлет|взлёт"
@@ -213,25 +214,38 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
     okved_prefixes = [pref for pref, kws in OKVED_KEYWORDS.items()
                       if any(re.search(k, text, re.IGNORECASE) for k in kws)]
 
-    # Регионы (по основе слова, чтобы ловить падежи).
-    found_regions = []
+    # Сущности Natasha NER + лемматизация регионов/стран через pymorphy3
+    entities = extract_entities(text)
+    focus_entities = extract_entities(focus)
+    ner_regions, ner_countries_all, ner_countries_focus = resolve_regions_and_countries(text, focus, regions)
+
+    # Регионы (Natasha LOC + pymorphy3 леммы + страховочный срез по основе).
+    found_regions = list(ner_regions)
     for reg in regions:
-        if not reg:
+        if not reg or reg in found_regions:
             continue
         stem = reg.split()[0][:-2] if len(reg.split()[0]) > 5 else reg.split()[0]
         if len(stem) >= 4 and re.search(re.escape(stem), text):
             found_regions.append(reg)
 
-    # Страны-партнёры ВЭД в тексте (динамическое сопоставление с географией компании, не только Китай).
-    found_countries = [
-        cname for cname, pat in TRADE_COUNTRIES.items()
-        if re.search(pat, text, re.IGNORECASE)
-    ]
-    focus_countries = [c for c in found_countries if re.search(TRADE_COUNTRIES[c], focus, re.IGNORECASE)]
+    # Страны-партнёры ВЭД в тексте (регулярки + Natasha LOC).
+    found_countries = list(dict.fromkeys([
+        *(cname for cname, pat in TRADE_COUNTRIES.items() if re.search(pat, text, re.IGNORECASE)),
+        *ner_countries_all,
+    ]))
+    focus_countries = list(dict.fromkeys([
+        *(c for c in found_countries if c in TRADE_COUNTRIES and re.search(TRADE_COUNTRIES[c], focus, re.IGNORECASE)),
+        *(c for c in ner_countries_focus if c in found_countries),
+    ]))
     trade_countries = [
         c for c in focus_countries
-        if any(TRADE_ACTION.search(part) and re.search(TRADE_COUNTRIES[c], part, re.IGNORECASE)
-               for part in (title, lead))
+        if any(
+            TRADE_ACTION.search(part) and (
+                (c in TRADE_COUNTRIES and re.search(TRADE_COUNTRIES[c], part, re.IGNORECASE))
+                or c in resolve_regions_and_countries(part, part, ())[1]
+            )
+            for part in (title, lead)
+        )
     ]
     focus_prefixes = [p for p in okved_prefixes if any(re.search(k, title, re.IGNORECASE) for k in OKVED_KEYWORDS[p])]
     if not focus_prefixes:
@@ -273,6 +287,8 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
         "okved_prefixes": okved_prefixes,
         "regions": found_regions,
         "countries": found_countries,
+        "organizations": list(entities["orgs"]),
+        "title_organizations": list(extract_entities(title)["orgs"]),
         "ranking_evidence": {
             "prefixes": focus_prefixes,
             "sections": [s for s in sectors if any(re.search(k, focus, re.IGNORECASE) for k in SECTION_KEYWORDS[s])],

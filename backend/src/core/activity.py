@@ -15,14 +15,27 @@ _BOILERPLATE = frozenset(_tokens(
     "изделия продукция товары прочая прочие виды группировки назначение "
     "связанный специализированный неспециализированный различный другой "
     "включенный предприятия область основа отдельный преимущественно "
-    "научный исследования разработка технический проведение"
+    "научный исследования разработка технический проведение выращивание добыча переработка"
 ))
 _ANCHOR_DIVISIONS = 3
 _TERM_WINDOW = 8
-_SHORT_ACTIVITY_TERMS = {"ит", "сми", "жкх", "гэс", "аэс", "тэц", "лэп", "пвх"}
+_SHORT_ACTIVITY_TERMS = {
+    "ит", "сми", "жкх", "гэс", "аэс", "тэц", "лэп", "пвх",
+    "апк", "нпз", "спг", "гок", "ржд", "жд", "вэд", "мкд", "цфа", "азс",
+    "газ", "лес", "руд", "руда", "суд", "судно", "чай", "рис", "мех", "мясо", "рыба", "вода", "сыр", "соя", "дом",
+}
+_PAREN_EXCL_RE = re.compile(r"\(\s*(?:кроме|за\s+исключением)[^)]*\)", re.IGNORECASE)
+_TAIL_EXCL_RE = re.compile(
+    r"(?:,\s*|\s+)(?:кроме|за\s+исключением)\b[^;.]*|,\s*не\s+включен\w*\s+в\s+друг\w*\s+группиров\w*",
+    re.IGNORECASE,
+)
 _CATALOG_LOCK = RLock()
 _catalog_profiles = None
 _catalog_data = None
+
+
+def _clean_okved(name: str) -> str:
+    return _TAIL_EXCL_RE.sub("", _PAREN_EXCL_RE.sub(" ", name or "")).strip()
 
 
 @lru_cache(maxsize=4096)
@@ -32,7 +45,8 @@ def _terms(text: str) -> tuple[str, ...]:
 
 @lru_cache(maxsize=2048)
 def _activity_terms(name: str) -> frozenset[str]:
-    return frozenset(t for t in _terms(name) if t.isalpha() and (len(t) >= 4 or t in _SHORT_ACTIVITY_TERMS)) - _BOILERPLATE
+    clean = _clean_okved(name)
+    return frozenset(t for t in _terms(clean) if t.isalpha() and (len(t) >= 4 or t in _SHORT_ACTIVITY_TERMS)) - _BOILERPLATE
 
 
 def _build_catalog(profiles) -> tuple[dict[str, int], dict[str, set[tuple[str, frozenset[str]]]]]:

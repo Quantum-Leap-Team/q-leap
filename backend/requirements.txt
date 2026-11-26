@@ -19,9 +19,11 @@ transformers==5.20.2
 # без «+cpu»: на Linux из CPU-индекса возьмётся 2.14.1+cpu (без CUDA), на macOS — обычная сборка с PyPI
 torch==2.14.1
 
-# News
+# News & Russian NLP (лемматизация OpenCorpora + NER для деловых СМИ, 100% оффлайн)
 feedparser==6.0.14
 beautifulsoup4==4.14.3
+pymorphy3==2.0.6
+natasha==1.6.0
 
 # PDF-отчёты
 reportlab==5.1.0

@@ -36,6 +36,24 @@ SEMANTIC_SAME = 0.92
 SYNONYMS = [(r"банк\w* росси\w*|центробанк\w*|центральн\w* банк\w*", "ЦБ"),
             (r"правительств\w* рф|кабмин\w*", "правительство"), (r"\bрф\b|россии|российск\w*", "")]
 
+# Синонимичные названия одного и того же госрегулятора (не считать конфликтом разных компаний)
+_ORG_SYNONYMS = {
+    "банк": "цб",
+    "центробанк": "цб",
+    "центральный банк": "цб",
+    "кабмин": "правительство",
+    "кабинет министр": "правительство",
+    "минфин": "минфин",
+}
+
+
+def _orgs_conflict(a: dict, b: dict) -> bool:
+    """Если Natasha NER нашла конкретные организации в заголовках обеих новостей, и они не пересекаются
+    («Северсталь снизила выпуск стали» vs «НЛМК снизил выпуск стали») — это разные события."""
+    oa = {_ORG_SYNONYMS.get(x, x) for x in (a.get("title_organizations") or []) if x}
+    ob = {_ORG_SYNONYMS.get(x, x) for x in (b.get("title_organizations") or []) if x}
+    return bool(oa and ob and not (oa & ob))
+
 
 def _sig(card: dict) -> set[str]:
     title = card.get("title", "")
@@ -101,7 +119,7 @@ def _same_story(c: dict, h: dict, sigs: dict, facs: dict, nums: dict, same_url: 
     j = _jacc(sigs[c["id"]], sigs[h["id"]])
     if not same_url and j < LEXICAL_SEMANTIC:
         return False
-    if _conflict(c, h, sigs[c["id"]], sigs[h["id"]]):
+    if _conflict(c, h, sigs[c["id"]], sigs[h["id"]]) or _orgs_conflict(c, h):
         return False
     sc, sh = set(c.get("countries") or []), set(h.get("countries") or [])
     if sc and sh and not sc & sh:
