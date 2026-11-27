@@ -186,6 +186,37 @@ async def load_feedback(since: datetime = datetime.min) -> list[dict]:
     return [{"ts": _ts(r), "rating": r.rating, "section": r.section, "insight_id": r.insight_id} for r in rows]
 
 
+async def load_ltr_feedback_pairs(days: int = 180) -> list[dict]:
+    """Собирает размеченные пары (company_id, event_id, role, label) из отзывов и кликов/скрытий БД для Stage 4 LTR."""
+    since_dt = utc_now() - timedelta(days=days)
+    pairs: dict[tuple[str, str, str], float] = {}
+    async with session() as s:
+        events = (await s.scalars(select(UsageEvent).where(
+            UsageEvent.ts >= since_dt,
+            UsageEvent.kind.in_(("hide", "insight_open")),
+            UsageEvent.company_id.is_not(None),
+            UsageEvent.event_id.is_not(None),
+        ))).all()
+        for r in events:
+            key = (str(r.company_id), str(r.event_id), "cfo")
+            if r.kind == "hide":
+                pairs[key] = 0.0
+            elif r.kind == "insight_open" and key not in pairs:
+                pairs[key] = 1.5
+        fb_rows = (await s.scalars(select(Feedback).where(
+            Feedback.ts >= since_dt,
+            Feedback.company_id.is_not(None),
+            Feedback.event_id.is_not(None),
+        ))).all()
+        for r in fb_rows:
+            key = (str(r.company_id), str(r.event_id), str(r.role or "cfo"))
+            pairs[key] = 2.0 if int(r.rating or 0) > 0 else 0.0
+    return [
+        {"company_id": cid, "event_id": eid, "role": role, "label": label}
+        for (cid, eid, role), label in pairs.items()
+    ]
+
+
 async def product_metrics(days: int = 7) -> dict:
     """Продуктовые метрики за последние `days` дней. Визит — пара «пользователь × день»."""
     since_dt = utc_now() - timedelta(days=days)

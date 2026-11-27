@@ -194,3 +194,52 @@ def apply_ltr(items: list[dict], model: Optional[dict] = None) -> list[dict]:
         scored.append(updated)
     scored.sort(key=lambda x: (x["ltr_score"], x["relevance"], x["score"]), reverse=True)
     return scored
+
+
+def retrain_from_feedback_rows(
+    rows: list[dict],
+    *,
+    min_samples: int = MIN_SAMPLES,
+    save: bool = True,
+    path: Path = MODEL_PATH,
+) -> dict:
+    """Дообучает Stage 4 Pairwise LTR по записям обратной связи из БД (не затирает модель при нехватке данных)."""
+    from .context import build_context
+    from .news_service import all_events
+    from .ranking import rank_events
+
+    by_id = {e["id"]: e for e in all_events(include_demo=True)}
+    by_group: dict[tuple[str, str], list[tuple[str, float]]] = {}
+    for row in rows:
+        eid = str(row.get("event_id") or "")
+        cid = str(row.get("company_id") or "")
+        role = str(row.get("role") or "cfo")
+        if eid in by_id and cid:
+            by_group.setdefault((cid, role), []).append((eid, float(row.get("label") or 0.0)))
+
+    grouped_samples: list[list[tuple[dict, float]]] = []
+    for (cid, role), items in by_group.items():
+        try:
+            ctx = build_context(cid, role=role)
+        except Exception:
+            continue
+        evs = [by_id[eid] for eid, _ in items]
+        ranked = {x["event"]["id"]: x for x in rank_events(ctx, evs, diverse=False)}
+        grp = [(ranked[eid], label) for eid, label in items if eid in ranked]
+        if len(grp) >= 2:
+            grouped_samples.append(grp)
+
+    model = fit_pairwise_ltr(grouped_samples)
+    if model["samples"] < min_samples or model["pairs"] <= 0:
+        active = load_model(path)
+        return {
+            "trained": False,
+            "reason": "insufficient_samples",
+            "samples": model["samples"],
+            "pairs": model["pairs"],
+            "min_samples": min_samples,
+            "active_model": {"samples": active["samples"], "pairs": active["pairs"]} if active else None,
+        }
+    if save:
+        save_model(model, path=path)
+    return {"trained": True, **model}

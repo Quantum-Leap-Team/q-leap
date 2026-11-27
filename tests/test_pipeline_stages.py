@@ -119,6 +119,27 @@ class Stage4PairwiseLTRTests(unittest.TestCase):
         self.assertIs(ranked[0]["event"], good["event"])
         self.assertGreater(ranked[0]["ltr_score"], ranked[1]["ltr_score"])
 
+    def test_retrain_from_feedback_rows_guards_min_samples_and_trains_when_enough(self):
+        from backend.src.core.news_service import all_events
+        uid = str(get_store().profiles.index[0])
+        evs = all_events(include_demo=True)[:4]
+        rows = [
+            {"company_id": uid, "event_id": evs[0]["id"], "role": "cfo", "label": 2.0},
+            {"company_id": uid, "event_id": evs[1]["id"], "role": "cfo", "label": 0.0},
+            {"company_id": uid, "event_id": evs[2]["id"], "role": "cfo", "label": 1.5},
+            {"company_id": uid, "event_id": evs[3]["id"], "role": "cfo", "label": 0.0},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            mpath = Path(tmp) / "ltr_model.json"
+            too_few = ltr.retrain_from_feedback_rows(rows, min_samples=20, save=True, path=mpath)
+            self.assertFalse(too_few["trained"])
+            self.assertFalse(mpath.exists())
+
+            ok = ltr.retrain_from_feedback_rows(rows, min_samples=2, save=True, path=mpath)
+            self.assertTrue(ok["trained"])
+            self.assertTrue(mpath.exists())
+            self.assertGreater(ok["pairs"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

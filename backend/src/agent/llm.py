@@ -23,7 +23,7 @@ from .llm_client import LLM_CACHE_DIR, LLMClient
 logger = logging.getLogger("qleap.agent.llm")
 
 MODEL_MAIN = os.environ.get("QLEAP_MODEL_MAIN") or os.environ.get("ALPHA_MODEL") or "z-ai/glm-5.3-flash"
-MODEL_FAST = os.environ.get("QLEAP_MODEL_FAST") or "google/gemma-4-26b-a4b-it"
+MODEL_FAST = os.environ.get("QLEAP_MODEL_FAST") or "z-ai/glm-5.3-flash"
 DAILY_BUDGET_RUB = float(os.environ.get("QLEAP_DAILY_BUDGET_RUB", "450"))
 BUDGET_FILE = LLM_CACHE_DIR / "_budget.json"
 

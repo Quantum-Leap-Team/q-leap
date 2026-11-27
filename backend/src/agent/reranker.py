@@ -32,7 +32,9 @@ RERANK_SYSTEM = (
 
 
 def reranker_enabled() -> bool:
-    return os.getenv("QLEAP_RERANKER", "0").strip().lower() in ("1", "true", "yes", "on")
+    if os.getenv("QLEAP_OFFLINE", "").strip().lower() in ("1", "true", "yes"):
+        return False
+    return os.getenv("QLEAP_RERANKER", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def _company_brief(ctx: dict) -> str:
