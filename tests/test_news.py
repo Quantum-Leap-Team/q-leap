@@ -82,6 +82,27 @@ class EventTests(unittest.TestCase):
         ev = add_user_event("Минфин предложил повысить НДПИ для угольных компаний на 10% с 2027 года.")
         self.assertIn("tax_burden", [f["factor"] for f in ev["factors"]])
 
+    def test_private_corporate_bond_and_court_subsidy_do_not_trigger_macro(self):
+        bond = classify("ГК «Цифровые привычки» объявляет о планируемом дебютном размещении 3-летних облигаций объемом 500 млн руб.", "")
+        self.assertNotIn("bond_market", {f["factor"] for f in bond["factors"]})
+
+        ofz = classify("Минфин разместил ОФЗ на 100 млрд руб. на долговом рынке", "")
+        self.assertIn("bond_market", {f["factor"] for f in ofz["factors"]})
+
+        subsidy = classify("Суд разрешил Сарапульскому электрогенераторному заводу получить субсидию", "")
+        self.assertNotIn("budget", {f["factor"] for f in subsidy["factors"]})
+
+    def test_global_org_news_without_russia_is_filtered_for_domestic_companies(self):
+        uid = get_store().profiles.index[0]
+        ctx = build_context(uid)
+        for title in (
+            "ООН предупредила об обострении продовольственного кризиса в ближайшие полгода",
+            "Политолог: ЕС может перестать выделять деньги на зарплаты и пенсии",
+        ):
+            ev = classify(title, "")
+            self.assertTrue(ev["ranking_evidence"]["global_non_domestic"], title)
+            self.assertEqual(rank_events(ctx, [ev])[0]["relevance"], 0, title)
+
 
 class ArticleTests(unittest.TestCase):
     def test_llm_summary_drops_unsupported_numbers(self):
@@ -305,6 +326,15 @@ class DeduplicationTests(unittest.TestCase):
     def test_same_story_from_two_sources_is_merged(self):
         from backend.src.core.dedup import cluster
         cs = self.cards("ЦБ сохранил ключевую ставку на уровне 14%", "Банк России сохранил ключевую ставку на уровне 14%")
+        cluster(cs)
+        self.assertEqual(cs[1].get("duplicate_of"), "e0")
+
+    def test_sovfed_and_sf_abbreviations_merge_as_duplicates(self):
+        from backend.src.core.dedup import cluster
+        cs = self.cards(
+            "Совфед одобрил повышение лимита страхования по долгосрочным вкладам",
+            "СФ одобрил повышение лимита страхования по долгосрочным вкладам",
+        )
         cluster(cs)
         self.assertEqual(cs[1].get("duplicate_of"), "e0")
 

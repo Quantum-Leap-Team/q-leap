@@ -91,7 +91,10 @@ def score_event(
     matched_countries = [c for c in evidence.get("trade_countries", []) if _country_key(c) in profile_countries]
     trade = evidence.get("trade", False)
     geographic_trade = trade and bool(matched_countries)
-    foreign_only = bool(event_countries and not matched_countries and not evidence.get("domestic_focus"))
+    foreign_only = bool(
+        (event_countries and not matched_countries and not evidence.get("domestic_focus"))
+        or evidence.get("global_non_domestic")
+    )
     scope_matches = not rejected and not (foreign_only and trade)
     rule_match = scope_matches and _matches_activity(code, prefixes)
     title = event.get("title") or ""
@@ -136,7 +139,7 @@ def score_event(
         if factor == "fx_cny":
             if not evidence.get("cny_market", True) or ("китай" not in profile_countries and section != "K"):
                 continue
-        elif factor in {"inflation", "economic_growth", "labor"} and foreign_only:
+        elif factor in {"inflation", "economic_growth", "labor", "agri", "consumer_demand", "budget"} and foreign_only:
             continue
         elif factor in TRADE_FACTORS:
             if not (direct or geographic_trade and (not prefixes or factor == "fx_regulation")
