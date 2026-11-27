@@ -107,7 +107,9 @@ def assess(ranked: list[dict], period: str, events: list[dict], now) -> dict:
         bands, calibrated = {"p50": p50, "p90": p90}, True
     else:
         bands, pct, calibrated = dict(FALLBACK_BANDS), None, False
-    lvl = "high" if r["index"] > bands["p90"] else "mid" if r["index"] > bands["p50"] else "low"
+    p50_eff = max(bands["p50"], 15)
+    p90_eff = max(bands["p90"], 35)
+    lvl = "high" if r["index"] > p90_eff else "mid" if r["index"] > p50_eff else "low"
     strong = [x for x in ranked if x["relevance"] >= ATTENTION]
     return {**r, "level": lvl, "percentile": pct, "bands": bands, "calibrated": calibrated,
             "min_relevance": MIN_RISK_REL,

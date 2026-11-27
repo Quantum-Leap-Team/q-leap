@@ -13,6 +13,7 @@ from typing import Optional
 from .context import build_context
 from .dedup import WINDOW_H, facts_conflict
 from .events import parse_date
+from .ltr import apply_ltr
 from .news_service import REFRESH_STATUS, all_events, is_noise
 from .periods import counts as period_counts, in_window, now_utc
 from .ranking import DIVERSITY_MAX_GAP, diversify, rank_events, relevance_order
@@ -254,6 +255,8 @@ def company_feed(
     weak_limit: int = 40,
     feedback_prefs: Optional[dict] = None,
     collapse_stories: bool = True,
+    use_reranker: Optional[bool] = None,
+    use_ltr: bool = True,
 ) -> dict:
     """Лента компании за период: серверный финальный отбор (порог WEAK_RELEVANCE, скрытия, обратная связь),
     группировка «Живых сюжетов», события по убыванию значимости, индикатор риска, сводные счётчики.
@@ -294,6 +297,31 @@ def company_feed(
         selected, stories_merged = _attach_living_stories(selected)
         selected.sort(key=relevance_order)
 
+    # Этап 3: Listwise LLM-реранкер (топ-15 -> топ-5) при QLEAP_RERANKER=1 или явном use_reranker=True
+    stage3_reranked = False
+    if selected:
+        from ..agent.reranker import rerank_candidates, reranker_enabled
+        if use_reranker is True or (use_reranker is None and reranker_enabled()):
+            selected = rerank_candidates(ctx, selected)
+            stage3_reranked = any("reranker_grade" in x for x in selected[:15])
+            if stage3_reranked:
+                still_strong: list[dict] = []
+                for x in selected:
+                    if x["relevance"] < WEAK_RELEVANCE:
+                        if include_weak:
+                            weak_selected.append(x)
+                        else:
+                            filtered_weak += 1
+                    else:
+                        still_strong.append(x)
+                selected = still_strong
+
+    # Этап 4: Pairwise LTR-калибровка (если обучена модель в RUNTIME_DIR/ltr_model.json)
+    stage4_ltr = False
+    if use_ltr and selected:
+        selected = apply_ltr(selected)
+        stage4_ltr = any("ltr_score" in x for x in selected[:5])
+
     selected = diversify(selected)
     for i, item in enumerate(selected, 1):
         item["rank"] = i
@@ -320,6 +348,8 @@ def company_feed(
             "weak_total": len(weak_selected),
             "weak_returned": len(weak_top),
             "stories_merged": stories_merged,
+            "stage3_reranked": stage3_reranked,
+            "stage4_ltr": stage4_ltr,
             "feedback_samples": int((feedback_prefs or {}).get("samples") or 0),
         },
         "summary": {
