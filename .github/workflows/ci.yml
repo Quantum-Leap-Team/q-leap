@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci/test-ssh]
   pull_request:
 
 jobs:
@@ -51,42 +51,88 @@ jobs:
   deploy:
     needs: test-and-quality
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, qleap-prod]
-    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     concurrency: { group: deploy-prod, cancel-in-progress: false }
     env:
+      HOST: ${{ secrets.DEPLOY_HOST }}
+      USER_NAME: ${{ secrets.DEPLOY_USER }}
       APP_DIR: ${{ secrets.DEPLOY_PATH }}
+      RUN_TAG: ${{ github.run_id }}-${{ github.run_attempt }}
+      SSH_OPTS: >-
+        -o BatchMode=yes -o StrictHostKeyChecking=accept-new
+        -o ConnectTimeout=20 -o ConnectionAttempts=3
+        -o ServerAliveInterval=15 -o ServerAliveCountMax=4
     steps:
-      - name: Есть ли путь приложения (DEPLOY_PATH)
+      - name: Есть ли секреты деплоя
         id: cfg
-        run: echo "ready=$([ -n "$APP_DIR" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+        run: echo "ready=$([ -n "$HOST" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
         if: steps.cfg.outputs.ready == 'yes'
-      - name: Код в каталог приложения (локально, без сети)
+
+      - name: SSH-ключ и функция повторов
+        if: steps.cfg.outputs.ready == 'yes'
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf 'Host *\n  IdentityFile ~/.ssh/deploy\n' > ~/.ssh/config
+          cat > "$RUNNER_TEMP/retry.sh" <<'EOF'
+          # retry <попыток> <пауза_с> команда...   пауза растёт: d, 2d, 3d…
+          retry() {
+            local n=$1 d=$2; shift 2
+            for i in $(seq 1 "$n"); do
+              "$@" && return 0
+              echo "::warning::попытка $i/$n не удалась: $1 …"
+              [ "$i" -lt "$n" ] && sleep $((d * i))
+            done
+            return 1
+          }
+          EOF
+
+      - name: Код на сервер (rsync, повторяемый)
         if: steps.cfg.outputs.ready == 'yes'
         run: |
-          # .env, кеши и накопленные на сервере данные не трогаем; архив новостей только досеиваем, не затираем
-          rsync -az --delete \
+          . "$RUNNER_TEMP/retry.sh"
+          retry 6 15 rsync -az --delete --partial --timeout=60 -e "ssh $SSH_OPTS" \
             --exclude .git --exclude .env --exclude ci_runtime \
-            --exclude .npm-preheat \
             --exclude data/runtime --exclude data/news_cache --exclude data/vector_index \
             --exclude data/index_cache --exclude data/llm_cache --exclude data/news_archive \
-            ./ "$APP_DIR/"
-          # архив новостей и сохранённые ответы моделей только досеиваем: то, что накоплено на сервере, не затираем
-          rsync -az --ignore-existing data/news_archive/ "$APP_DIR/data/news_archive/"
-      - name: Сборка и запуск
+            ./ "$USER_NAME@$HOST:$APP_DIR/"
+          retry 6 15 rsync -az --ignore-existing --partial --timeout=60 -e "ssh $SSH_OPTS" \
+            data/news_archive/ "$USER_NAME@$HOST:$APP_DIR/data/news_archive/"
+
+      - name: Запуск сборки на сервере (отвязана от SSH-сессии)
         if: steps.cfg.outputs.ready == 'yes'
         run: |
-          # docker image prune НЕ делаем: dangling-слои — это кэш сборки;
-          # вычищать их = каждый деплой собирать npm/pip с нуля
-          cd "$APP_DIR" && NPM_REGISTRY=https://registry.npmmirror.com docker compose up -d --build --remove-orphans
+          . "$RUNNER_TEMP/retry.sh"
+          # Идемпотентно: если сборка этого запуска уже стартовала (SSH порвался после старта) — второй не запускаем.
+          retry 6 15 ssh $SSH_OPTS "$USER_NAME@$HOST" \
+            "[ -e ~/qleap-deploy.$RUN_TAG.log ] || { cd '$APP_DIR' && setsid nohup sh -c 'NPM_REGISTRY=https://registry.npmmirror.com docker compose up -d --build --remove-orphans > ~/qleap-deploy.$RUN_TAG.log 2>&1; echo \$? > ~/qleap-deploy.$RUN_TAG.status' > /dev/null 2>&1 < /dev/null & }"
+
+      - name: Ждём конца сборки (короткие подключения)
+        if: steps.cfg.outputs.ready == 'yes'
+        run: |
+          for i in $(seq 1 120); do
+            s=$(ssh $SSH_OPTS "$USER_NAME@$HOST" "cat ~/qleap-deploy.$RUN_TAG.status 2>/dev/null" || true)
+            if [ -n "$s" ]; then
+              [ "$s" = 0 ] && { echo "Сборка завершена"; exit 0; }
+              ssh $SSH_OPTS "$USER_NAME@$HOST" "tail -80 ~/qleap-deploy.$RUN_TAG.log" || true
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "Сборка не завершилась за 30 минут"; exit 1
+
       - name: Сервис отвечает
         if: steps.cfg.outputs.ready == 'yes'
         run: |
           for i in $(seq 1 60); do
-            if curl -fsS http://localhost:8000/health >/dev/null; then
-              echo "Сервис работает: http://92.53.115.56:8000"; exit 0; fi
+            if ssh $SSH_OPTS "$USER_NAME@$HOST" "curl -fsS http://localhost:8000/health" >/dev/null 2>&1; then
+              echo "Сервис работает: http://$HOST:8000"; exit 0; fi
             sleep 5
           done
-          cd "$APP_DIR" && docker compose logs --tail 80
+          ssh $SSH_OPTS "$USER_NAME@$HOST" "cd '$APP_DIR' && docker compose logs --tail 80" || true
           exit 1
