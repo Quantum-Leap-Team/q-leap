@@ -43,8 +43,8 @@ DEFAULT_MODEL = os.environ.get("ALPHA_MODEL", "").strip() or "z-ai/glm-5.3-flash
 
 # Уровень рассуждений для reasoning-моделей (low | medium | high; пусто — не передавать).
 REASONING_EFFORT = os.environ.get("QLEAP_REASONING_EFFORT", "low").strip()
-# Запас токенов на скрытые рассуждения по провайдеру модели.
-REASONING_HEADROOM = {"z-ai": 3000, "deepseek": 3000, "moonshotai": 3000, "qwen": 2000, "google": 2000}
+# Запас токенов на скрытые рассуждения по провайдеру модели (ограничиваем, чтобы не тратить 20-30с на thought-токены).
+REASONING_HEADROOM = {"z-ai": 600, "deepseek": 800, "moonshotai": 1500, "qwen": 600, "google": 600}
 _NO_REASONING_PARAM: set[str] = set()
 _NO_REASONING_LOCK = threading.Lock()
 
