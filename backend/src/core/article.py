@@ -134,7 +134,7 @@ def robots_allowed(url: str, ua: str = "QLeapNewsBot") -> bool:
             return cached.can_fetch(ua, url)
 
     rp = RobotFileParser()
-    r = _safe_get(f"{site}/robots.txt", timeout=4, headers={"User-Agent": ua}, max_redirects=3, max_bytes=512_000)
+    r = _safe_get(f"{site}/robots.txt", timeout=1.5, headers={"User-Agent": ua}, max_redirects=3, max_bytes=512_000)
     if r.status_code == 200:
         rp.parse(r.content.decode("utf-8-sig", errors="replace").splitlines())
     elif r.status_code in (404, 410):
@@ -153,12 +153,12 @@ def robots_allowed(url: str, ua: str = "QLeapNewsBot") -> bool:
     return rp.can_fetch(ua, url)
 
 
-def fetch_full_text(url: str, max_chars: int = 12000, timeout: int = 8) -> dict:
+def fetch_full_text(url: str, max_chars: int = 12000, timeout: float = 3.5) -> dict:
     """Полный текст статьи для анализа. Бросает ValueError, если загрузка запрещена или невозможна."""
     return fetch_article(url, timeout=timeout, max_chars=max_chars, check_robots=True)
 
 
-def fetch_article(url: str, timeout: int = 15, max_chars: int = MAX_CHARS, *, check_robots: bool = True) -> dict:
+def fetch_article(url: str, timeout: float = 15, max_chars: int = MAX_CHARS, *, check_robots: bool = True) -> dict:
     from bs4 import BeautifulSoup
 
     url = (url or "").strip()

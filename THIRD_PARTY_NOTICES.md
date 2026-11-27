@@ -159,6 +159,8 @@ HTML-очистка — через `BeautifulSoup`.
 | `torch` | 2.14.1 (на Linux — сборка +cpu) | BSD | Тензорный backend |
 | `feedparser` | 6.0.14 | BSD-2 | RSS-парсер |
 | `beautifulsoup4` | 4.14.3 | MIT | HTML-очистка |
+| `pymorphy3` | 2.0.6 | MIT | Офлайн-лемматизация русского языка (OpenCorpora) |
+| `natasha` | 1.6.0 | MIT | Офлайн NER для деловых СМИ (организации, локации, персоны) |
 | `requests` | 2.32.3 | Apache 2.0 | HTTP-клиент |
 | `python-dotenv` | 1.0.1 | BSD-3 | .env загрузка |
 

@@ -9,8 +9,9 @@ from fastapi import APIRouter, HTTPException, Query, Response
 
 from ....agent import quality
 from ....agent.llm import AgentLLM
+from ....agent.reranker import reranker_enabled
 from ....agent.tools import AUDIT_FILE, REGISTRY
-from ....core import usage
+from ....core import ltr, usage
 from ....core.feed import invalidate_portfolio_cache
 from ....core.data import get_store
 from ....core.news_service import REFRESH_STATUS, event_counts
@@ -41,6 +42,11 @@ async def status():
             "research_chunks": len(research.chunks),
             "research_mode": research.mode,
             "semantic_mode": semantic_mode(),
+            "reranker_enabled": reranker_enabled(),
+            "ltr_model": (
+                {"active": True, "samples": m["samples"], "pairs": m["pairs"], "trained_at": m.get("trained_at")}
+                if (m := ltr.load_model()) else {"active": False}
+            ),
             "events": total_events,
             "real_events": real_events,
             "news_refresh": REFRESH_STATUS,
@@ -97,6 +103,13 @@ async def feedback(body: FeedbackIn):
 async def metrics():
     """Метрики качества контента, персонализации и AI-компонентов, продуктовые метрики (docs/METRICS.md)."""
     return await quality.quality_metrics()
+
+
+@router.post("/quality/retrain-ltr")
+async def retrain_ltr(days: int = Query(180, ge=7, le=365)):
+    """Переобучить Stage 4 Pairwise LTR на накопленных оценках и скрытиях пользователей в БД."""
+    rows = await usage.load_ltr_feedback_pairs(days=days)
+    return await in_thread(ltr.retrain_from_feedback_rows, rows)
 
 
 @router.get("/model/provenance")

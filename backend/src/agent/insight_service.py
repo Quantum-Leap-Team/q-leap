@@ -21,13 +21,15 @@ logger = logging.getLogger("qleap.agent.insight_service")
 
 _INFLIGHT: dict[tuple, str] = {}           # (компания, событие, роль) → id разбора, который уточняется сейчас
 _INFLIGHT_LOCK = threading.Lock()
-_LLM_SLOTS = threading.BoundedSemaphore(3)
+_LLM_SLOTS = threading.BoundedSemaphore(4)       # приоритетные слоты для реальных кликов пользователя
+_PREFETCH_SLOTS = threading.BoundedSemaphore(1)  # отдельный слот для фонового prefetch (не блокирует клики)
 
 
-def _finish(company_id: str, event_id: str, role: str, iid: str, draft: dict) -> None:
+def _finish(company_id: str, event_id: str, role: str, iid: str, draft: dict, *, is_prefetch: bool = False) -> None:
     """Фоновое уточнение разбора с LLM; при сбое остаётся черновик на правилах."""
+    sem = _PREFETCH_SLOTS if is_prefetch else _LLM_SLOTS
     try:
-        with _LLM_SLOTS:
+        with sem:
             InsightAgent(llm=AgentLLM()).run(company_id, event_id, role=role, session=iid, status="final")
     except Exception as exc:
         logger.warning("Уточнение LLM для %s (%s/%s) не удалось: %s", iid, company_id, event_id, exc)
@@ -44,6 +46,8 @@ def get_or_create(
     offline: bool = False,
     refresh: bool = False,
     sync: bool = False,
+    *,
+    is_prefetch: bool = False,
 ) -> dict:
     """Разбор события для компании и роли. offline — без LLM, refresh — пересчитать, sync — дождаться LLM."""
     llm_ok = AgentLLM().available
@@ -75,7 +79,11 @@ def get_or_create(
                 _INFLIGHT.pop(key)
         raise
     threading.Thread(
-        target=_finish, args=(company_id, event_id, role, iid, draft), daemon=True, name=f"insight-{iid}"
+        target=_finish,
+        args=(company_id, event_id, role, iid, draft),
+        kwargs={"is_prefetch": is_prefetch},
+        daemon=True,
+        name=f"insight-{iid}",
     ).start()
     return draft
 
@@ -100,7 +108,7 @@ def prefetch(company_id: str, event_ids: list[str], role: str) -> int:
     def work():
         for eid in todo:
             try:
-                get_or_create(company_id, eid, role)
+                get_or_create(company_id, eid, role, is_prefetch=True)
             except Exception as exc:
                 logger.warning("Предзагрузка разбора %s для %s не удалась: %s", eid, company_id, exc)
 

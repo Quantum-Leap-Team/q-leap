@@ -50,7 +50,24 @@ FOREIGN_RATE = re.compile(
     r"ставк\w*\s+(?:ФРС|ЕЦБ|в США|в еврозоне|в Турции)",
     re.IGNORECASE,
 )
-DOMESTIC_FOCUS = re.compile(r"\bросси(?:[ияюе]|йск\w*)\b|(?-i:\bРФ\b)", re.IGNORECASE)
+DOMESTIC_FOCUS = re.compile(r"\bросси(?:[ияюе]|йск\w*)\b|(?-i:\bРФ\b)|\b(?:цб|минфин|госдум|совфед|правительств\w*\s+рф|росстат|фнс|фас)\b", re.IGNORECASE)
+GLOBAL_ORG_NOISE = re.compile(
+    r"(?-i:\b(?:ООН|МВФ|ВТО|ВОЗ|ЮНЕСКО|НАТО|ЕС)\b)|"
+    r"\b(?:всемирн\w+\s+банк|еврокомисси\w*|евросоюз\w*|бундестаг\w*|"
+    r"британск\w*|великобритани\w*|немецк\w*|французск\w*|американск\w*|"
+    r"украин\w*|японск\w*|япони\w*|польск\w*|испанск\w*|итальянск\w*|"
+    r"нидерланд\w*|швейцарск\w*|австрийск\w*|конгресс\w*\s+сша|сенат\w*\s+сша)\b",
+    re.IGNORECASE,
+)
+PRIVATE_BOND_ISSUE = re.compile(
+    r"(?:объявля\w*\s+о|планиру\w*\s+(?:размещ|выпуск)|дебютн\w*\s+размещен|закрыл\w*\s+книг\w*\s+заявок|"
+    r"размещени\w*\s+(?:\d+-летн\w*\s+)?облигац\w*\s+(?:объ[её]м|на\s+\d)|выпуск\w*\s+биржев\w*\s+облигац)",
+    re.IGNORECASE,
+)
+PRIVATE_COURT_SUBSIDY = re.compile(
+    r"\bсуд\w*\s+(?:разрешил|обязал|взыскал|отказал)[^.]{0,90}субсиди",
+    re.IGNORECASE,
+)
 TRADE_ACTION = re.compile(
     r"\b(?:импорт(?!озамещ)|экспорт|таможн|пошлин|фрахт|товарооборот|трансграничн|"
     r"торгов\w* ограничен|внешн\w* торгов|маршрут\w* перевоз|грузоперевоз|"
@@ -195,6 +212,13 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
             if term not in f["matched"] and len(f["matched"]) < 4:
                 f["matched"].append(term)
 
+    # Отсекаем ложные макро-срабатывания: частное дебютное размещение облигаций одной компании ≠ рынок ОФЗ,
+    # а единичный судебный спор конкретного завода за субсидию ≠ федеральная бюджетная политика.
+    if "bond_market" in factors and PRIVATE_BOND_ISSUE.search(focus) and not re.search(r"(?-i:\bОФЗ\b)|долгов\w*\s+рын|крив\w*\s+доходност|минфин", focus, re.I):
+        factors.pop("bond_market", None)
+    if "budget" in factors and PRIVATE_COURT_SUBSIDY.search(focus):
+        factors.pop("budget", None)
+
     intensity = 0.0
     if re.search(r"рекорд|резк|существенн|впервые|максимал|минимал|обвал|скач", focus, re.IGNORECASE):
         intensity += 0.15
@@ -270,6 +294,12 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
 
     sents = _sentences(text)
     confirmed_dates, review_dates = extract_effective(text, published)
+    title_global = bool(GLOBAL_ORG_NOISE.search(title))
+    title_foreign = any(c in TRADE_COUNTRIES and re.search(TRADE_COUNTRIES[c], title, re.IGNORECASE) for c in focus_countries)
+    domestic_focus = bool(DOMESTIC_FOCUS.search(title)) or (
+        bool(DOMESTIC_FOCUS.search(focus)) and not title_global and not title_foreign
+    )
+    global_non_domestic = bool(GLOBAL_ORG_NOISE.search(focus)) and not domestic_focus
     card = {
         "id": event_id(raw_title, link),
         "title": title.strip(),
@@ -297,9 +327,10 @@ def classify(title: str, summary: str = "", *, source: str = "", source_tag: str
             "countries": focus_countries,
             "trade_countries": trade_countries,
             "foreign_rate": bool(FOREIGN_RATE.search(title)),
+            "global_non_domestic": global_non_domestic,
             "money_market": bool(re.search(r"\b(?:своп\w*|овернайт|RUONIA)\b", title, re.IGNORECASE)),
             "cny_market": bool(CNY_MARKET.search(focus)),
-            "domestic_focus": bool(DOMESTIC_FOCUS.search(focus)),
+            "domestic_focus": domestic_focus,
             "trade": bool(TRADE_ACTION.search(focus)),
             "freight_market": bool(FREIGHT_MARKET.search(focus)),
             "business_action": title_action or lead_action,

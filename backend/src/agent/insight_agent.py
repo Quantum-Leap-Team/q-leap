@@ -94,7 +94,7 @@ class InsightAgent:
         self.budget_sec = (
             budget_sec
             if budget_sec is not None
-            else float(os.environ.get("QLEAP_INSIGHT_BUDGET_SEC", "40"))
+            else float(os.environ.get("QLEAP_INSIGHT_BUDGET_SEC", "15"))
         )
         self._t0 = time.time()
 
@@ -149,19 +149,41 @@ class InsightAgent:
             use_llm = os.environ.get("QLEAP_ARTICLE_LLM", "0") == "1"
             return call("read_full_article", event=event, llm=self.llm if use_llm else None)
 
+        ev_factors = [f["factor"] for f in event.get("factors", [])]
         plan_state = dict(st)
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        plan = self._plan(plan_state)
+        st["focus"] = plan_state.get("focus")
+
+        # ---------------------------------------------------------- PLAN
+        step(
+            "plan",
+            "План анализа",
+            plan=plan["steps"],
+            queries=plan["queries"],
+            hypotheses=plan.get("hypotheses", []),
+            planner=plan["planner"],
+        )
+
+        # ---------------------------------------------------------- ACT (параллельный сбор статьи + доказательств)
+        step("gather", "Сбор доказательств: полный текст, аналитика банка, контрагенты, связанные события")
+        with ThreadPoolExecutor(max_workers=5) as pool:
             f_art = pool.submit(read_article)
-            f_plan = pool.submit(self._plan, plan_state)
+            f_bank = pool.submit(self._search_bank, st, plan["queries"], call)
+            f_cp = pool.submit(call, "trace_counterparty_impact", context=ctx, event=event)
+            f_rel = pool.submit(call, "find_related_events", event=event, context=ctx, k=3)
+            f_prec = pool.submit(call, "find_historical_precedents", factors=ev_factors, k=2) if ev_factors else None
+
             try:
                 art = f_art.result()
             except Exception as exc:
                 art = None
                 logger.warning("Ошибка обработки полного текста для %s: %s", event_id, exc)
                 step("article", f"Не удалось обработать полный текст: {str(exc)[:120]}", level="warn")
-            plan = f_plan.result()
+            bank = f_bank.result()
+            cp_hits = f_cp.result()
+            related = f_rel.result()
+            precedents = f_prec.result() if f_prec is not None else []
 
-        st["focus"] = plan_state.get("focus")
         if art:
             st["article_text"] = art.pop("article_text", "")
             st["article"] = art
@@ -181,23 +203,6 @@ class InsightAgent:
                 reason=art.get("fetch_error"),
             )
 
-        # ---------------------------------------------------------- PLAN
-        step(
-            "plan",
-            "План анализа",
-            plan=plan["steps"],
-            queries=plan["queries"],
-            hypotheses=plan.get("hypotheses", []),
-            planner=plan["planner"],
-        )
-
-        # ---------------------------------------------------------- ACT (сбор)
-        step("gather", "Сбор доказательств: аналитика банка, контрагенты, связанные события")
-        bank = self._search_bank(st, plan["queries"], call)
-        cp_hits = call("trace_counterparty_impact", context=ctx, event=event)
-        related = call("find_related_events", event=event, context=ctx, k=3)
-        ev_factors = [f["factor"] for f in event.get("factors", [])]
-        precedents = call("find_historical_precedents", factors=ev_factors, k=2) if ev_factors else []
         st.update(bank=bank, cp_hits=cp_hits, related=related, precedents=precedents)
         self._register_evidence(st)
         step("evidence", f"Собрано доказательств: {len(st['evidence'])}", counts=self._evidence_counts(st))
@@ -205,6 +210,14 @@ class InsightAgent:
         # ---------------------------------------------------------- ANALYZE / CRITIC / ADAPT
         draft, mode = self._analyze(st)
         step("analyze", "Синтез интерпретации", mode=mode)
+        # Прогрессивное сохранение: при фоновом уточнении сразу отдаём пользователю LLM-разбор,
+        # пока критик в фоне допроверяет противоречия.
+        if mode == "llm" and status == "final":
+            st["final_issues"] = []
+            preview = self._finalize(st, draft, mode)
+            preview["status"] = "draft"
+            preview["trace"] = list(tr)
+            save_insight(preview)
         while True:
             st["iterations"] += 1
             issues = self._critic(st, draft)
@@ -308,7 +321,7 @@ class InsightAgent:
                 "analyze",
                 self._analyze_prompt(st),
                 ANALYST_SYSTEM,
-                max_tokens=1800,
+                max_tokens=1400,
                 temperature=0.25,
             )
             if isinstance(data, dict) and data.get("headline"):
