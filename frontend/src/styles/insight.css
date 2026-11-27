@@ -983,3 +983,74 @@
   gap: 6px;
   flex: none;
 }
+
+/* ==================== STICKY STATUS BAR (уточнение черновика / готовая версия) ====================
+   Наследует вид .banner (violet-tint) и закрепляется под шапкой приложения.
+   Состояние «готово» — green-tint, одна короткая пульсация при появлении. */
+.ins-statusbar {
+  position: sticky;
+  top: calc(var(--header-h) + var(--sp-2));
+  z-index: 90;
+  flex-wrap: wrap;
+  margin-bottom: 0; /* отступ задаёт gap сетки .ins-page */
+  /* Плашка едет по тексту при прокрутке, а тинт полупрозрачен (тёмная тема):
+     подкладываем под него непрозрачный фон страницы, иначе текст просвечивает */
+  background-color: var(--bg);
+  background-image: linear-gradient(var(--violet-tint), var(--violet-tint));
+}
+
+.ins-statusbar__text {
+  flex: 1;
+  min-width: 220px;
+}
+
+.ins-statusbar__text b {
+  color: var(--ink);
+}
+
+.ins-statusbar__mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: var(--green);
+}
+
+.ins-statusbar__btn {
+  flex: none;
+}
+
+.ins-statusbar--ready {
+  background-color: var(--bg);
+  background-image: linear-gradient(var(--green-tint), var(--green-tint));
+  border-color: color-mix(in srgb, var(--green) 28%, transparent);
+  animation: ins-statusbar-pulse 0.45s ease 1;
+}
+
+/* Одна короткая пульсация при переходе в состояние «готово».
+   При prefers-reduced-motion гасится глобальным правилом проекта (animation: none). */
+@keyframes ins-statusbar-pulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.012); }
+  100% { transform: scale(1); }
+}
+
+/* Пока закреплена плашка статуса, липкая колонка источников начинается ниже неё */
+.ins-page--status .ins-side {
+  top: calc(var(--header-h) + 16px + 76px);
+}
+
+/* Мобильная компактная шапка — 56px (см. navigation-and-responsive.css) */
+@media (max-width: 768px) {
+  .ins-statusbar {
+    top: calc(56px + var(--sp-2));
+    padding: var(--sp-2) var(--sp-3);
+  }
+
+  .ins-statusbar .btn {
+    height: 36px;
+    min-height: 36px;
+    padding: 0 var(--sp-4);
+  }
+}

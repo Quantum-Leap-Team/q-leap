@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { InsightReport } from "../../types/api";
 import { useAppStore } from "../../store/useAppStore";
@@ -14,15 +14,30 @@ export const STAGES = [
 
 type InsightRouteMode = "event" | "insight";
 
+/* =========================================================================
+ * Уточнённая версия разбора: применение по кнопке «Показать»
+ * ========================================================================= */
+
+/**
+ * Черновики, которые прямо сейчас опрашивает открытая страница разбора.
+ * Глобальный опрос в useApplicationEffects пропускает эти id,
+ * чтобы не запрашивать один и тот же разбор дважды.
+ */
+export const activeDraftInsights = new Set<string>();
+
 export function useInsightReport(
   id: string | undefined,
   mode: InsightRouteMode,
   resetInteractions: () => void
 ) {
   const showToast = useAppStore((state) => state.showToast);
+  const removePendingInsight = useAppStore((state) => state.removePendingInsight);
+  const readNote = useAppStore((state) => state.readNote);
 
   const [stageIdx, setStageIdx] = useState(0);
   const [report, setReport] = useState<InsightReport | null>(null);
+  // Уточнённая версия ждёт действия пользователя: текст на экране не меняем
+  const [readyReport, setReadyReport] = useState<InsightReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   // Stage animation timer while loading
@@ -89,14 +104,20 @@ export function useInsightReport(
   // Poll draft insight until ready
   useEffect(() => {
     if (!report || report.status !== "draft") return;
+    if (readyReport) return; // версия уже получена и ждёт нажатия «Показать»
+    const insightId = report.id;
+    // Пока страница разбора опрашивает этот id, глобальный опрос его пропускает
+    activeDraftInsights.add(insightId);
     const timer = setTimeout(async () => {
       try {
         const d = await api<InsightReport>(
-          `/api/v2/insights/${encodeURIComponent(report.id)}`
+          `/api/v2/insights/${encodeURIComponent(insightId)}`
         );
         if (d.status !== "draft") {
-          setReport(d);
-          showToast(d.mode === "llm" ? "Разбор уточнён AI" : "Разбор готов");
+          // Не подменяем разбор молча: версия ждёт явного действия читателя
+          setReadyReport(d);
+          // Читатель уже видит состояние «готово» на странице — фоновый трекинг не нужен
+          removePendingInsight(d.id);
         } else {
           setReport({ ...d });
         }
@@ -104,8 +125,27 @@ export function useInsightReport(
         // retry
       }
     }, 3500);
-    return () => clearTimeout(timer);
-  }, [report, showToast]);
+    return () => {
+      activeDraftInsights.delete(insightId);
+      clearTimeout(timer);
+    };
+  }, [report, readyReport, removePendingInsight]);
 
-  return { report, loading, error, stageIdx };
+  const hasUpdate = readyReport !== null;
+
+  /**
+   * Применяет уточнённую версию по нажатию «Показать».
+   */
+  const applyUpdate = useCallback(() => {
+    const next = readyReport;
+    if (!next) return;
+    setReport(next);
+    setReadyReport(null);
+    // Читатель уже увидел новую версию — уведомление в колокольчике не копим
+    removePendingInsight(next.id);
+    readNote(`#/insight/${next.id}`);
+    showToast(next.mode === "llm" ? "Разбор уточнён AI" : "Разбор готов");
+  }, [readyReport, removePendingInsight, readNote, showToast]);
+
+  return { report, loading, error, stageIdx, readyReport, hasUpdate, applyUpdate };
 }

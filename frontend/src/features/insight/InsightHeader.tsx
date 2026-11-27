@@ -33,6 +33,26 @@ export function InsightHeader({
   facts,
   renderClaimList,
 }: InsightHeaderProps) {
+  // Постоянный бейдж статуса разбора (не исчезает, в отличие от тоста)
+  const statusPill =
+    insight.status === "draft"
+      ? {
+          cls: "draft",
+          label: "Предварительный разбор",
+          tip: "Разбор собран по правилам, AI уточняет его в фоне",
+        }
+      : insight.mode === "llm"
+        ? {
+            cls: "llm",
+            label: "Проверено AI + критиком",
+            tip: "Разбор уточнён AI и прошёл самопроверку по источникам",
+          }
+        : {
+            cls: "rules",
+            label: "Правила (AI недоступен)",
+            tip: "Разбор собран по правилам: AI недоступен",
+          };
+
   return (
     <header className="ins-doc-head">
       <div className="ins-doc-head__eyebrow">
@@ -97,6 +117,12 @@ export function InsightHeader({
                   : "сносок"}
             </>
           )}
+        </span>
+        <span
+          className={`ins-meta-pill ins-mode-pill ins-mode-pill--${statusPill.cls}`}
+          title={statusPill.tip}
+        >
+          {statusPill.label}
         </span>
       </div>
 

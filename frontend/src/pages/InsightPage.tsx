@@ -7,10 +7,10 @@ import { InsightQuestions } from "../features/insight/InsightQuestions";
 import { useInsightFeedback } from "../features/insight/useInsightFeedback";
 import { useInsightQuestions } from "../features/insight/useInsightQuestions";
 import { STAGES, useInsightReport } from "../features/insight/useInsightReport";
-import { useCallback } from "react";
 import { useCompanyContext } from "../api/companyContext";
 import { useAddTask } from "../features/actions/useAddTask";
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import { useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -54,8 +54,41 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     setReminded(false);
     reset();
   }, [reset]);
-  const { report, loading, error, stageIdx } = useInsightReport(id, mode, resetInteractions);
+  const { report, loading, error, stageIdx, hasUpdate, applyUpdate } = useInsightReport(
+    id,
+    mode,
+    resetInteractions
+  );
   const feedback = useInsightFeedback(report, me);
+
+  const statusbarRef = useRef<HTMLDivElement | null>(null);
+
+  // Пока обновление ждёт нажатия, помечаем вкладку точкой
+  useEffect(() => {
+    if (!hasUpdate) return;
+    const prev = document.title;
+    if (!prev.startsWith("● ")) document.title = `● ${prev}`;
+    return () => {
+      document.title = prev;
+    };
+  }, [hasUpdate]);
+
+  const handleApplyUpdate = useCallback(() => {
+    if (!hasUpdate) return;
+    // Позицию чтения сохраняем: если браузер не компенсировал исчезновение
+    // закреплённой плашки (scroll anchoring), правим прокрутку вручную
+    const bar = statusbarRef.current;
+    const y0 = window.scrollY;
+    const barH = bar?.offsetHeight || 0;
+    applyUpdate();
+    if (barH > 0) {
+      requestAnimationFrame(() => {
+        if (Math.abs(window.scrollY - y0) < 2) {
+          window.scrollTo(0, Math.max(0, y0 - barH));
+        }
+      });
+    }
+  }, [applyUpdate, hasUpdate]);
 
   const targetCompanyId = report?.company_id || companyId;
 
@@ -263,7 +296,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   ].sort((a, b) => Number(b.hit) - Number(a.hit));
 
   return (
-    <div className="ins-page">
+    <div className={`ins-page${insight.status === "draft" ? " ins-page--status" : ""}`}>
       {/* Чистая навигация назад */}
       <div className="ins-topbar no-print">
         <a className="back" href="#/radar">
@@ -271,13 +304,41 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
         </a>
       </div>
 
+      {/* Закреплённая плашка статуса: черновик уточняется / версия готова */}
       {insight.status === "draft" && (
-        <div className="banner" id="draftBanner" role="status">
-          <span className="spinner" />
-          <div>
-            <b>Предварительный разбор готов.</b> AI углубляет формулировки и
-            сверяет выводы с источниками в фоне — страница обновится сама.
-          </div>
+        <div
+          ref={statusbarRef}
+          id="draftBanner"
+          className={`banner ins-statusbar no-print${
+            hasUpdate ? " ins-statusbar--ready" : ""
+          }`}
+          role="status"
+          aria-live="polite"
+        >
+          {hasUpdate ? (
+            <>
+              <span className="ins-statusbar__mark" aria-hidden="true">
+                <Check size={16} />
+              </span>
+              <div className="ins-statusbar__text">
+                <b>Готова уточнённая версия от AI</b>
+              </div>
+              <button
+                type="button"
+                className="btn ins-statusbar__btn"
+                onClick={handleApplyUpdate}
+              >
+                Показать
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="spinner" aria-hidden="true" />
+              <div className="ins-statusbar__text">
+                AI уточняет разбор · обычно 15–45 с.
+              </div>
+            </>
+          )}
         </div>
       )}
 

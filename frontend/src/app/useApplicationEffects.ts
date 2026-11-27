@@ -3,6 +3,7 @@ import { api, track } from "../api/client";
 import type { InsightReport } from "../types/api";
 import { isoNow, short } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
+import { activeDraftInsights } from "../features/insight/useInsightReport";
 
 export function useApplicationEffects() {
   const pendingInsights = useAppStore((s) => s.pendingInsights);
@@ -46,6 +47,9 @@ export function useApplicationEffects() {
       for (const id of ids) {
         const meta = pendingInsights[id];
         if (!meta) continue;
+        // Открытая страница разбора сама опрашивает этот черновик каждые 3,5 с —
+        // не дублируем запросы к тому же id
+        if (activeDraftInsights.has(id)) continue;
         if (Date.now() - meta.t > 240_000) {
           removePendingInsight(id);
           continue;
