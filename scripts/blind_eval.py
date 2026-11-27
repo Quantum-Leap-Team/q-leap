@@ -92,28 +92,35 @@ def _pick_stratified_companies(df, n: int, seed: int = 42) -> list[str]:
     pool = pool[~pool.index.isin(demo_ids)]
     pool = pool.assign(_uid=pool.index).sort_values(["group_revenue", "_uid"], ascending=[False, True], kind="mergesort")
 
-    by_div: dict[str, list[str]] = {}
-    seen_groups: set[object] = set()
+    by_div: dict[str, list[tuple[str, object]]] = {}
     for uid, code, grp in zip(pool.index, pool["MAINOKVED_CODE"].astype(str), pool["GROUP_ID"]):
         div = code[:2]
         if not div.isdigit():
             continue
-        if grp == grp and grp in seen_groups:
-            continue
-        if len(by_div.get(div, [])) >= 2:
-            continue
-        by_div.setdefault(div, []).append(uid)
-        if grp == grp:
-            seen_groups.add(grp)
+        by_div.setdefault(div, []).append((str(uid), grp))
 
     rng = random.Random(seed)
     divs = sorted(by_div.keys())
     rng.shuffle(divs)
+    for d in divs:
+        rng.shuffle(by_div[d])
+
     picked: list[str] = []
-    for div in divs:
-        picked.append(by_div[div][0])
-        if len(picked) >= n:
-            break
+    seen_groups: set[object] = set()
+    max_depth = max((len(v) for v in by_div.values()), default=0)
+    for depth in range(max_depth):
+        for div in divs:
+            bucket = by_div[div]
+            if depth >= len(bucket):
+                continue
+            uid, grp = bucket[depth]
+            if grp == grp and grp in seen_groups:
+                continue
+            picked.append(uid)
+            if grp == grp:
+                seen_groups.add(grp)
+            if len(picked) >= n:
+                return picked
     return picked
 
 
@@ -224,26 +231,64 @@ def _evaluate_method(
     }
 
 
+def _evaluate_method_cv(
+    name: str,
+    top_by_company: dict[str, list[str]],
+    grades_by_company: dict[str, dict[str, int]],
+    folds: list[list[str]],
+    k: int = 5,
+) -> dict:
+    """Считает общие метрики + при K > 1 среднее ± std по непересекающимся фолдам."""
+    overall = _evaluate_method(name, top_by_company, grades_by_company, k=k)
+    if len(folds) <= 1:
+        return overall
+    fold_metrics = [
+        _evaluate_method(name, {u: top_by_company[u] for u in f if u in top_by_company}, grades_by_company, k=k)
+        for f in folds
+    ]
+    for metric in ("precision@5", "recall@5", "ndcg@5", "noise@5"):
+        vals = [m[metric] for m in fold_metrics if m.get(metric) is not None]
+        if len(vals) >= 2:
+            overall[f"{metric}_std"] = round(statistics.stdev(vals), 3)
+    return overall
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--companies", type=int, default=20, help="Число стратифицированных компаний (по умолч. 20)")
-    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--companies", type=int, default=15, help="Компаний на один фолд (по умолч. 15)")
+    ap.add_argument("--folds", type=int, default=1, help="Число непересекающихся фолдов кросс-валидации (напр. 3)")
+    ap.add_argument("--seed", type=int, default=101, help="Seed случайного отбора (по умолч. 101 — holdout)")
+    ap.add_argument("--pipeline", action="store_true", help="Включить продовую воронку Stage 1 (LLM-индексация) + Stage 3 (LLM-реранкер) + Stage 4 (OOF LTR)")
+    ap.add_argument("--save-ltr", action="store_true", help="Сохранить обученную LTR-модель в RUNTIME_DIR/ltr_model.json")
     args = ap.parse_args()
 
     from backend.src.agent.llm import AgentLLM
+    from backend.src.agent.triage import triage_pending
     from backend.src.core.context import build_context
     from backend.src.core.data import get_store
     from backend.src.core.feed import company_feed
+    from backend.src.core.ltr import apply_ltr, fit_pairwise_ltr, save_model as save_ltr_model
     from backend.src.core.news_service import all_events
     from backend.src.core.periods import in_window, now_utc
+    from backend.src.core.ranking import diversify
 
     llm = AgentLLM()
     if not llm.available:
         print("Нужен доступный LLM-шлюз (ALPHA_API_KEY, без QLEAP_OFFLINE=1).")
         return 1
 
+    # Этап 1: батчевая LLM-индексация всех неразмеченных новостей пула (1 раз на новость, кэшируется)
+    if args.pipeline:
+        raw_pool = all_events(include_demo=False)
+        print(f"Stage 1: батчевая LLM-индексация новостей (пул {len(raw_pool)} шт., кеш в triage/topics.json)...")
+        n_triaged = triage_pending(raw_pool, limit=len(raw_pool), llm=llm)
+        print(f"Stage 1 завершён: вновь размечено {n_triaged} новостей.")
+
     df = get_store().profiles
-    companies = _pick_stratified_companies(df, args.companies, seed=args.seed)
+    total_companies = args.companies * max(1, args.folds)
+    companies = _pick_stratified_companies(df, total_companies, seed=args.seed)
+    folds = [companies[i * args.companies: (i + 1) * args.companies] for i in range(max(1, args.folds))]
+    folds = [f for f in folds if f]
 
     # Полный рабочий 30-дневный пул реальных RSS без демо-событий
     now = now_utc()
@@ -258,13 +303,19 @@ def main() -> int:
 
     top_chrono: dict[str, list[str]] = {}
     top_section: dict[str, list[str]] = {}
-    top_qleap: dict[str, list[str]] = {}
+    top_stage2: dict[str, list[str]] = {}
+    top_stage3: dict[str, list[str]] = {}
+    pool_stage3_items: dict[str, list[dict]] = {}
 
     for uid in companies:
         top_chrono[uid] = _top_k_chronological(real_events, k=5)
         top_section[uid] = _top_k_section_only(contexts[uid], real_events, k=5)
-        feed_res = company_feed(uid, role="cfo", period="month", limit=5, demo=False)
-        top_qleap[uid] = [x["event"]["id"] for x in feed_res["items"][:5] if x["event"]["id"] in by_id]
+        feed_s2 = company_feed(uid, role="cfo", period="month", limit=15, demo=False, use_reranker=False, use_ltr=False)
+        top_stage2[uid] = [x["event"]["id"] for x in feed_s2["items"][:5] if x["event"]["id"] in by_id]
+        if args.pipeline:
+            feed_s3 = company_feed(uid, role="cfo", period="month", limit=15, demo=False, use_reranker=True, use_ltr=False)
+            pool_stage3_items[uid] = [x for x in feed_s3["items"][:15] if x["event"]["id"] in by_id]
+            top_stage3[uid] = [x["event"]["id"] for x in pool_stage3_items[uid][:5]]
 
     judge_a_all: list[int] = []
     judge_b_all: list[int] = []
@@ -273,13 +324,17 @@ def main() -> int:
     total_cost = 0.0
 
     print(
-        f"Старт слепого TREC-бенчмарка: {len(companies)} компаний на полном 30-дневном срезе "
-        f"({len(real_events)} реальных RSS, судьи: {', '.join(JUDGES)})..."
+        f"Старт слепого TREC-бенчмарка: {len(companies)} компаний ({len(folds)} фолд(а/ов), seed={args.seed}) "
+        f"на полном 30-дневном срезе ({len(real_events)} реальных RSS, судьи: {', '.join(JUDGES)})..."
     )
     for idx_c, uid in enumerate(companies, 1):
         ctx = contexts[uid]
-        # TREC Pooling: объединение реальных топ-5 всех 3 методов, перемешанное вслепую
-        cand_ids = list(dict.fromkeys([*top_chrono[uid], *top_section[uid], *top_qleap[uid]]))
+        cand_ids = list(dict.fromkeys([
+            *top_chrono[uid],
+            *top_section[uid],
+            *top_stage2[uid],
+            *(top_stage3.get(uid) or []),
+        ]))
         cand_ids = [eid for eid in cand_ids if eid in by_id]
         rng.shuffle(cand_ids)
         cands = [by_id[eid] for eid in cand_ids]
@@ -316,6 +371,32 @@ def main() -> int:
         print("Не удалось получить ни одной оценки от LLM-судей.")
         return 1
 
+    # Этап 4: честный Out-of-Fold Pairwise LTR (учится на K-1 фолдах, оценивается на отложенном фолде k)
+    top_stage4: dict[str, list[str]] = {}
+    if args.pipeline and len(folds) >= 2:
+        for fold_idx, val_uids in enumerate(folds):
+            train_groups = []
+            for other_idx, tr_uids in enumerate(folds):
+                if other_idx == fold_idx:
+                    continue
+                for u in tr_uids:
+                    gmap = grades_by_company.get(u) or {}
+                    grp = [(it, float(gmap[it["event"]["id"]])) for it in pool_stage3_items.get(u, []) if it["event"]["id"] in gmap]
+                    if grp:
+                        train_groups.append(grp)
+            model = fit_pairwise_ltr(train_groups)
+            for u in val_uids:
+                reranked = diversify(apply_ltr(pool_stage3_items.get(u, []), model=model))
+                top_stage4[u] = [x["event"]["id"] for x in reranked[:5]]
+        if args.save_ltr:
+            all_groups = [
+                [(it, float(grades_by_company[u][it["event"]["id"]])) for it in pool_stage3_items.get(u, []) if it["event"]["id"] in grades_by_company.get(u, {})]
+                for u in companies
+            ]
+            full_model = fit_pairwise_ltr([g for g in all_groups if g])
+            save_ltr_model(full_model)
+            print(f"Stage 4 LTR-модель сохранена: {full_model['samples']} примеров, {full_model['pairs']} пар.")
+
     exact_agree = round(sum(a == b for a, b in zip(judge_a_all, judge_b_all)) / len(judge_a_all), 3) if judge_a_all else None
     bin_a = [1 if x >= 1 else 0 for x in judge_a_all]
     bin_b = [1 if x >= 1 else 0 for x in judge_b_all]
@@ -324,15 +405,24 @@ def main() -> int:
     kappa_bin = _cohens_kappa(bin_a, bin_b)
 
     ablation = [
-        _evaluate_method("Хронология (свежие новости)", top_chrono, grades_by_company),
-        _evaluate_method("Только раздел ОКВЭД", top_section, grades_by_company),
-        _evaluate_method("Q-Leap (финал: company_feed + pymorphy3 + Natasha + граф + MMR)", top_qleap, grades_by_company),
+        _evaluate_method_cv("Хронология (свежие новости)", top_chrono, grades_by_company, folds),
+        _evaluate_method_cv("Только раздел ОКВЭД", top_section, grades_by_company, folds),
+        _evaluate_method_cv(
+            "Q-Leap Stage 1+2 (LLM-индексация + граф + MMR)" if args.pipeline else "Q-Leap (правила + граф + MMR)",
+            top_stage2, grades_by_company, folds,
+        ),
     ]
+    if args.pipeline and top_stage3:
+        ablation.append(_evaluate_method_cv("Q-Leap Stage 1+2+3 (+ Listwise LLM-реранкер)", top_stage3, grades_by_company, folds))
+    if args.pipeline and top_stage4:
+        ablation.append(_evaluate_method_cv("Q-Leap Stage 1–4 (+ Out-of-Fold Pairwise LTR)", top_stage4, grades_by_company, folds))
 
     result = {
         "generated_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds"),
-        "methodology": "TREC Pooling (top5 Хронологии ∪ top5 ОКВЭД ∪ top5 Q-Leap), 30-дневный срез реальных RSS",
+        "methodology": f"TREC Pooling + {len(folds)}-fold CV (seed={args.seed}), 30-дневный срез реальных RSS",
         "companies_count": len(companies),
+        "folds": len(folds),
+        "seed": args.seed,
         "news_pool_size": len(real_events),
         "labeled_pairs": len(pair_rows),
         "judges": list(JUDGES),
@@ -352,10 +442,15 @@ def main() -> int:
     OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
     OUT_JSON.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    def _fmt(row: dict, key: str) -> str:
+        val = row.get(key)
+        std = row.get(f"{key}_std")
+        return f"{val} ± {std}" if std is not None else str(val)
+
     md = [
-        "# Слепой бенчмарк персонализации Q-Leap (TREC Pooling + LLM-as-a-Judge + Ablation Study)",
+        "# Слепой бенчмарк персонализации Q-Leap (TREC Pooling + K-Fold CV + LLM-as-a-Judge)",
         "",
-        f"- Выборка: **{len(companies)} реальных компаний** (разные ОКВЭД и холдинги, без демо) на полном 30-дневном срезе **{len(real_events)} реальных RSS-новостей** → **{len(pair_rows)} слепых пар** (`top5 Хронология ∪ top5 ОКВЭД ∪ top5 Q-Leap`).",
+        f"- Выборка: **{len(companies)} реальных компаний** ({len(folds)} непересекающихся фолда, `seed={args.seed}`, разные ОКВЭД и холдинги, без демо) на полном 30-дневном срезе **{len(real_events)} реальных RSS-новостей** → **{len(pair_rows)} слепых пар**.",
         f"- Независимые судьи: `{JUDGES[0]}` и `{JUDGES[1]}` (стоимость прогона: **{result['cost_rub']} ₽**).",
         f"- Согласованность судей: точное совпадение (0/1/2) = **{exact_agree}**, бинарное (релевантно / шум) = **{bin_agree}**, **Cohen's κ (бинарный) = {kappa_bin}** (3-классный κ = {kappa_3}).",
         "",
@@ -366,8 +461,8 @@ def main() -> int:
     ]
     for row in ablation:
         md.append(
-            f"| {row['method']} | {row['precision@5']} | {row['recall@5']} | {row['ndcg@5']} | "
-            f"{row['noise@5']} | {row['top5_overlap']} |"
+            f"| {row['method']} | {_fmt(row, 'precision@5')} | {_fmt(row, 'recall@5')} | {_fmt(row, 'ndcg@5')} | "
+            f"{_fmt(row, 'noise@5')} | {row['top5_overlap']} |"
         )
     OUT_MD.write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))

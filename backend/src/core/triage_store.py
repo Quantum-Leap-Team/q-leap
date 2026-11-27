@@ -29,12 +29,17 @@ DIR = RUNTIME_DIR / "triage"
 TOPICS_FILE = DIR / "topics.json"
 IMPORTANCE_FILE = DIR / "importance.json"
 DEDUP_FILE = DIR / "dedup_pairs.json"
+RERANK_FILE = DIR / "rerank.json"
 NOT_BUSINESS = "not_business"
-LLM_TOPIC_STRENGTH = 0.45  # фактор, который нашла только модель: средняя сила, направление не определено
+LLM_TOPIC_STRENGTH = 0.55  # фактор, подтверждённый Stage 1 LLM
 MAX_TRIAGE_CACHE = 4000
+SINGLE_COMPANY_MACRO_DROP = frozenset({
+    "bond_market", "budget", "economic_growth", "inflation", "consumer_demand", "labor", "key_rate",
+})
+NOISY_RULE_FACTORS = frozenset({"bond_market", "metals", "budget", "agri", "labor", "consumer_demand"})
 
 _lock = threading.Lock()
-_mem: dict[str, Optional[OrderedDict]] = {"topics": None, "importance": None, "dedup": None}
+_mem: dict[str, Optional[OrderedDict]] = {"topics": None, "importance": None, "dedup": None, "rerank": None}
 
 
 def _load(name: str, path: Path) -> OrderedDict:
@@ -80,22 +85,41 @@ def save_topics(results: dict[str, dict]) -> None:
 
 
 def apply_topics(card: dict) -> dict:
-    """Учесть темы модели в карточке: «не про бизнес» — без факторов; темы модели дополняют правила."""
+    """Учесть Stage 1 LLM-индексацию в карточке: шум/зарубеж/single_company/подтверждённые факторы."""
     t = topics_for(card["id"])
     if not t:
         return card
     card["triage"] = t
-    if not t["business_relevant"]:
+    scope = t.get("scope")
+    if not t.get("business_relevant", True) or scope == "noise":
         card["rule_factors"] = [f["factor"] for f in card.get("factors", [])]
         card.update(factors=[], sectors=[], okved_prefixes=[], importance=min(card.get("importance", 0.5), 0.2))
         return card
+    if scope == "foreign_only":
+        ev = dict(card.get("ranking_evidence") or {})
+        ev["global_non_domestic"] = True
+        ev["domestic_focus"] = False
+        card["ranking_evidence"] = ev
+    elif scope == "single_company":
+        card["factors"] = [f for f in card.get("factors", []) if f["factor"] not in SINGLE_COMPANY_MACRO_DROP]
+
+    model_topics = [topic for topic in (t.get("topics") or []) if topic in FACTORS]
+    if t.get("v") == 2 and model_topics and scope in ("russia_macro", "russia_sector"):
+        # Снимаем ложные срабатывания правил по шумным факторам, которые LLM не подтвердила по смыслу
+        card["factors"] = [
+            f for f in card.get("factors", [])
+            if f["factor"] in model_topics or f["factor"] not in NOISY_RULE_FACTORS
+        ]
+
     have = {f["factor"] for f in card.get("factors", [])}
-    for topic in t["topics"]:
-        if topic in FACTORS and topic not in have:
+    for topic in model_topics:
+        if topic not in have:
             card.setdefault("factors", []).append({
                 "factor": topic, "label": FACTORS[topic]["short"], "hits": 1, "direction": 0.0,
-                "rationale": "тема определена моделью", "matched": [], "strength": LLM_TOPIC_STRENGTH,
-                "in_title": False, "by_model": True})
+                "rationale": "тема определена Stage 1 LLM", "matched": [], "strength": LLM_TOPIC_STRENGTH,
+                "in_title": False, "in_focus": True, "by_model": True,
+                "model_confirmed": t.get("v") == 2,
+            })
     return card
 
 
@@ -127,7 +151,16 @@ def save_dedup_pairs(results: dict[str, dict]) -> None:
         recluster()
 
 
+# ---------------------------------------------------------------- Stage 3 LLM-реранкер (кеш топ-15 -> топ-5)
+def rerank_for(cache_key: str) -> Optional[dict]:
+    return _load("rerank", RERANK_FILE).get(cache_key)
+
+
+def save_rerank(cache_key: str, result: dict) -> None:
+    _save("rerank", RERANK_FILE, {cache_key: result})
+
+
 def reset_memory() -> None:
     """Перечитать файлы при следующем обращении (тесты, смена RUNTIME_DIR)."""
     with _lock:
-        _mem.update(topics=None, importance=None, dedup=None)
+        _mem.update(topics=None, importance=None, dedup=None, rerank=None)

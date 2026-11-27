@@ -124,7 +124,7 @@ def score_event(
     for f in event.get("factors", []):
         factor = f["factor"]
         e = exposures.get(factor)
-        if rejected or not e or f.get("by_model") or not f.get("in_focus", f.get("in_title", True)):
+        if rejected or not e or (f.get("by_model") and not f.get("model_confirmed")) or not f.get("in_focus", f.get("in_title", True)):
             continue
         channels = e.get("channels") or []
         if not channels:
