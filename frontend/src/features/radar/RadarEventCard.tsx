@@ -6,7 +6,6 @@ import { useAppStore } from "../../store/useAppStore";
 import {
   EffectiveDateTag,
   ImpactTag,
-  ModelImportanceChip,
   TrustTag,
 } from "../../components/Widgets/Badges";
 import type { MouseEvent } from "react";
@@ -191,7 +190,6 @@ export function RadarEventCard({
 
       <div className="item__foot">
         <div className="chips">
-          <ModelImportanceChip modelImportance={item.model_importance} />
           {(event.factors || []).slice(0, 3).map((f, idx) => (
             <span
               key={idx}

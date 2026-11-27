@@ -1,9 +1,8 @@
 import React, { useState } from "react";
 import { Info } from "lucide-react";
 import { Status } from "@alfalab/core-components/status";
-import type { EvidenceRecord, EventCard, ModelImportance } from "../../types/api";
+import type { EvidenceRecord, EventCard } from "../../types/api";
 import {
-  MODEL_LEVEL,
   bestSentence,
   fmtDay,
   getTrustLevel,
@@ -119,23 +118,6 @@ export const EffectiveDateTag: React.FC<{ event: Partial<EventCard> }> = ({
         ? "сегодня"
         : `через ${days} ${plural(days, "день", "дня", "дней")}`}
     </a>
-  );
-};
-
-export const ModelImportanceChip: React.FC<{
-  modelImportance?: ModelImportance | null;
-}> = ({ modelImportance }) => {
-  if (!modelImportance) return null;
-  const q0 = modelImportance.evidence?.[0]?.quote || "";
-  const q1 = modelImportance.evidence?.[1]?.quote || "";
-  const why = `${modelImportance.reason}\n\nНовость: «${q0}»\nКомпания: «${q1}»`;
-  return (
-    <span
-      className={`chip chip--model chip--${modelImportance.level}`}
-      title={why}
-    >
-      Модель: важность {MODEL_LEVEL[modelImportance.level] || modelImportance.level}
-    </span>
   );
 };
 

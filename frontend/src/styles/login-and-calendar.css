@@ -524,19 +524,3 @@
 .sc-steps .risk {
   color: var(--red);
 }
-
-.chip--model {
-  background: transparent;
-  border: 1px solid var(--line);
-  cursor: help;
-}
-
-.chip--model.chip--high {
-  border-color: var(--red);
-  color: var(--red);
-}
-
-.chip--model.chip--medium {
-  border-color: #d98a00;
-  color: #b06f00;
-}
