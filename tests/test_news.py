@@ -86,11 +86,17 @@ class EventTests(unittest.TestCase):
         bond = classify("ГК «Цифровые привычки» объявляет о планируемом дебютном размещении 3-летних облигаций объемом 500 млн руб.", "")
         self.assertNotIn("bond_market", {f["factor"] for f in bond["factors"]})
 
+        refining = classify("Маржа уходит в бюджет: доходность нефтепереработки может упасть на 22%", "")
+        self.assertNotIn("bond_market", {f["factor"] for f in refining["factors"]})
+
         ofz = classify("Минфин разместил ОФЗ на 100 млрд руб. на долговом рынке", "")
         self.assertIn("bond_market", {f["factor"] for f in ofz["factors"]})
 
         subsidy = classify("Суд разрешил Сарапульскому электрогенераторному заводу получить субсидию", "")
         self.assertNotIn("budget", {f["factor"] for f in subsidy["factors"]})
+
+        scrap = classify("В России десятикратно увеличат штрафы за нарушение правил обращения с металлоломом", "")
+        self.assertNotIn("metals", {f["factor"] for f in scrap["factors"]})
 
     def test_global_org_news_without_russia_is_filtered_for_domestic_companies(self):
         uid = get_store().profiles.index[0]
@@ -98,6 +104,8 @@ class EventTests(unittest.TestCase):
         for title in (
             "ООН предупредила об обострении продовольственного кризиса в ближайшие полгода",
             "Политолог: ЕС может перестать выделять деньги на зарплаты и пенсии",
+            "Бундестаг одобрил проект бюджета на 2027 год с рекордными расходами на оборону",
+            "Британские нефтяники вновь объявили забастовку из-за низкой зарплаты",
         ):
             ev = classify(title, "")
             self.assertTrue(ev["ranking_evidence"]["global_non_domestic"], title)
