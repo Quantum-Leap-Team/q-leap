@@ -1,0 +1,457 @@
+{
+  "generated_at": "2026-11-27T16:07:49",
+  "methodology": "TREC Pooling + 3-fold CV (seed=101), 30-дневный срез реальных RSS",
+  "companies_count": 45,
+  "folds": 3,
+  "seed": 101,
+  "news_pool_size": 562,
+  "labeled_pairs": 639,
+  "judges": [
+    "z-ai/glm-5.3-flash",
+    "google/gemma-4-26b-a4b-it"
+  ],
+  "cost_rub": 1.19,
+  "agreement": {
+    "compared_pairs": 223,
+    "exact_3class": 0.852,
+    "binary_relevant": 0.874,
+    "cohens_kappa_3class": 0.718,
+    "cohens_kappa_binary": 0.742
+  },
+  "ablation": [
+    {
+      "method": "Хронология (свежие новости)",
+      "precision@5": 0.116,
+      "recall@5": 0.067,
+      "ndcg@5": 0.155,
+      "noise@5": 0.884,
+      "top5_overlap": 1.0,
+      "precision@5_std": 0.008,
+      "recall@5_std": 0.085,
+      "ndcg@5_std": 0.05,
+      "noise@5_std": 0.008
+    },
+    {
+      "method": "Только раздел ОКВЭД",
+      "precision@5": 0.227,
+      "recall@5": 0.496,
+      "ndcg@5": 0.252,
+      "noise@5": 0.773,
+      "top5_overlap": 0.212,
+      "precision@5_std": 0.048,
+      "recall@5_std": 0.056,
+      "ndcg@5_std": 0.044,
+      "noise@5_std": 0.048
+    },
+    {
+      "method": "Q-Leap Stage 1+2 (LLM-индексация + граф + MMR)",
+      "precision@5": 0.582,
+      "recall@5": 0.4,
+      "ndcg@5": 0.576,
+      "noise@5": 0.418,
+      "top5_overlap": 0.215,
+      "precision@5_std": 0.054,
+      "recall@5_std": 0.087,
+      "ndcg@5_std": 0.026,
+      "noise@5_std": 0.054
+    },
+    {
+      "method": "Q-Leap Stage 1+2+3 (+ Listwise LLM-реранкер)",
+      "precision@5": 0.902,
+      "recall@5": 0.754,
+      "ndcg@5": 0.884,
+      "noise@5": 0.098,
+      "top5_overlap": 0.3,
+      "precision@5_std": 0.041,
+      "recall@5_std": 0.134,
+      "ndcg@5_std": 0.041,
+      "noise@5_std": 0.041
+    },
+    {
+      "method": "Q-Leap Stage 1–4 (+ Out-of-Fold Pairwise LTR)",
+      "precision@5": 0.902,
+      "recall@5": 0.754,
+      "ndcg@5": 0.887,
+      "noise@5": 0.098,
+      "top5_overlap": 0.3,
+      "precision@5_std": 0.041,
+      "recall@5_std": 0.134,
+      "ndcg@5_std": 0.035,
+      "noise@5_std": 0.041
+    }
+  ],
+  "qleap": {
+    "method": "Q-Leap Stage 1–4 (+ Out-of-Fold Pairwise LTR)",
+    "precision@5": 0.902,
+    "recall@5": 0.754,
+    "ndcg@5": 0.887,
+    "noise@5": 0.098,
+    "top5_overlap": 0.3,
+    "precision@5_std": 0.041,
+    "recall@5_std": 0.134,
+    "ndcg@5_std": 0.035,
+    "noise@5_std": 0.041
+  },
+  "sample_pairs": [
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_72237cac94",
+      "title": "Набиуллина и депутаты поспорили о справедливости жесткой ДКП",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_e9dcab41a4",
+      "title": "Путин проведет совещание о развитии группировки многоцелевых атомных подлодок",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_8611c426c9",
+      "title": "В «Сбере» назвали два прогнозных сценария по ключевой ставке",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_b74d661936",
+      "title": "В РФ планируется синхронизировать благоустройство с программой \"Доступная среда\"",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_2150d69d6b",
+      "title": "Песков назвал ядерную триаду надежной гарантией безопасности",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_c31fe7cfd7",
+      "title": "CharacterAI выставит на на аукцион переписку 21 млн пользователей",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_73f2813dc7",
+      "title": "В Петербурге завершили строительство второго этапа скоростной линии \"Славянка\"",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_5d54cad819",
+      "title": "Строительство и ремонт вошли в число самых высокооплачиваемых отраслей",
+      "judge_1": 2,
+      "judge_2": null,
+      "consensus": 2
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_2e7d3a1d53",
+      "title": "Росгранстрой продолжит реконструкцию пункта в Ивангороде, несмотря на закрытие границы",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_ddf1b31d8c",
+      "title": "\"Самолет\" выкупит акции у несогласных с реструктуризацией долга за 326,92 рубля",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_02558d8caf",
+      "title": "В Бельгии остановили стройку ЦОД Google из-за нарушения лицензии",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_166b17c711",
+      "title": "Ирак ведет с ОПЕК переговоры об увеличении квот на добычу нефти",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_a87fa1357d",
+      "title": "В Подмосковье усилят контроль за строительством коттеджей",
+      "judge_1": 2,
+      "judge_2": null,
+      "consensus": 2
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_5d54cad819",
+      "title": "Строительство и ремонт вошли в число самых высокооплачиваемых отраслей",
+      "judge_1": 1,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_5f2abc8318",
+      "title": "Petrobras покупает 42% производителя кукурузного этанола Neomille",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_00035ca154",
+      "title": "В каких регионах росла безработица",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_86d392a625",
+      "title": "Официальный курс доллара составил 82,27 рубля",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_72237cac94",
+      "title": "Набиуллина и депутаты поспорили о справедливости жесткой ДКП",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_707b7a548a",
+      "title": "ВВП России вырос на 1% в третьем квартале",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_aeffbcbccf",
+      "title": "ЦБ повысил курс доллара на 28 ноября",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_3a88aef837",
+      "title": "В ДНР реализацию урожая поддержат субсидиями и льготными кредитами",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_a0a7a249af",
+      "title": "Совфед обязал производителей раскрывать данные об ингредиентах табака",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_dbb94024df",
+      "title": "Суд разрешил Сарапульскому электрогенераторному заводу получить субсидию",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_948c3c57fd",
+      "title": "Недельная инфляция в России ускорилась до 0,19%",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_e9dcab41a4",
+      "title": "Путин проведет совещание о развитии группировки многоцелевых атомных подлодок",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_166b17c711",
+      "title": "Ирак ведет с ОПЕК переговоры об увеличении квот на добычу нефти",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_c31fe7cfd7",
+      "title": "CharacterAI выставит на на аукцион переписку 21 млн пользователей",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_2150d69d6b",
+      "title": "Песков назвал ядерную триаду надежной гарантией безопасности",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_75a3db5700",
+      "title": "Центробанк Мексики снизил ключевую ставку до 6,25%",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_8611c426c9",
+      "title": "В «Сбере» назвали два прогнозных сценария по ключевой ставке",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_ad59aafff2",
+      "title": "В Астрахани спущен на воду новый земснаряд",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_c31fe7cfd7",
+      "title": "CharacterAI выставит на на аукцион переписку 21 млн пользователей",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_00035ca154",
+      "title": "В каких регионах росла безработица",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_72237cac94",
+      "title": "Набиуллина и депутаты поспорили о справедливости жесткой ДКП",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_3a4b478d2f",
+      "title": "Россиянам объяснили причины различия в зарплате сотрудников с одинаковыми должностями",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_5d54cad819",
+      "title": "Строительство и ремонт вошли в число самых высокооплачиваемых отраслей",
+      "judge_1": 0,
+      "judge_2": 1,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_b08f885a7a",
+      "title": "«Страна должна развиваться». Госдума приняла бюджет на 2027-2029 годы, несмотря на 35 тыся",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_e9dcab41a4",
+      "title": "Путин проведет совещание о развитии группировки многоцелевых атомных подлодок",
+      "judge_1": 0,
+      "judge_2": 0,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_4845347594",
+      "title": "Комитет по бюджету предупредил о возможных рисках недополучения доходов казны",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_8611c426c9",
+      "title": "В «Сбере» назвали два прогнозных сценария по ключевой ставке",
+      "judge_1": 1,
+      "judge_2": 1,
+      "consensus": 1
+    }
+  ]
+}
