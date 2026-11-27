@@ -1,22 +1,19 @@
-import { Check, ChevronDown, Layers, Plus, Star, X } from "lucide-react";
+import { ChevronDown, Layers, X } from "lucide-react";
 import { track } from "../../api/client";
 import type { ScoredEventItem } from "../../types/api";
-import { fmtDate, OWNER, plural, short, unent, whyLine } from "../../utils/format";
+import { fmtDate, getTrustLevel, plural, short, unent, whyLine } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
 import {
+  AiHoverBadge,
   EffectiveDateTag,
   ImpactTag,
-  ModelImportanceChip,
-  TrustTag,
 } from "../../components/Widgets/Badges";
 import type { MouseEvent } from "react";
-import { useAddTask } from "../actions/useAddTask";
 
 interface RadarEventCardProps {
   item: ScoredEventItem;
   selected: boolean;
   isNew: boolean;
-  saved: boolean;
   storyExpanded: boolean;
   onToggleStory: () => void;
   onSelect: (event: MouseEvent, eventId: string) => void;
@@ -26,16 +23,11 @@ export function RadarEventCard({
   item,
   selected,
   isNew,
-  saved,
   storyExpanded,
   onToggleStory,
   onSelect,
 }: RadarEventCardProps) {
-  const { addTask, addingTask } = useAddTask();
   const companyId = useAppStore((state) => state.companyId);
-  const role = useAppStore((state) => state.role);
-  const tasks = useAppStore((state) => state.tasks);
-  const toggleSaved = useAppStore((state) => state.toggleSaved);
   const hideEvent = useAppStore((state) => state.hideEvent);
   const unhideEvent = useAppStore((state) => state.unhideEvent);
   const showToast = useAppStore((state) => state.showToast);
@@ -45,15 +37,12 @@ export function RadarEventCard({
     ? item.impact
     : "watch";
   const also = (event.also_reported_by || []).length;
+  const trust = event.is_synthetic ? null : getTrustLevel(event);
   const alsoTitle = also
     ? `Тот же сюжет: ${Array.from(
         new Set((event.also_reported_by || []).map((a) => a.source_tag))
       ).join(", ")}`
     : undefined;
-
-  const hasTask = tasks.some(
-    (t) => t.company_id === companyId && t.event_id === event.id && t.status !== "done"
-  );
 
   return (
     <article
@@ -64,13 +53,11 @@ export function RadarEventCard({
         <ImpactTag impact={item.impact} />
         {isNew && <span className="new-dot">Новое</span>}
         {!event.is_synthetic && (
-          <>
-            <span title={alsoTitle}>
-              {event.source_tag || ""}
-              {also ? ` +${also}` : ""}
-            </span>
-            <TrustTag event={event} />
-          </>
+          <span title={alsoTitle}>
+            {trust && <span className="item__src-label">{trust.label}: </span>}
+            <span className="item__src-name">{event.source_tag || ""}</span>
+            {also ? ` +${also}` : ""}
+          </span>
         )}
         <span>{fmtDate(event.published)}</span>
         <EffectiveDateTag event={event} />
@@ -80,19 +67,10 @@ export function RadarEventCard({
           </span>
         )}
         <span className="item__right">
-          <button
-            type="button"
-            className={`star${saved ? " is-on" : ""}`}
-            title={saved ? "Убрать из избранного" : "В избранное"}
-            aria-label="В избранное"
-            aria-pressed={saved}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleSaved(item);
-            }}
-          >
-            <Star size={16} fill={saved ? "currentColor" : "none"} aria-hidden="true" />
-          </button>
+          <AiHoverBadge
+            whyText={whyLine(item)}
+            modelImportance={item.model_importance}
+          />
           <button
             type="button"
             className="hide-btn"
@@ -123,7 +101,6 @@ export function RadarEventCard({
       <a className="item__title" href={`#/event/${event.id}`}>
         {unent(event.title)}
       </a>
-      <div className="item__why">{whyLine(item)}</div>
 
       {item.story &&
         (() => {
@@ -191,7 +168,6 @@ export function RadarEventCard({
 
       <div className="item__foot">
         <div className="chips">
-          <ModelImportanceChip modelImportance={item.model_importance} />
           {(event.factors || []).slice(0, 3).map((f, idx) => (
             <span
               key={idx}
@@ -203,44 +179,6 @@ export function RadarEventCard({
           ))}
         </div>
         <div className="item__foot-btns">
-          {(() => {
-            return (
-              <button
-                type="button"
-                className={`btn btn--ghost btn--small item__quick-task ${
-                  hasTask ? "is-done" : ""
-                }`}
-                disabled={hasTask || addingTask}
-                title={
-                  hasTask
-                    ? "Событие уже в разделе «Мои действия»"
-                    : "Поставить задачу в «Мои действия» в 1 клик"
-                }
-                onClick={(click) => {
-                  click.stopPropagation();
-                  void addTask({
-                    company_id: companyId,
-                    text: `Оценить влияние и план действий: ${short(unent(event.title), 110)}`,
-                    owner: OWNER[role] || "",
-                    priority: item.priority_level === "high" ? "high" : "medium",
-                    event_id: event.id,
-                  });
-                }}
-              >
-                {hasTask ? (
-                  <>
-                    <Check size={13} aria-hidden="true" />
-                    <span>В задачах</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus size={13} aria-hidden="true" />
-                    <span>В задачи</span>
-                  </>
-                )}
-              </button>
-            );
-          })()}
           <a className="btn btn--ghost btn--small" href={`#/event/${event.id}`}>
             Разобрать
           </a>

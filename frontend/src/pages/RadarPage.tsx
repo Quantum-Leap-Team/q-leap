@@ -314,7 +314,15 @@ export const RadarPage: React.FC = () => {
 
   const handleCardClick = (e: React.MouseEvent, eventId: string) => {
     const target = e.target as HTMLElement;
-    if (target.closest("a, button")) return;
+    const titleLink = target.closest("a.item__title");
+    if (titleLink) {
+      // заголовок теперь ведёт туда же, куда и вся карточка (превью/разбор);
+      // модификаторы и средняя кнопка — открываем ссылку средствами браузера
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+    } else if (target.closest("a, button")) {
+      return;
+    }
     if (window.matchMedia("(min-width: 1280px)").matches) {
       setPreviewEventId(eventId);
     } else {
@@ -545,7 +553,6 @@ export const RadarPage: React.FC = () => {
                       item={item}
                       selected={previewEventId === eventId}
                       isNew={isNew(item)}
-                      saved={isSaved(eventId)}
                       storyExpanded={Boolean(expandedStories[eventId])}
                       onToggleStory={() => setExpandedStories((previous) => ({
                         ...previous,
@@ -608,6 +615,7 @@ export const RadarPage: React.FC = () => {
         <aside className="widgets" id="sideBox">
           {previewItem ? (
             <RadarPreview
+              key={previewItem.event.id}
               previewItem={previewItem}
               setPreviewEventId={setPreviewEventId}
               toggleSaved={toggleSaved}

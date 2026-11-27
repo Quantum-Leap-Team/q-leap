@@ -213,8 +213,8 @@ export function getTrustLevel(
       : AGENCY_RE.test(t)
       ? "agency"
       : "media");
-  if (trust === "official") return { cls: "off", label: "официально" };
-  if (trust === "agency") return { cls: "agency", label: "агентство" };
+  if (trust === "official") return { cls: "off", label: "Госорган" };
+  if (trust === "agency") return { cls: "agency", label: "Агентство" };
   return { cls: "media", label: "СМИ" };
 }
 

@@ -30,6 +30,14 @@
   box-shadow: var(--shadow-hover);
   border-color: var(--line-strong);
   transform: translateY(-1px);
+  /* transform создаёт стекинг-контекст: без явного z-index тултипы
+     (например, подсказка значка AI) прячутся за соседними карточками
+     и за sticky-панелью .widgets */
+  z-index: 96;
+}
+
+.item:focus-within {
+  z-index: 96;
 }
 
 .item.is-selected {
@@ -65,6 +73,17 @@
   align-items: center;
   gap: 8px;
   white-space: nowrap;
+}
+
+/* Тип источника — серый префикс, название — темнее и полужирнее,
+   чтобы шапка не сливалась в однотонную строку */
+.item__src-label {
+  color: var(--ink-3);
+}
+
+.item__src-name {
+  color: var(--ink-2);
+  font-weight: 600;
 }
 
 .item__title {

@@ -506,14 +506,28 @@ textarea::placeholder {
   margin-bottom: 4px;
 }
 
-.preview .chips {
-  margin-top: var(--sp-4);
+/* Кнопка-раскрытие длинного текста в превью (суть, обоснование модели) */
+.preview__more {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--red);
+  cursor: pointer;
+}
+
+.preview__more:hover {
+  text-decoration: underline;
 }
 
 .preview__actions {
   display: flex;
   gap: var(--sp-2);
-  margin-top: var(--sp-5);
+  margin-top: var(--sp-3);
   flex-wrap: wrap;
 }
 

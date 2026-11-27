@@ -6,7 +6,6 @@ import {
   MODEL_LEVEL,
   bestSentence,
   fmtDay,
-  getTrustLevel,
   getUpcomingEffectiveDate,
   IMPACT,
   monthYear,
@@ -91,16 +90,6 @@ export const AiDisclaimer: React.FC<{
   );
 };
 
-export const TrustTag: React.FC<{ event: Partial<EventCard> }> = ({ event }) => {
-  const info = getTrustLevel(event);
-  if (!info) return null;
-  return (
-    <span className={`trust trust--${info.cls}`} title="Тип источника">
-      {info.label}
-    </span>
-  );
-};
-
 export const EffectiveDateTag: React.FC<{ event: Partial<EventCard> }> = ({
   event,
 }) => {
@@ -122,19 +111,60 @@ export const EffectiveDateTag: React.FC<{ event: Partial<EventCard> }> = ({
   );
 };
 
-export const ModelImportanceChip: React.FC<{
+export const AiHoverBadge: React.FC<{
+  whyText?: string;
   modelImportance?: ModelImportance | null;
-}> = ({ modelImportance }) => {
-  if (!modelImportance) return null;
-  const q0 = modelImportance.evidence?.[0]?.quote || "";
-  const q1 = modelImportance.evidence?.[1]?.quote || "";
-  const why = `${modelImportance.reason}\n\nНовость: «${q0}»\nКомпания: «${q1}»`;
+}> = ({ whyText = "", modelImportance }) => {
+  const [open, setOpen] = useState(false);
+  const level = modelImportance
+    ? MODEL_LEVEL[modelImportance.level] || modelImportance.level
+    : null;
   return (
     <span
-      className={`chip chip--model chip--${modelImportance.level}`}
-      title={why}
+      className={styles.aiBadge}
+      tabIndex={0}
+      role="button"
+      aria-expanded={open}
+      aria-label="Почему эта новость в вашей ленте"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+      onClick={(e) => {
+        // не даём клику всплыть в карточку (иначе откроется превью)
+        e.stopPropagation();
+        // detail === 0 — синтетический клик с клавиатуры, его обрабатывает onKeyDown
+        if (e.detail > 0) setOpen((v) => !v);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }
+      }}
     >
-      Модель: важность {MODEL_LEVEL[modelImportance.level] || modelImportance.level}
+      AI
+      {open && (whyText || level) && (
+        <span
+          className={`${styles.tooltipBox} ${styles.tooltipBoxDown}`}
+          role="tooltip"
+        >
+          <span className={styles.tooltipTitle}>Почему это в вашей ленте</span>
+          {whyText && <span className={styles.tooltipQuote}>{whyText}</span>}
+          {level && (
+            <span className={styles.tooltipQuote}>
+              Важность по оценке модели: {level}
+              {modelImportance?.reason
+                ? ` — ${short(modelImportance.reason, 140)}`
+                : ""}
+            </span>
+          )}
+          <span className={styles.tooltipHint}>
+            Вывод ИИ, не официальная позиция банка
+          </span>
+        </span>
+      )}
     </span>
   );
 };
