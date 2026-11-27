@@ -85,6 +85,7 @@ async def quality_metrics() -> dict:
         },
         "product": await product_metrics(7),
         "offline_eval": _offline_eval_summary(),
+        "blind_eval": _read_json(DATA_DIR / "eval" / "blind_eval.json"),
         "judges": judges_summary(),
     }
 

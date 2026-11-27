@@ -82,6 +82,36 @@ export interface MetricsResponse {
     freshness_days_median?: number;
     time_to_insight_sec?: number;
   };
+  blind_eval?: {
+    generated_at: string;
+    companies_count: number;
+    news_pool_size: number;
+    labeled_pairs: number;
+    judges: string[];
+    cost_rub: number;
+    agreement: {
+      compared_pairs: number;
+      exact_3class?: number;
+      binary_relevant?: number;
+      cohens_kappa_3class?: number;
+      cohens_kappa_binary?: number;
+    };
+    ablation: Array<{
+      method: string;
+      "precision@5"?: number;
+      "recall@5"?: number;
+      "ndcg@5"?: number;
+      "noise@5"?: number;
+      top5_overlap?: number;
+    }>;
+    qleap?: {
+      "precision@5"?: number;
+      "recall@5"?: number;
+      "ndcg@5"?: number;
+      "noise@5"?: number;
+      top5_overlap?: number;
+    };
+  };
   judges?: {
     insights: number;
     generated_at: string;
