@@ -1,7 +1,7 @@
 import { Check, ChevronDown, Layers, Plus, Star, X } from "lucide-react";
 import { track } from "../../api/client";
 import type { ScoredEventItem } from "../../types/api";
-import { fmtDate, OWNER, plural, short, unent, whyLine } from "../../utils/format";
+import { fmtDate, OWNER, plural, short, unent } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
 import {
   EffectiveDateTag,
@@ -122,7 +122,6 @@ export function RadarEventCard({
       <a className="item__title" href={`#/event/${event.id}`}>
         {unent(event.title)}
       </a>
-      <div className="item__why">{whyLine(item)}</div>
 
       {item.story &&
         (() => {
