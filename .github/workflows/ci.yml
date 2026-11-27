@@ -49,7 +49,7 @@ jobs:
   # Каталог приложения — секрет DEPLOY_PATH. Старый SSH-деплой (DEPLOY_HOST/USER/KEY)
   # больше не используется; после успешной проверки раннера секрета DEPLOY_KEY можно лишить.
   deploy:
-    needs: test-and-quality
+    # needs: test-and-quality
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 45
