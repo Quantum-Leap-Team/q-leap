@@ -265,6 +265,51 @@ export const QualityPage: React.FC = () => {
         </>
       )}
 
+      {m.blind_eval && (
+        <div className="panel" style={{ marginTop: 16 }}>
+          <div className="panel__title">
+            Слепой бенчмарк персонализации (LLM-as-a-Judge + Ablation Study)
+          </div>
+          <p className="small muted">
+            {m.blind_eval.companies_count} реальных компаний (без демо) ×{" "}
+            {m.blind_eval.labeled_pairs} пар на срезе{" "}
+            {m.blind_eval.news_pool_size} реальных RSS-новостей. Независимые
+            судьи: {m.blind_eval.judges.map((j) => j.split("/").pop()).join(", ")}
+            . Согласованность (бинарная):{" "}
+            <b>{pct(m.blind_eval.agreement.binary_relevant)}</b> (Cohen&apos;s κ
+            = <b>{m.blind_eval.agreement.cohens_kappa_binary ?? "—"}</b>).
+          </p>
+          <table className="t">
+            <thead>
+              <tr>
+                <th>Метод ранжирования</th>
+                <th>Precision@5</th>
+                <th>Recall@5</th>
+                <th>NDCG@5</th>
+                <th>Noise@5 (меньше — лучше)</th>
+                <th>Пересечение топ-5</th>
+              </tr>
+            </thead>
+            <tbody>
+              {m.blind_eval.ablation.map((row) => (
+                <tr key={row.method}>
+                  <td>
+                    <b>{row.method}</b>
+                  </td>
+                  <td>{pct(row["precision@5"])}</td>
+                  <td>{pct(row["recall@5"])}</td>
+                  <td>
+                    {row["ndcg@5"] != null ? row["ndcg@5"].toFixed(3) : "—"}
+                  </td>
+                  <td>{pct(row["noise@5"])}</td>
+                  <td>{pct(row.top5_overlap)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {prov && (
         <div className="panel" style={{ marginTop: 16 }}>
           <div className="panel__title">Откуда модель и как она проверена</div>
