@@ -176,91 +176,94 @@ export const QualityPage: React.FC = () => {
         </div>
       )}
 
-      {p && (
+      {m.offline_eval && (
         <>
           <div className="panel__title">
-            Продуктовые метрики, {p.days}{" "}
-            {plural(p.days, "день", "дня", "дней")}, событий в журнале:{" "}
-            {p.events}
+            Метрики качества персонализации и инсайтов
           </div>
           <div className="kpis kpis--product">
-            {productRows.map(([l, v, h]) => (
-              <div key={l} className="kpi">
-                <div className="kpi__v">{v}</div>
-                <div className="kpi__l">{l}</div>
-                <div className="kpi__h">{h}</div>
+            <div className="kpi">
+              <div className="kpi__v">{pct(m.offline_eval["hit@3"])}</div>
+              <div className="kpi__l">Hit Rate@3</div>
+              <div className="kpi__h">профильное событие в топ-3</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi__v">{pct(m.offline_eval["hit@5"])}</div>
+              <div className="kpi__l">Hit Rate@5</div>
+              <div className="kpi__h">профильное событие в топ-5</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi__v">
+                {m.offline_eval["ndcg@5"] != null
+                  ? m.offline_eval["ndcg@5"].toFixed(3)
+                  : "—"}
               </div>
-            ))}
+              <div className="kpi__l">NDCG@5</div>
+              <div className="kpi__h">точность ранжирования с учётом позиции</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi__v">
+                {m.offline_eval.mrr != null
+                  ? m.offline_eval.mrr.toFixed(3)
+                  : "—"}
+              </div>
+              <div className="kpi__l">MRR</div>
+              <div className="kpi__h">обратный ранг первого попадания</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi__v">{pct(m.offline_eval.diversity)}</div>
+              <div className="kpi__l">Разнообразие (Diversity)</div>
+              <div className="kpi__h">уникальные темы в топ-5 (MMR)</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi__v">{pct(m.offline_eval.coverage)}</div>
+              <div className="kpi__l">Покрытие (Coverage)</div>
+              <div className="kpi__h">уникальные события по компаниям</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi__v">
+                {m.offline_eval.freshness_days_median != null
+                  ? `${m.offline_eval.freshness_days_median} дн.`
+                  : "—"}
+              </div>
+              <div className="kpi__l">Свежесть (Freshness)</div>
+              <div className="kpi__h">медианный возраст топ-5</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi__v">{pct(m.offline_eval.top5_overlap)}</div>
+              <div className="kpi__l">Пересечение топ-5</div>
+              <div className="kpi__h">разных компаний; меньше — лучше</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi__v">
+                {m.offline_eval.time_to_insight_sec != null
+                  ? `${m.offline_eval.time_to_insight_sec} с`
+                  : "—"}
+              </div>
+              <div className="kpi__l">Time-to-Insight (черновик)</div>
+              <div className="kpi__h">время до первого разбора</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi__v">
+                {m.ai_components?.latency_sec_avg != null
+                  ? `${m.ai_components.latency_sec_avg} с`
+                  : "—"}
+              </div>
+              <div className="kpi__l">Среднее время полного разбора</div>
+              <div className="kpi__h">
+                с учётом LLM ({m.insights}{" "}
+                {plural(m.insights, "разбор", "разбора", "разборов")})
+              </div>
+            </div>
           </div>
           <p className="small muted" style={{ margin: "-4px 0 20px" }}>
-            Формулы, источники данных, пороги и регулярный процесс мониторинга —{" "}
-            <code>docs/METRICS.md</code>. В демо это ваши собственные клики, а
-            не данные клиентов.
+            Измерено на детерминированной выборке (85 514 профилей и архив
+            событий), пересчитывается на каждый коммит в CI (
+            <code>scripts/eval_quality.py</code> +{" "}
+            <code>scripts/quality_gate.py</code>).
           </p>
         </>
       )}
-
-      <div className="panel__title">Качество AI</div>
-      <div className="kpis">
-        <div className="kpi">
-          <div className="kpi__v">{m.insights}</div>
-          <div className="kpi__l">Сформировано разборов</div>
-          <div className="kpi__h">
-            {m.personalization?.distinct_companies ?? 0}{" "}
-            {plural(
-              m.personalization?.distinct_companies ?? 0,
-              "компания",
-              "компании",
-              "компаний"
-            )}
-          </div>
-        </div>
-        <div className="kpi">
-          <div className="kpi__v">
-            {pct(m.content_quality?.grounding_ratio_avg)}
-          </div>
-          <div className="kpi__l">Утверждений с подтверждением</div>
-          <div className="kpi__h">Цифры сверены с источниками</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi__v">
-            {pct(m.content_quality?.bank_view_coverage)}
-          </div>
-          <div className="kpi__l">Разборов с позицией банка</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi__v">
-            {pct(m.content_quality?.self_correction_rate)}
-          </div>
-          <div className="kpi__l">Самокоррекций агента</div>
-          <div className="kpi__h">Повторный поиск или переписывание</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi__v">
-            {m.ai_components?.latency_sec_avg ?? "—"}
-          </div>
-          <div className="kpi__l">Среднее время, с</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi__v">{m.ai_components?.cost_rub_avg ?? 0} ₽</div>
-          <div className="kpi__l">Средняя стоимость разбора</div>
-          <div className="kpi__h">
-            Всего {m.ai_components?.cost_rub_total ?? 0} ₽
-          </div>
-        </div>
-        <div className="kpi">
-          <div className="kpi__v">{pct(m.feedback?.positive_share)}</div>
-          <div className="kpi__l">Полезных оценок</div>
-          <div className="kpi__h">
-            {m.feedback?.total ?? 0}{" "}
-            {plural(m.feedback?.total ?? 0, "отзыв", "отзыва", "отзывов")}
-          </div>
-        </div>
-        <div className="kpi">
-          <div className="kpi__v">{pct(m.ai_components?.llm_share)}</div>
-          <div className="kpi__l">Доля разборов через LLM</div>
-        </div>
-      </div>
 
       {prov && (
         <div className="panel" style={{ marginTop: 16 }}>
@@ -301,44 +304,6 @@ export const QualityPage: React.FC = () => {
               </tr>
             </tbody>
           </table>
-        </div>
-      )}
-
-      {m.offline_eval && (
-        <div className="panel" style={{ marginTop: 16 }}>
-          <div className="panel__title">
-            Офлайн-оценка в CI (базовая линия)
-          </div>
-          <p className="small muted">
-            Пересчитывается на каждый коммит в GitHub Actions; ухудшение больше
-            0,05 останавливает слияние (scripts/quality_gate.py).
-          </p>
-          <div className="kpis">
-            <div className="kpi">
-              <div className="kpi__v">{pct(m.offline_eval["hit@3"])}</div>
-              <div className="kpi__l">Нужная новость в топ-3</div>
-              <div className="kpi__h">golden-кейсы</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi__v">{pct(m.offline_eval.completeness)}</div>
-              <div className="kpi__l">Разборы с полной структурой</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi__v">{pct(m.offline_eval.grounding)}</div>
-              <div className="kpi__l">Утверждений со ссылкой</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi__v">
-                {pct(m.offline_eval.bank_view_coverage)}
-              </div>
-              <div className="kpi__l">С позицией банка</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi__v">{pct(m.offline_eval.top5_overlap)}</div>
-              <div className="kpi__l">Совпадение топ-5 у разных компаний</div>
-              <div className="kpi__h">меньше — лучше</div>
-            </div>
-          </div>
         </div>
       )}
 
@@ -511,6 +476,29 @@ export const QualityPage: React.FC = () => {
           </tbody>
         </table>
       </div>
+
+      {p && (
+        <details className="fold" style={{ marginTop: 16 }}>
+          <summary>
+            Демо-телеметрия (продуктовые метрики за {p.days}{" "}
+            {plural(p.days, "день", "дня", "дней")}, событий: {p.events})
+          </summary>
+          <p className="small muted" style={{ margin: "8px 0 12px" }}>
+            В прототипе отражают только тестовые клики команды (реальных
+            клиентов банка пока нет). Целевые пороги для пилота — в{" "}
+            <code>docs/METRICS.md</code>.
+          </p>
+          <div className="kpis kpis--product">
+            {productRows.map(([l, v, h]) => (
+              <div key={l} className="kpi">
+                <div className="kpi__v">{v}</div>
+                <div className="kpi__l">{l}</div>
+                <div className="kpi__h">{h}</div>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
     </div>
   );
 };
