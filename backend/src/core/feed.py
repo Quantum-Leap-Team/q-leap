@@ -330,6 +330,12 @@ def company_feed(
     top = selected[:limit]
     weak_top = weak_selected[:weak_limit]
     impacts = Counter(x["impact"] for x in top[:10] if x["relevance"] >= STRONG_RELEVANCE)
+    reranked_by_id = {x["event"]["id"]: x for x in (*selected, *weak_selected) if "reranker_grade" in x}
+    risk_pool = [
+        reranked_by_id.get(x["event"]["id"], x)
+        for x in ranked_all
+        if x["event"]["id"] not in hidden_ids
+    ]
     return {
         "company": ctx["company"],
         "role": role,
@@ -338,7 +344,7 @@ def company_feed(
         "period": period,
         "period_counts": period_counts(all_ev, now),
         "sources": [{"name": k, "count": v} for k, v in src.most_common(12)],
-        "risk": assess_risk([x for x in ranked_all if x["event"]["id"] not in hidden_ids], period, events, now),
+        "risk": assess_risk(risk_pool, period, events, now),
         "refresh": REFRESH_STATUS,
         "selection": {
             "server_side": True,
@@ -354,7 +360,7 @@ def company_feed(
         },
         "summary": {
             "total_events": len(events),
-            "weak": sum(1 for x in ranked_all if x["relevance"] < WEAK_RELEVANCE),
+            "weak": sum(1 for x in risk_pool if x["relevance"] < WEAK_RELEVANCE),
             "merged_duplicates": sum(1 for e in events if e.get("duplicate_of")),
             "stories_merged": stories_merged,
             "relevant": sum(1 for x in selected if x["relevance"] >= STRONG_RELEVANCE),

@@ -105,12 +105,13 @@ export function useInsightReport(
         );
         if (d.status !== "draft") {
           setReport(d);
-          showToast(d.mode === "llm" ? "Разбор уточнён AI" : "Разбор готов");
+          showToast("Разбор готов");
         } else {
           setReport({ ...d });
         }
       } catch {
-        // retry
+        // Повторный опрос через 1.8 с при кратковременном обрыве сети
+        setReport((prev) => (prev ? { ...prev } : prev));
       }
     }, 1800);
     return () => clearTimeout(timer);
