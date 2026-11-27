@@ -12,6 +12,16 @@ export const STAGES = [
   "Проверяю выводы по источникам и при необходимости исправляю",
 ];
 
+// Этапы фонового AI-уточнения после выдачи черновика (статус-бар «AI уточняет
+// разбор», окно 15–45 с): динамическая смена как на экране загрузки.
+export const REFINE_STAGES = [
+  "AI углубляет формулировки разбора",
+  "Сверяет выводы с источниками",
+  "Перепроверяет позицию Альфа-Банка и количественные оценки",
+  "Исправляет утверждения без подтверждения",
+  "Готовит финальную версию",
+];
+
 type InsightRouteMode = "event" | "insight";
 
 /* =========================================================================
@@ -35,6 +45,7 @@ export function useInsightReport(
   const readNote = useAppStore((state) => state.readNote);
 
   const [stageIdx, setStageIdx] = useState(0);
+  const [refineIdx, setRefineIdx] = useState(0);
   const [report, setReport] = useState<InsightReport | null>(null);
   // Уточнённая версия ждёт действия пользователя: текст на экране не меняем
   const [readyReport, setReadyReport] = useState<InsightReport | null>(null);
@@ -49,6 +60,24 @@ export function useInsightReport(
     }, 5500);
     return () => clearInterval(timer);
   }, [loading, id]);
+
+  // Смена этапов в статус-баре, пока черновик уточняется и уточнённая версия
+  // ещё не ждёт нажатия «Показать». В зависимостях примитивы: опрос каждые
+  // 3,5 с создаёт новый объект report и не должен сбрасывать анимацию.
+  const draftStatus = report?.status;
+  const draftId = report?.id;
+  useEffect(() => {
+    if (draftStatus !== "draft" || readyReport) {
+      setRefineIdx(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setRefineIdx((prev) =>
+        prev < REFINE_STAGES.length - 1 ? prev + 1 : prev
+      );
+    }, 5500);
+    return () => clearInterval(timer);
+  }, [draftStatus, draftId, readyReport]);
 
   // Load or generate insight
   useEffect(() => {
@@ -147,5 +176,14 @@ export function useInsightReport(
     showToast(next.mode === "llm" ? "Разбор уточнён AI" : "Разбор готов");
   }, [readyReport, removePendingInsight, readNote, showToast]);
 
-  return { report, loading, error, stageIdx, readyReport, hasUpdate, applyUpdate };
+  return {
+    report,
+    loading,
+    error,
+    stageIdx,
+    refineIdx,
+    readyReport,
+    hasUpdate,
+    applyUpdate,
+  };
 }

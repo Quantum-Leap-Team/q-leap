@@ -6,7 +6,11 @@ import { InsightFeedback } from "../features/insight/InsightFeedback";
 import { InsightQuestions } from "../features/insight/InsightQuestions";
 import { useInsightFeedback } from "../features/insight/useInsightFeedback";
 import { useInsightQuestions } from "../features/insight/useInsightQuestions";
-import { STAGES, useInsightReport } from "../features/insight/useInsightReport";
+import {
+  REFINE_STAGES,
+  STAGES,
+  useInsightReport,
+} from "../features/insight/useInsightReport";
 import { useCompanyContext } from "../api/companyContext";
 import { useAddTask } from "../features/actions/useAddTask";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -54,11 +58,15 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     setReminded(false);
     reset();
   }, [reset]);
-  const { report, loading, error, stageIdx, hasUpdate, applyUpdate } = useInsightReport(
-    id,
-    mode,
-    resetInteractions
-  );
+  const {
+    report,
+    loading,
+    error,
+    stageIdx,
+    refineIdx,
+    hasUpdate,
+    applyUpdate,
+  } = useInsightReport(id, mode, resetInteractions);
   const feedback = useInsightFeedback(report, me);
 
   const statusbarRef = useRef<HTMLDivElement | null>(null);
@@ -336,6 +344,11 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
               <span className="spinner" aria-hidden="true" />
               <div className="ins-statusbar__text">
                 AI уточняет разбор · обычно 15–45 с.
+                {/* Динамическая смена этапов (key перезапускает анимацию появления) */}
+                <div className="banner__step" key={refineIdx}>
+                  Шаг {refineIdx + 1} из {REFINE_STAGES.length}:{" "}
+                  {REFINE_STAGES[refineIdx]}
+                </div>
               </div>
             </>
           )}
