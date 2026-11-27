@@ -75,11 +75,19 @@ class Stage3RerankerTests(unittest.TestCase):
         uid = get_store().profiles.index[0]
         ctx = build_context(uid, role="cfo")
         items = [
-            {"relevance": 60, "score": 1.0, "event": {"id": "e0", "title": "Шумная новость", "summary": ""}},
-            {"relevance": 50, "score": 0.8, "event": {"id": "e1", "title": "Ключевая новость отрасли", "summary": ""}},
-            {"relevance": 55, "score": 0.9, "event": {"id": "e2", "title": "Умеренная новость", "summary": ""}},
+            {"relevance": 60, "score": 1.0, "impact": "risk", "event": {"id": "e0", "title": "Шумная новость", "summary": ""}},
+            {"relevance": 50, "score": 0.8, "impact": "watch", "event": {"id": "e1", "title": "Ключевая новость отрасли", "summary": ""}},
+            {"relevance": 55, "score": 0.9, "impact": "watch", "event": {"id": "e2", "title": "Умеренная новость", "summary": ""}},
         ]
-        llm = FakeLLM({"stage3_rerank": {"scores": {"0": 0, "1": 2, "2": 1}}})
+        llm = FakeLLM({
+            "stage3_rerank": {
+                "scores": {
+                    "0": {"grade": 0, "impact": "watch"},
+                    "1": {"grade": 2, "impact": "opportunity"},
+                    "2": {"grade": 1, "impact": "risk"},
+                }
+            }
+        })
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             with patch.object(triage_store, "DIR", tmp_dir), \
@@ -89,6 +97,9 @@ class Stage3RerankerTests(unittest.TestCase):
                     out = reranker.rerank_candidates(ctx, items, llm=llm, use_cache=True)
                     self.assertEqual([x["event"]["id"] for x in out], ["e1", "e2", "e0"])
                     self.assertEqual(out[0]["reranker_grade"], 2)
+                    self.assertEqual(out[0]["impact"], "opportunity")
+                    self.assertEqual(out[1]["impact"], "risk")
+                    self.assertEqual(out[-1]["impact"], "watch")
                     self.assertLessEqual(out[-1]["relevance"], 15)
                     self.assertEqual(llm.calls, 1)
 

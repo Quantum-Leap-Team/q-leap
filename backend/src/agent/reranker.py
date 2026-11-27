@@ -57,19 +57,37 @@ def _cache_key(company_id: str, role: str, event_ids: list[str]) -> str:
     return f"{company_id}|{role}|{digest}"
 
 
-def _parse_scores(data: object, n: int) -> dict[int, int]:
+VALID_IMPACTS = frozenset({"risk", "opportunity", "mixed", "watch"})
+
+
+def _parse_scores(data: object, n: int) -> dict[int, tuple[int, Optional[str]]]:
     if not isinstance(data, dict):
         return {}
     raw = data.get("scores")
-    out: dict[int, int] = {}
+    out: dict[int, tuple[int, Optional[str]]] = {}
     if isinstance(raw, dict):
         for k, v in raw.items():
             try:
-                idx, grade = int(k), int(v)
+                idx = int(k)
             except (TypeError, ValueError):
                 continue
-            if 0 <= idx < n and grade in (0, 1, 2):
-                out[idx] = grade
+            if not (0 <= idx < n):
+                continue
+            if isinstance(v, dict):
+                try:
+                    grade = int(v.get("grade"))  # type: ignore[arg-type]
+                except (TypeError, ValueError):
+                    continue
+                imp = str(v.get("impact") or "").strip().lower()
+                if grade in (0, 1, 2):
+                    out[idx] = (grade, imp if imp in VALID_IMPACTS else None)
+            else:
+                try:
+                    grade = int(v)
+                except (TypeError, ValueError):
+                    continue
+                if grade in (0, 1, 2):
+                    out[idx] = (grade, None)
     elif isinstance(raw, list):
         for item in raw:
             if not isinstance(item, dict):
@@ -78,8 +96,9 @@ def _parse_scores(data: object, n: int) -> dict[int, int]:
                 idx, grade = int(item.get("idx")), int(item.get("grade"))  # type: ignore[arg-type]
             except (TypeError, ValueError):
                 continue
+            imp = str(item.get("impact") or "").strip().lower()
             if 0 <= idx < n and grade in (0, 1, 2):
-                out[idx] = grade
+                out[idx] = (grade, imp if imp in VALID_IMPACTS else None)
     return out
 
 
@@ -91,7 +110,7 @@ def rerank_candidates(
     llm: Optional[AgentLLM] = None,
     use_cache: bool = True,
 ) -> list[dict]:
-    """Переранжирует топ-pool_size кандидатов парой (профиль компании + новость) через быструю LLM."""
+    """Переранжирует топ-pool_size кандидатов парой (профиль компании + новость) и определяет контекстный impact."""
     if not items:
         return items
     head = items[:pool_size]
@@ -101,7 +120,7 @@ def rerank_candidates(
     role = str(ctx.get("role") or "cfo")
     key = _cache_key(company_id, role, event_ids)
 
-    scores: dict[int, int] = {}
+    scores: dict[int, tuple[int, Optional[str]]] = {}
     now_ts = time.time()
     if use_cache:
         cached = triage_store.rerank_for(key)
@@ -121,14 +140,20 @@ def rerank_candidates(
         prompt = (
             f"Профиль компании (роль {role.upper()}):\n{_company_brief(ctx)}\n\n"
             f"Кандидаты новостей ({len(head)} шт.):\n" + "\n".join(lines) + "\n\n"
-            "Оцени каждую новость по шкале:\n"
-            "  2 — прямое значимое влияние на эту компанию (её отрасль, контрагенты, финансы/регуляторика РФ);\n"
+            "Для каждой новости определи:\n"
+            "1) grade (релевантность именно этой компании):\n"
+            "  2 — прямое значимое влияние на эту компанию (отрасль, контрагенты, финансы/регуляторика РФ);\n"
             "  1 — умеренное или косвенное влияние на эту компанию;\n"
-            "  0 — не релевантно этой компании (чужая отрасль, зарубежье без РФ, частная новость другой компании, шум).\n\n"
-            'Верни строго JSON: {"scores": {"0": 2, "1": 0, ...}} для всех индексов.'
+            "  0 — не релевантно этой компании (чужая отрасль, зарубежье без РФ, частный случай чужой компании, шум).\n"
+            "2) impact (смысловой тип влияния на ЭТУ компанию):\n"
+            '  "risk" — угроза выручке, марже, ликвидности, поставкам или комплаенсу;\n'
+            '  "opportunity" — возможность роста, снижения издержек, господдержки или спроса;\n'
+            '  "mixed" — одновременно есть и риск, и возможность;\n'
+            '  "watch" — важный контекст/тренд без явного плюса или минуса (или при grade=0).\n\n'
+            'Верни строго JSON: {"scores": {"0": {"grade": 2, "impact": "risk"}, "1": {"grade": 0, "impact": "watch"}, ...}}'
         )
         try:
-            data, _ = client.json_call("stage3_rerank", prompt, RERANK_SYSTEM, fast=True, max_tokens=500, temperature=0.0)
+            data, _ = client.json_call("stage3_rerank", prompt, RERANK_SYSTEM, fast=True, max_tokens=700, temperature=0.0)
         except Exception as exc:
             logger.warning("Stage 3 reranker fallback (%s): %s", company_id, exc)
             return items
@@ -136,13 +161,20 @@ def rerank_candidates(
         if not scores:
             return items
         if use_cache:
-            triage_store.save_rerank(key, {"ts": now_ts, "scores": {str(k): v for k, v in scores.items()}})
+            triage_store.save_rerank(
+                key,
+                {
+                    "ts": now_ts,
+                    "scores": {str(k): {"grade": g, "impact": imp} if imp else g for k, (g, imp) in scores.items()},
+                },
+            )
 
     rescored: list[dict] = []
     for idx, item in enumerate(head):
-        grade = scores.get(idx)
+        entry = scores.get(idx)
         updated = dict(item)
-        if grade is not None:
+        if entry is not None:
+            grade, ctx_impact = entry
             updated["reranker_grade"] = grade
             base_rel = int(updated.get("relevance") or 0)
             base_score = float(updated.get("score") or 0.0)
@@ -152,6 +184,10 @@ def rerank_candidates(
             elif grade == 0:
                 updated["relevance"] = min(base_rel, 15)
                 updated["score"] = round(base_score * 0.25, 3)
+                updated["impact"] = "watch"
+            if grade in (1, 2) and ctx_impact:
+                updated["impact"] = ctx_impact
+                updated["impact_source"] = "llm_contextual"
         rescored.append(updated)
 
     rescored.sort(key=lambda x: (x.get("reranker_grade", 1), x["relevance"], x["score"]), reverse=True)
