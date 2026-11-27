@@ -103,7 +103,7 @@ export function useInsightReport(
       } catch {
         // retry
       }
-    }, 3500);
+    }, 1800);
     return () => clearTimeout(timer);
   }, [report, showToast]);
 

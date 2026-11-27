@@ -94,7 +94,7 @@ class InsightAgent:
         self.budget_sec = (
             budget_sec
             if budget_sec is not None
-            else float(os.environ.get("QLEAP_INSIGHT_BUDGET_SEC", "40"))
+            else float(os.environ.get("QLEAP_INSIGHT_BUDGET_SEC", "15"))
         )
         self._t0 = time.time()
 
