@@ -6,7 +6,7 @@ import { InsightFeedback } from "../features/insight/InsightFeedback";
 import { InsightQuestions } from "../features/insight/InsightQuestions";
 import { useInsightFeedback } from "../features/insight/useInsightFeedback";
 import { useInsightQuestions } from "../features/insight/useInsightQuestions";
-import { STAGES, useInsightReport } from "../features/insight/useInsightReport";
+import { useInsightReport } from "../features/insight/useInsightReport";
 import { useCallback } from "react";
 import { useCompanyContext } from "../api/companyContext";
 import { useAddTask } from "../features/actions/useAddTask";
@@ -54,7 +54,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     setReminded(false);
     reset();
   }, [reset]);
-  const { report, loading, error, stageIdx } = useInsightReport(id, mode, resetInteractions);
+  const { report, loading, error } = useInsightReport(id, mode, resetInteractions);
   const feedback = useInsightFeedback(report, me);
 
   const targetCompanyId = report?.company_id || companyId;
@@ -66,42 +66,59 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   if (loading) {
     const q = id ? quickScores[id] : undefined;
     return (
-      <div>
-        <a className="back" href="#/radar">
-          ← Бизнес-радар
-        </a>
-        {q && (
-          <div className="panel qa">
-            <div className="qa__row">
-              <div>
-                <ImpactTag impact={q.impact} />
-                <div className="qa__title">{unent(q.event.title)}</div>
-                <div className="small muted">
-                  {q.event.source_tag || ""}, быстрая оценка до полного разбора
-                </div>
-              </div>
+      <div className="ins-page" aria-busy="true">
+        <div className="ins-topbar no-print">
+          <a className="back" href="#/radar">
+            ← Бизнес-радар
+          </a>
+        </div>
+        <div className="banner" role="status">
+          <span className="spinner" />
+          <div>
+            <b>Готовлю персонализированный разбор…</b> Сопоставляю событие с
+            профилем компании, контрагентами и аналитикой Альфа-Банка.
+          </div>
+        </div>
+        {q ? (
+          <header className="ins-doc-head">
+            <div className="ins-doc-head__eyebrow">
+              <span>{q.event.source_tag || "Источник СМИ"}</span>
             </div>
-            <p className="item__why">{whyLine(q)}</p>
+            <h1 className="ins-doc-head__title">{unent(q.event.title)}</h1>
+            <div className="ins-kpis-row">
+              <ImpactTag impact={q.impact} />
+            </div>
+            <p className="item__why" style={{ marginTop: 10 }}>
+              {whyLine(q)}
+            </p>
+          </header>
+        ) : (
+          <div className="panel" style={{ marginBottom: 16 }}>
+            <div className="skeleton-row skeleton-row--s" />
+            <div className="skeleton-row skeleton-row--l" />
           </div>
         )}
-        <div className="working" aria-busy="true">
-          <h2>Готовлю разбор события</h2>
-          <ol>
-            {STAGES.map((s, k) => (
-              <li
-                key={k}
-                className={
-                  k < stageIdx ? "is-done" : k === stageIdx ? "is-on" : ""
-                }
-              >
-                {s}
-              </li>
-            ))}
-          </ol>
-          <p className="small muted" style={{ marginTop: 14 }}>
-            Предварительный разбор откроется через несколько секунд, затем AI
-            уточнит формулировки и сверит выводы с источниками.
-          </p>
+        <div className="ins-grid">
+          <div className="ins-main">
+            <section className="ins-sec">
+              <div className="skeleton-row skeleton-row--s" />
+              <div className="skeleton-row skeleton-row--l" />
+              <div className="skeleton-row" />
+              <div className="skeleton-row" />
+            </section>
+            <section className="ins-sec">
+              <div className="skeleton-row skeleton-row--s" />
+              <div className="skeleton-row skeleton-row--l" />
+              <div className="skeleton-row" />
+            </section>
+          </div>
+          <aside className="ins-side">
+            <div className="panel">
+              <div className="skeleton-row skeleton-row--s" />
+              <div className="skeleton-row" />
+              <div className="skeleton-row" />
+            </div>
+          </aside>
         </div>
       </div>
     );
@@ -276,7 +293,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           <span className="spinner" />
           <div>
             <b>Предварительный разбор готов.</b> AI углубляет формулировки и
-            сверяет выводы с источниками в фоне — страница обновится сама.
+            сверяет выводы с источниками (~8–12 сек) — страница обновится сама.
           </div>
         </div>
       )}

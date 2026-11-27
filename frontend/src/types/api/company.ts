@@ -33,6 +33,7 @@ export interface CompaniesSearchResponse {
 export interface CompanyGroupMember {
   id: string;
   okved?: string;
+  sector?: string;
   section_name?: string;
 }
 
@@ -57,6 +58,10 @@ export interface CompanyDetail {
   okved: string;
   okved_code: string;
   region: string;
+  city?: string;
+  cl_type?: string;
+  workers?: string;
+  stage?: string;
   size_band?: string;
   revenue: number | null;
   revenue_fmt: string;
@@ -92,7 +97,9 @@ export interface CompanyExposure {
 export interface CounterpartyNode {
   id: string;
   okved?: string;
+  okved_code?: string;
   section_name?: string;
+  share?: number | null;
 }
 
 export interface CompanyContextResponse {

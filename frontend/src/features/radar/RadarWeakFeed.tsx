@@ -69,7 +69,7 @@ export function RadarWeakFeed({
                       onClick={(e) => handleCardClick(e, ev.id)}
                     >
                       <div className="item__top">
-                        <ImpactTag impact={x.impact} />
+                        <ImpactTag impact="watch" />
                         {!ev.is_synthetic && <span>{ev.source_tag || ""}</span>}
                         <span>{fmtDate(ev.published)}</span>
                         {ev.is_synthetic && (
