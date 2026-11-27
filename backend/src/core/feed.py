@@ -304,6 +304,17 @@ def company_feed(
         if use_reranker is True or (use_reranker is None and reranker_enabled()):
             selected = rerank_candidates(ctx, selected)
             stage3_reranked = any("reranker_grade" in x for x in selected[:15])
+            if stage3_reranked:
+                still_strong: list[dict] = []
+                for x in selected:
+                    if x["relevance"] < WEAK_RELEVANCE:
+                        if include_weak:
+                            weak_selected.append(x)
+                        else:
+                            filtered_weak += 1
+                    else:
+                        still_strong.append(x)
+                selected = still_strong
 
     # Этап 4: Pairwise LTR-калибровка (если обучена модель в RUNTIME_DIR/ltr_model.json)
     stage4_ltr = False
