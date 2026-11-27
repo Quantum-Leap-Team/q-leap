@@ -1,0 +1,257 @@
+{
+  "companies": [
+    "U_101644",
+    "U_10005",
+    "U_122025",
+    "U_103724",
+    "U_10893",
+    "U_101260"
+  ],
+  "events_total": 622,
+  "personalization": {
+    "top5_overlap": 0.147,
+    "role_overlap": 1.0,
+    "diversity": 1.0,
+    "coverage": 0.767,
+    "freshness_days_median": 4.89
+  },
+  "ranking": {
+    "hit@3": 0.7142857142857143,
+    "hit@5": 1.0,
+    "mrr": 0.683,
+    "ndcg@5": 0.76,
+    "golden": [
+      {
+        "case": "Фарм-дистрибуция",
+        "company": "U_10529",
+        "rank": 1,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 1.0,
+        "ndcg@5": 1.0
+      },
+      {
+        "case": "Девелопмент",
+        "company": "U_408046",
+        "rank": 3,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 0.333,
+        "ndcg@5": 0.5
+      },
+      {
+        "case": "Импорт из Китая",
+        "company": "U_9250",
+        "rank": 4,
+        "hit@3": false,
+        "hit@5": true,
+        "rr": 0.25,
+        "ndcg@5": 0.431
+      },
+      {
+        "case": "Металлургия",
+        "company": "U_240816",
+        "rank": 1,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 1.0,
+        "ndcg@5": 1.0
+      },
+      {
+        "case": "Грузоперевозки",
+        "company": "U_3263",
+        "rank": 1,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 1.0,
+        "ndcg@5": 1.0
+      },
+      {
+        "case": "Розница",
+        "company": "U_19717",
+        "rank": 1,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 1.0,
+        "ndcg@5": 1.0
+      },
+      {
+        "case": "Автоперевозки/лизинг техники",
+        "company": "U_3263",
+        "rank": 5,
+        "hit@3": false,
+        "hit@5": true,
+        "rr": 0.2,
+        "ndcg@5": 0.387
+      }
+    ]
+  },
+  "agent": {
+    "runs": 12,
+    "completeness": 1.0,
+    "grounding": 1.0,
+    "bank_view_coverage": 1.0,
+    "self_correction_rate": 0.0,
+    "latency_sec": 1.11,
+    "time_to_insight_sec": 1.11,
+    "cost_rub_total": 0,
+    "details": [
+      {
+        "company": "U_101644",
+        "event": "Политолог Шатилов: ЕС может перестать выделять деньги на зарплаты и пе",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 4.78,
+        "cost": 0
+      },
+      {
+        "company": "U_101644",
+        "event": "Россиянам объяснили причины различия в зарплате сотрудников с одинаков",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 3.4,
+        "cost": 0
+      },
+      {
+        "company": "U_10005",
+        "event": "Девелопер элитной недвижимости ГК «Стилобат» выходит на рынок массовог",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 1.57,
+        "cost": 0
+      },
+      {
+        "company": "U_10005",
+        "event": "Российские девелоперы будут объединяться в консорциумы для крупных про",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 2.04,
+        "cost": 0
+      },
+      {
+        "company": "U_122025",
+        "event": "Рубль ослаб до 98 за доллар на фоне снижения цен на нефть",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.01,
+        "cost": 0
+      },
+      {
+        "company": "U_122025",
+        "event": "Как новые правила выплат субсидий нефтяникам отразятся на цене бензина",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 1.46,
+        "cost": 0
+      },
+      {
+        "company": "U_103724",
+        "event": "РЖД с января повышает тарифы на грузовые перевозки на 9%",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.01,
+        "cost": 0
+      },
+      {
+        "company": "U_103724",
+        "event": "Политолог Шатилов: ЕС может перестать выделять деньги на зарплаты и пе",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.01,
+        "cost": 0
+      },
+      {
+        "company": "U_10893",
+        "event": "Расходы бюджета на дорожное строительство в 2027 году увеличены на 10%",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.01,
+        "cost": 0
+      },
+      {
+        "company": "U_10893",
+        "event": "Инфляционные ожидания мешают снижению ключевой ставки, заявил Заботкин",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.01,
+        "cost": 0
+      },
+      {
+        "company": "U_101260",
+        "event": "Инфляционные ожидания мешают снижению ключевой ставки, заявил Заботкин",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.01,
+        "cost": 0
+      },
+      {
+        "company": "U_101260",
+        "event": "Политолог Шатилов: ЕС может перестать выделять деньги на зарплаты и пе",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.01,
+        "cost": 0
+      }
+    ]
+  }
+}

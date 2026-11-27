@@ -69,10 +69,18 @@ export interface MetricsResponse {
   };
   offline_eval?: {
     "hit@3"?: number;
+    "hit@5"?: number;
+    mrr?: number;
+    "ndcg@5"?: number;
     completeness?: number;
     grounding?: number;
     bank_view_coverage?: number;
     top5_overlap?: number;
+    role_overlap?: number;
+    diversity?: number;
+    coverage?: number;
+    freshness_days_median?: number;
+    time_to_insight_sec?: number;
   };
   judges?: {
     insights: number;

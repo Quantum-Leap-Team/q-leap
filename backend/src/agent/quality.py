@@ -10,7 +10,7 @@ import json
 from collections import Counter
 from typing import Optional
 
-from ..core.data import DATA_DIR
+from ..core.data import DATA_DIR, RUNTIME_DIR
 from ..core.taxonomy import FACTORS, sensitivity_source
 from ..core.usage import load_feedback, product_metrics
 from .insight_agent import list_insights
@@ -21,6 +21,31 @@ def _read_json(path):
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return None
+
+
+def _offline_eval_summary() -> Optional[dict]:
+    """Полная сводка офлайн-метрик персонализации (Hit@3, Hit@5, NDCG@5, MRR, Diversity, Coverage, Freshness).
+
+    Берёт свежий eval_report.json (если прогонялся), дополняя базовой линией data/eval/baseline.json."""
+    base = _read_json(DATA_DIR / "eval" / "baseline.json") or {}
+    report = _read_json(RUNTIME_DIR / "eval_report.json") or _read_json(DATA_DIR / "eval" / "eval_report.json")
+    if not base and not report:
+        return None
+    out = dict(base)
+    if isinstance(report, dict):
+        rk = report.get("ranking") or {}
+        pers = report.get("personalization") or {}
+        ag = report.get("agent") or {}
+        for k in ("hit@3", "hit@5", "mrr", "ndcg@5"):
+            if rk.get(k) is not None:
+                out[k] = rk[k]
+        for k in ("top5_overlap", "role_overlap", "diversity", "coverage", "freshness_days_median"):
+            if pers.get(k) is not None:
+                out[k] = pers[k]
+        for k in ("completeness", "grounding", "bank_view_coverage", "time_to_insight_sec"):
+            if ag.get(k) is not None:
+                out[k] = ag[k]
+    return out
 
 
 def _avg(xs) -> Optional[float]:
@@ -59,7 +84,7 @@ async def quality_metrics() -> dict:
             "by_section": dict(Counter(f.get("section") or "общая" for f in fb if f["rating"] < 0)),
         },
         "product": await product_metrics(7),
-        "offline_eval": _read_json(DATA_DIR / "eval" / "baseline.json"),
+        "offline_eval": _offline_eval_summary(),
         "judges": judges_summary(),
     }
 
