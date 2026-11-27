@@ -4,12 +4,11 @@ import type { InsightReport } from "../../types/api";
 import { useAppStore } from "../../store/useAppStore";
 
 export const STAGES = [
-  "Загружаю профиль компании, группу и контрагентов",
-  "Классифицирую событие и оцениваю релевантность",
-  "Планирую анализ и ищу позицию Альфа-Банка",
-  "Прослеживаю цепочку через контрагентов и связанные события",
-  "Формирую интерпретацию",
-  "Проверяю выводы по источникам и при необходимости исправляю",
+  "Изучаю профиль компании и связи в графе контрагентов…",
+  "Читаю первоисточник и выделяю ключевые факты…",
+  "Ищу позицию и прогнозы ЦМИ Альфа-Банка…",
+  "Оцениваю риски, возможности и сценарии для вашего бизнеса…",
+  "Сверяю цифры с первоисточниками — почти готово…",
 ];
 
 type InsightRouteMode = "event" | "insight";
@@ -22,18 +21,28 @@ export function useInsightReport(
   const showToast = useAppStore((state) => state.showToast);
 
   const [stageIdx, setStageIdx] = useState(0);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [report, setReport] = useState<InsightReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  // Stage animation timer while loading
+  const isComposing = loading || report?.status === "draft";
+
+  // Живая смена этапов мышления и таймер секунд, пока готовится финальный AI-разбор
   useEffect(() => {
-    if (!loading) return;
+    if (!isComposing) return;
     setStageIdx(0);
-    const timer = setInterval(() => {
+    setElapsedSec(0);
+    const stageTimer = setInterval(() => {
       setStageIdx((prev) => (prev < STAGES.length - 1 ? prev + 1 : prev));
-    }, 5500);
-    return () => clearInterval(timer);
-  }, [loading, id]);
+    }, 2400);
+    const secTimer = setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => {
+      clearInterval(stageTimer);
+      clearInterval(secTimer);
+    };
+  }, [isComposing, id]);
 
   // Load or generate insight
   useEffect(() => {
@@ -107,5 +116,5 @@ export function useInsightReport(
     return () => clearTimeout(timer);
   }, [report, showToast]);
 
-  return { report, loading, error, stageIdx };
+  return { report, loading, error, stageIdx, elapsedSec, isComposing };
 }

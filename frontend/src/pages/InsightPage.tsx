@@ -6,7 +6,7 @@ import { InsightFeedback } from "../features/insight/InsightFeedback";
 import { InsightQuestions } from "../features/insight/InsightQuestions";
 import { useInsightFeedback } from "../features/insight/useInsightFeedback";
 import { useInsightQuestions } from "../features/insight/useInsightQuestions";
-import { useInsightReport } from "../features/insight/useInsightReport";
+import { STAGES, useInsightReport } from "../features/insight/useInsightReport";
 import { useCallback } from "react";
 import { useCompanyContext } from "../api/companyContext";
 import { useAddTask } from "../features/actions/useAddTask";
@@ -54,7 +54,7 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     setReminded(false);
     reset();
   }, [reset]);
-  const { report, loading, error } = useInsightReport(id, mode, resetInteractions);
+  const { report, error, stageIdx, elapsedSec, isComposing } = useInsightReport(id, mode, resetInteractions);
   const feedback = useInsightFeedback(report, me);
 
   const targetCompanyId = report?.company_id || companyId;
@@ -63,8 +63,12 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
 
   const calculatorInputs = useCalculatorInputs(companyContext);
 
-  if (loading) {
+  if (isComposing) {
     const q = id ? quickScores[id] : undefined;
+    const titleText = report?.headline || report?.event?.title || q?.event?.title;
+    const sourceText = report?.event?.source_tag || q?.event?.source_tag || "Источник СМИ";
+    const impactVal = report?.impact || q?.impact;
+    const progressPct = Math.min(94, Math.round(((stageIdx + 1) / STAGES.length) * 90));
     return (
       <div className="ins-page" aria-busy="true">
         <div className="ins-topbar no-print">
@@ -72,32 +76,62 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
             ← Бизнес-радар
           </a>
         </div>
-        <div className="banner" role="status">
-          <span className="spinner" />
-          <div>
-            <b>Готовлю персонализированный разбор…</b> Сопоставляю событие с
-            профилем компании, контрагентами и аналитикой Альфа-Банка.
-          </div>
-        </div>
-        {q ? (
+
+        {titleText && (
           <header className="ins-doc-head">
             <div className="ins-doc-head__eyebrow">
-              <span>{q.event.source_tag || "Источник СМИ"}</span>
+              <span>{sourceText}</span>
             </div>
-            <h1 className="ins-doc-head__title">{unent(q.event.title)}</h1>
-            <div className="ins-kpis-row">
-              <ImpactTag impact={q.impact} />
-            </div>
-            <p className="item__why" style={{ marginTop: 10 }}>
-              {whyLine(q)}
-            </p>
+            <h1 className="ins-doc-head__title">{unent(titleText)}</h1>
+            {impactVal && (
+              <div className="ins-kpis-row">
+                <ImpactTag impact={impactVal} />
+              </div>
+            )}
+            {q && (
+              <p className="item__why" style={{ marginTop: 10 }}>
+                {whyLine(q)}
+              </p>
+            )}
           </header>
-        ) : (
-          <div className="panel" style={{ marginBottom: 16 }}>
-            <div className="skeleton-row skeleton-row--s" />
-            <div className="skeleton-row skeleton-row--l" />
-          </div>
         )}
+
+        <div className="ai-thinking" role="status" aria-live="polite">
+          <div className="ai-thinking__head">
+            <span className="ai-thinking__title">
+              <span className="ai-thinking__pulse" aria-hidden="true" />
+              {STAGES[stageIdx]}
+            </span>
+            <span className="ai-thinking__timer">
+              {elapsedSec > 0 ? `${elapsedSec} с` : "старт…"}
+            </span>
+          </div>
+          <div className="ai-thinking__bar" aria-hidden="true">
+            <div
+              className="ai-thinking__bar-fill"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          <ul className="ai-thinking__steps">
+            {STAGES.slice(0, stageIdx + 1).map((label, k) => {
+              const isDone = k < stageIdx;
+              return (
+                <li
+                  key={k}
+                  className={`ai-thinking__step ${isDone ? "is-done" : "is-active"}`}
+                >
+                  {isDone ? (
+                    <span className="ai-thinking__check" aria-hidden="true">✓</span>
+                  ) : (
+                    <span className="ai-thinking__dot" aria-hidden="true" />
+                  )}
+                  <span>{label}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
         <div className="ins-grid">
           <div className="ins-main">
             <section className="ins-sec">
@@ -287,16 +321,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           ← Бизнес-радар
         </a>
       </div>
-
-      {insight.status === "draft" && (
-        <div className="banner" id="draftBanner" role="status">
-          <span className="spinner" />
-          <div>
-            <b>Предварительный разбор готов.</b> AI углубляет формулировки и
-            сверяет выводы с источниками (~8–12 сек) — страница обновится сама.
-          </div>
-        </div>
-      )}
 
       {/* Шапка документа (Executive Summary) */}
       <InsightHeader
