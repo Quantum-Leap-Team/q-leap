@@ -53,7 +53,7 @@ def get_or_create(
     llm_ok = AgentLLM().available
     if not refresh and not offline:
         cached = find_insight(company_id, event_id, role)
-        if cached and "business_signal" in cached:
+        if cached and "business_signal" in cached and "confirmed_effective_dates" in cached:
             profile_unchanged = cached["company"].get("user_overrides", {}) == get_profile_overrides(company_id)
             event = get_event(event_id)
             if profile_unchanged and event and all(

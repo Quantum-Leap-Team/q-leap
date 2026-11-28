@@ -42,6 +42,7 @@ class BusinessSignalTests(unittest.TestCase):
         self.assertEqual(signal["applicability"], "confirmed")
         self.assertIn("С 5 декабря", signal["headline"])
         self.assertIn("ваши расчёты с Китаем", signal["headline"])
+        self.assertIn("ваши расчёты с Китаем", signal["effect"])
         for unrelated in [context("Казахстан"), context(has_fts=False)]:
             self.assertIsNone(business_signal(unrelated, {"event": NOTICE}, TODAY))
             self.assertEqual(score_event(unrelated, NOTICE)["relevance"], 0)

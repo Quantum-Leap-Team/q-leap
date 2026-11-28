@@ -72,6 +72,7 @@ def business_signal(ctx: dict, item: dict, today: date) -> dict | None:
         return {
             "headline": f"С {formatted} {title[0].lower()}{title[1:]} — это затронет {notice['process']}",
             "process": notice["process"],
+            "effect": notice.get("effect") or f"Новые требования затрагивают {notice['process']}",
             "basis": f"В профиле компании подтверждены операции ВЭД со страной «{country}»",
             "evidence": ["FTS_COUNTRY_NAME"],
             "applicability": "confirmed",
@@ -144,6 +145,7 @@ def business_signal(ctx: dict, item: dict, today: date) -> dict | None:
         return {
             "headline": f"{title} — {verb} {process}{suffix}",
             "process": process,
+            "effect": f"Событие {verb} {process}{suffix}",
             "basis": channel["text"],
             "evidence": channel["evidence"],
             "applicability": "conditional" if condition or proposal else "confirmed",

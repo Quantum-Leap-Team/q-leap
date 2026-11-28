@@ -41,6 +41,7 @@ export interface InsightActionItem {
   priority?: "high" | "medium" | "low" | string;
   product?: string;
   evidence?: string[];
+  applicability?: { status: string; condition?: string };
   applicability_status?: string;
   applicability_note?: string;
 }
@@ -65,6 +66,16 @@ export interface InsightTraceItem {
   counts?: Record<string, number>;
 }
 
+export interface CounterpartyImpactHit {
+  id: string;
+  relation?: string;
+  okved?: string;
+  section_name?: string;
+  share?: number;
+  direct_sector_hit?: boolean;
+  factors?: Array<{ factor: string; weight: number; polarity: number }>;
+}
+
 export interface InsightReport {
   id: string;
   status?: "draft" | "ready" | string;
@@ -73,10 +84,11 @@ export interface InsightReport {
   company: { id: string };
   event_id: string;
   event: EventCard;
+  business_signal?: BusinessSignal | null;
+  confirmed_effective_dates?: string[];
   role: string;
   role_label: string;
   headline: string;
-  business_signal?: BusinessSignal | null;
   impact: string;
   severity: string;
   horizon: string;
@@ -114,7 +126,7 @@ export interface InsightReport {
     note?: string;
   };
   evidence: Record<string, EvidenceRecord>;
-  counterparty_impact?: Array<{ id: string }>;
+  counterparty_impact?: CounterpartyImpactHit[];
   trace: InsightTraceItem[];
   usage: {
     llm_calls: unknown[];

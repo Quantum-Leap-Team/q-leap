@@ -44,7 +44,7 @@ export function InsightQuestions({
             <MessageSquare size={16} />
           </span>
           <div>
-            <h3>Чат с AI-ассистентом по этому событию</h3>
+            <h3>Уточнить у AI</h3>
             <p>
               Ответы опираются на первоисточник, профиль компании и аналитику Альфа-Банка
             </p>
@@ -122,6 +122,7 @@ export function InsightQuestions({
         <input
           type="text"
           className="ins-qa-input"
+          aria-label="Вопрос по этому разбору"
           placeholder="Задайте вопрос по этому разбору, цифрам или рискам…"
           value={qaInput}
           onChange={(e) => setQaInput(e.target.value)}

@@ -16,6 +16,7 @@ export interface EventCard {
   trust?: "official" | "agency" | "media" | string;
   factors?: EventFactor[];
   effective_dates?: string[];
+  verified_notice?: { country: string; process: string; effective_date: string; effect?: string | null };
   also_reported_by?: Array<{ source_tag: string; title?: string; link?: string }>;
   triage?: {
     business_relevant: boolean;
@@ -68,6 +69,7 @@ export interface LivingStory {
 export interface BusinessSignal {
   headline: string;
   process: string;
+  effect?: string;
   basis: string;
   applicability: "confirmed" | "conditional";
   effective_date?: string | null;

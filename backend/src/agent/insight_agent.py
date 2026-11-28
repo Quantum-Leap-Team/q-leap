@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Optional
 
-from ..core.business_signals import business_signal
+from ..core.business_signals import business_signal, regulatory_dates
 from ..core.data import RUNTIME_DIR
 from ..core.periods import utc_now
 from ..core.taxonomy import FACTORS, ROLE_LENSES
@@ -636,6 +636,7 @@ class InsightAgent:
             },
             "company": ctx["company"],
             "relevance": rel,
+            "confirmed_effective_dates": regulatory_dates(ev),
             "business_signal": business_signal(ctx, {**rel, "event": ev}, utc_now().date()),
             **d,
             "bank_view": {
