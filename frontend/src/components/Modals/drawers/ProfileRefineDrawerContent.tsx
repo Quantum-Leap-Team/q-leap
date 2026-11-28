@@ -158,7 +158,6 @@ export const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
         queryClient.invalidateQueries({ queryKey: ["calendar"] }),
         queryClient.invalidateQueries({ queryKey: ["company-context"] }),
         queryClient.invalidateQueries({ queryKey: ["portfolio"] }),
-        queryClient.invalidateQueries({ queryKey: ["portfolio-strip"] }),
       ]);
       closeDrawer();
       showToast("Профиль бизнеса уточнён — лента и риски пересчитаны");
@@ -181,7 +180,6 @@ export const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
         queryClient.invalidateQueries({ queryKey: ["calendar"] }),
         queryClient.invalidateQueries({ queryKey: ["company-context"] }),
         queryClient.invalidateQueries({ queryKey: ["portfolio"] }),
-        queryClient.invalidateQueries({ queryKey: ["portfolio-strip"] }),
       ]);
       closeDrawer();
       showToast("Уточнения сброшены к данным банка");

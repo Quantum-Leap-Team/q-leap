@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
 import { LayoutGrid } from "lucide-react";
 import { api } from "../../api/client";
 import type {
   CompaniesSearchResponse,
-  PortfolioResponse,
   UserCompanyBrief,
 } from "../../types/api";
 import { plural, RISK_LVL, short } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
+import { usePortfolio } from "../../features/portfolio/usePortfolio";
 
 const SIZE_LABELS: Record<string, string> = {
   large: "крупный",
@@ -21,24 +20,13 @@ export function CompanyPicker() {
   const location = useLocation();
   const navigate = useNavigate();
   const me = useAppStore((s) => s.me);
-  const role = useAppStore((s) => s.role);
   const companyId = useAppStore((s) => s.companyId);
   const setCompanyId = useAppStore((s) => s.setCompanyId);
   const period = useAppStore((s) => s.period);
-  const demo = useAppStore((s) => s.demo);
   const scope = useAppStore((s) => s.scope);
   const setScope = useAppStore((s) => s.setScope);
 
-  const { data: pf } = useQuery({
-    queryKey: ["portfolio-strip", period, role, demo],
-    enabled: Boolean(me),
-    queryFn: () =>
-      api<PortfolioResponse>(
-        `/api/v2/portfolio?period=${
-          period === "hour" ? "day" : period
-        }&role=${encodeURIComponent(role)}&demo=${demo}&limit=60`
-      ),
-  });
+  const { data: pf } = usePortfolio(period === "hour" ? "day" : period);
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [compSearch, setCompSearch] = useState("");

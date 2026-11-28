@@ -1,10 +1,27 @@
 import type { PortfolioEventItem } from "../../types/api";
 import type { RadarPeriod } from "../../store/radarStore";
 
+export type PortfolioMatrixMode = "factors" | "events";
+
+export interface PortfolioMatrixSelection {
+  companyId: string;
+  columnId: string;
+}
+
+export interface PortfolioMatrixState {
+  open: boolean;
+  mode: PortfolioMatrixMode;
+  expanded: boolean;
+  cell: PortfolioMatrixSelection | null;
+  scrollLeft: number;
+}
+
 export interface PortfolioView {
+  userId: string;
   period: RadarPeriod;
   filter: "all" | "multi" | "risk";
-  matrixMode: "factors" | "events";
+  openSignalId: string | null;
+  matrix: PortfolioMatrixState;
   scrollY: number;
 }
 

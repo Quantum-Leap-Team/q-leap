@@ -1,311 +1,210 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "../api/client";
-import type { PortfolioMatrixResponse, PortfolioResponse } from "../types/api";
-import {
-  fmtDate,
-  IMPACT,
-  PERIOD_GEN,
-  PERIOD_LABEL,
-  plural,
-  RISK_LVL,
-  short,
-  unent,
-} from "../utils/format";
-import { useAppStore } from "../store/useAppStore";
 import { ImpactTag } from "../components/Widgets/Badges";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
 import { PortfolioRiskMatrix } from "../features/portfolio/PortfolioRiskMatrix";
-import type { PortfolioInsightContext, PortfolioView } from "../features/portfolio/portfolioNavigation";
+import { PortfolioDirections, PortfolioSignalCard } from "../features/portfolio/PortfolioSignalCard";
+import type { PortfolioInsightContext, PortfolioMatrixState, PortfolioView } from "../features/portfolio/portfolioNavigation";
+import { usePortfolio, usePortfolioMatrix } from "../features/portfolio/usePortfolio";
+import "../features/portfolio/portfolio.css";
+import { useAppStore } from "../store/useAppStore";
+import { fmtDate, IMPACT, PERIOD_GEN, PERIOD_LABEL, plural, unent } from "../utils/format";
 
-export const PortfolioPage: React.FC = () => {
+const DEFAULT_MATRIX: PortfolioMatrixState = {
+  open: false, mode: "factors", expanded: false, cell: null, scrollLeft: 0,
+};
+
+export function PortfolioPage() {
+  const userId = useAppStore((s) => s.me?.user.id);
+  return <PortfolioContent key={userId} userId={userId || ""} />;
+}
+
+function PortfolioContent({ userId }: { userId: string }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const returnView = (location.state as { portfolioReturn?: PortfolioView } | null)?.portfolioReturn;
+  const candidate = (location.state as { portfolioReturn?: PortfolioView } | null)?.portfolioReturn;
+  const returnView = candidate?.userId === userId ? candidate : undefined;
   const restoredEntry = useRef<string | null>(null);
-  const me = useAppStore((s) => s.me);
-  const role = useAppStore((s) => s.role);
+  const matrixHeading = useRef<HTMLHeadingElement>(null);
+  const matrixScroll = useRef<HTMLDivElement>(null);
+  const moveToMatrix = useRef(false);
+
   const period = useAppStore((s) => s.period);
   const setPeriod = useAppStore((s) => s.setPeriod);
-  const demo = useAppStore((s) => s.demo);
-  const pfFilter = useAppStore((s) => s.pfFilter);
-  const setPfFilter = useAppStore((s) => s.setPfFilter);
+  const filter = useAppStore((s) => s.pfFilter);
+  const setFilter = useAppStore((s) => s.setPfFilter);
   const setCompanyId = useAppStore((s) => s.setCompanyId);
-
-  const effectivePeriod = period === "hour" ? "day" : period;
-  const [matrixMode, setMatrixMode] = useState<"factors" | "events">(returnView?.matrixMode ?? "factors");
-
-  useLayoutEffect(() => {
-    if (!returnView) return;
-    setPeriod(returnView.period);
-    setPfFilter(returnView.filter);
-    setMatrixMode(returnView.matrixMode);
-  }, [location.key, returnView, setPeriod, setPfFilter]);
-
-  const { data: d, isLoading } = useQuery({
-    queryKey: ["portfolio", effectivePeriod, role, demo],
-    queryFn: () =>
-      api<PortfolioResponse>(
-        `/api/v2/portfolio?period=${effectivePeriod}&role=${encodeURIComponent(
-          role
-        )}&demo=${demo}&limit=60`
-      ),
-  });
-
-  const { data: matrix, isPending: matrixPending } = useQuery({
-    queryKey: ["portfolio-matrix", effectivePeriod, role, demo],
-    queryFn: () =>
-      api<PortfolioMatrixResponse>(
-        `/api/v2/portfolio/matrix?period=${effectivePeriod}&role=${encodeURIComponent(
-          role
-        )}&demo=${demo}&max_events=6&max_factors=6`
-      ),
-  });
+  const [openSignalId, setOpenSignalId] = useState(returnView?.openSignalId ?? null);
+  const [matrixState, setMatrixState] = useState(returnView?.matrix ?? DEFAULT_MATRIX);
+  const selectedPeriod = returnView && restoredEntry.current !== location.key ? returnView.period : period;
+  const effectivePeriod = selectedPeriod === "hour" ? "day" : selectedPeriod;
+  const overview = usePortfolio(effectivePeriod);
+  const matrix = usePortfolioMatrix(effectivePeriod, matrixState.open && Boolean(overview.data));
+  const data = overview.data;
 
   useLayoutEffect(() => {
-    if (!returnView || !d || matrixPending || period !== returnView.period || pfFilter !== returnView.filter ||
-        restoredEntry.current === location.key) return;
+    if (!returnView || restoredEntry.current === location.key) return;
+    if (period !== returnView.period) setPeriod(returnView.period);
+    if (filter !== returnView.filter) setFilter(returnView.filter);
+    if (period !== returnView.period || filter !== returnView.filter) return;
+    if (!data || (matrixState.open && matrix.isPending)) return;
+    if (matrixScroll.current) matrixScroll.current.scrollLeft = returnView.matrix.scrollLeft;
     window.scrollTo({ top: returnView.scrollY, behavior: "instant" });
     restoredEntry.current = location.key;
-  }, [d, location.key, matrixPending, period, pfFilter, returnView]);
+  }, [data, filter, location.key, matrix.isPending, matrixState.open, period, returnView, setFilter, setPeriod]);
 
-  if (isLoading || !d) {
-    return (
-      <div>
-        <div className="skeleton-row skeleton-row--l" />
-        <div className="skeleton-row" />
-        <div className="skeleton-row" />
-      </div>
-    );
-  }
-
-  const isRisk = (x: { impact: string }) =>
-    x.impact === "risk" || x.impact === "mixed";
-
-  const items = d.items.filter(
-    (x) =>
-      pfFilter === "all" ||
-      (pfFilter === "multi" ? x.strong >= 2 : isRisk(x))
-  );
-  const lead = d.items.find((x) => x.strong >= 2) || d.items[0];
-  const totalRisks = d.items.filter(isRisk).length;
-
-  const goCompany = (cid: string, evId?: string) => {
-    if (evId) {
-      const signal = d.items.find((item) => item.event.id === evId);
-      const matrixEvent = matrix?.events.find((event) => event.id === evId);
-      const matrixHits = (matrix?.companies || []).flatMap((company) => {
-        const cell = matrix?.event_cells[company.id]?.[evId];
-        return cell ? [{ id: company.id, label: company.label,
-          relevance: cell.relevance, impact: cell.impact, why: cell.why }] : [];
-      });
-      const companies: PortfolioInsightContext["companies"] = signal?.companies.map((company) => ({
-        ...company, why: company.why || matrixHits.find((hit) => hit.id === company.id)?.why,
-      })) ?? matrixHits.filter((company) => company.relevance >= 20 || company.id === cid);
-      if (!companies.some((company) => company.id === cid)) {
-        companies.push({ id: cid, label: d.companies.find((company) => company.id === cid)?.label || cid,
-          relevance: 0, impact: "" });
-      }
-      const portfolioInsight: PortfolioInsightContext = {
-        eventId: evId, companyId: cid, eventTitle: signal?.event.title || matrixEvent?.title || "Сигнал",
-        companies, returnView: { period, filter: pfFilter, matrixMode, scrollY: window.scrollY },
-      };
-      navigate(`/event/${encodeURIComponent(evId)}`, { state: { portfolioInsight } });
-      window.scrollTo({ top: 0, behavior: "instant" });
-      return;
+  useLayoutEffect(() => {
+    if (matrixState.open && moveToMatrix.current) {
+      matrixHeading.current?.focus();
+      moveToMatrix.current = false;
     }
-    setCompanyId(cid);
-    navigate("/radar");
+  }, [matrixState.open]);
+
+  const openReport = (companyId: string, eventId: string, title: string) => {
+    if (!data) return;
+    const signal = data.priority_signals.find((entry) => entry.event_id === eventId)?.item ||
+      data.items.find((item) => item.event.id === eventId);
+    const companies = signal?.companies || (matrix.data?.companies ?? []).flatMap((company) => {
+      const cell = matrix.data?.event_cells[company.id]?.[eventId];
+      return cell ? [{ id: company.id, label: company.label, ...cell }] : [];
+    });
+    const hits = companies.some((company) => company.id === companyId) ? companies : [
+      ...companies, { id: companyId, label: data.companies.find((company) => company.id === companyId)?.label || companyId,
+        relevance: 0, impact: "" },
+    ];
+    const view: PortfolioView = {
+      userId, period, filter, openSignalId, scrollY: window.scrollY,
+      matrix: { ...matrixState, scrollLeft: matrixScroll.current?.scrollLeft ?? 0 },
+    };
+    const portfolioInsight: PortfolioInsightContext = {
+      eventId, companyId, eventTitle: signal?.event.title || title, companies: hits, returnView: view,
+    };
+    navigate("/portfolio", { replace: true, state: { portfolioReturn: view } });
+    navigate(`/event/${encodeURIComponent(eventId)}`, { state: { portfolioInsight } });
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
 
+  const isRisk = (item: { impact: string }) => item.impact === "risk" || item.impact === "mixed";
+  const items = data?.items.filter((item) =>
+    filter === "all" || (filter === "multi" ? item.strong >= 2 : isRisk(item))) ?? [];
+
   return (
-    <div>
-      <section className="hero">
-        <div className="hero__card">
-          <div className="hero__kicker">
-            Все мои компании, {me?.user?.short || ""}, за{" "}
-            {PERIOD_GEN[effectivePeriod]}
+    <div className="portfolio-overview">
+      <header className="panel portfolio-overview__head">
+        <div>
+          <h1>Все мои компании</h1>
+          {data && <p className="muted">
+            {data.companies.length} {plural(data.companies.length, "юрлицо", "юрлица", "юрлиц")} ·{" "}
+            {data.total} {plural(data.total, "событие", "события", "событий")} за {PERIOD_GEN[effectivePeriod]} · {data.multi} по нескольким юрлицам
+          </p>}
+        </div>
+        <div className="seg" role="group" aria-label="Период">
+          {(["day", "week", "month"] as const).map((key) => (
+            <button key={key} type="button" aria-pressed={effectivePeriod === key}
+              className={`seg__btn ${effectivePeriod === key ? "is-on" : ""}`}
+              onClick={() => {
+                if (effectivePeriod === key) return;
+                setPeriod(key);
+                setOpenSignalId(null);
+                setMatrixState((previous) => ({ ...previous, cell: null, scrollLeft: 0 }));
+              }}>
+              {PERIOD_LABEL[key]}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {overview.isError && !data && <div className="state" role="alert">
+        <h2>Не удалось загрузить обзор группы</h2>
+        <button className="btn" type="button" onClick={() => void overview.refetch()}>Повторить</button>
+      </div>}
+      {overview.isPending && <div role="status" aria-label="Загружаем обзор группы">
+        <div className="skeleton-row skeleton-row--l" />
+        <div className="skeleton-row" />
+      </div>}
+
+      {data && <>
+        <section className="portfolio-section" aria-labelledby="portfolio-attention">
+          <div className="portfolio-section__heading">
+            <h2 id="portfolio-attention">Требует внимания</h2>
+            {data.companies.length > 0 && <button type="button" className="portfolio-link"
+              aria-expanded={matrixState.open} aria-controls="portfolio-matrix"
+              onClick={() => {
+                moveToMatrix.current = !matrixState.open;
+                setMatrixState({ ...matrixState, open: !matrixState.open });
+              }}>
+              {matrixState.open ? "Свернуть матрицу" : "Посмотреть по компаниям и факторам"}
+            </button>}
           </div>
-          <div className="hero__big">
-            {d.total} {plural(d.total, "событие", "события", "событий")}
-          </div>
-          <div className="hero__sub">
-            по {d.companies.length} компаниям, {d.multi}{" "}
-            {plural(d.multi, "затрагивает", "затрагивают", "затрагивают")} сразу
-            несколько
-          </div>
-          {lead && (
-            <div className="hero__top">
-              <div className="hero__row">
-                <ImpactTag impact={lead.impact} />
-                <span>
-                  Затрагивает {lead.strong || 1} из {d.companies.length}{" "}
-                  компаний
-                </span>
-              </div>
-              <a
-                className="hero__top-title"
-                href={`#/event/${lead.event.id}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  goCompany(lead.companies[0].id, lead.event.id);
-                }}
-              >
-                {short(lead.event.title, 140)}
-              </a>
+          {data.priority_signals.length > 0 ? <div className="portfolio-signals">
+            {data.priority_signals.map((signal) => <PortfolioSignalCard key={signal.event_id} signal={signal}
+              companies={data.companies} open={openSignalId === signal.event_id}
+              onToggle={() => setOpenSignalId(openSignalId === signal.event_id ? null : signal.event_id)}
+              onOpenReport={openReport} />)}
+          </div> : <p className="panel portfolio-overview__notice">
+            {data.status === "no_data" ? "Нет данных за выбранный период" : "За выбранный период нет приоритетных рисков"}
+          </p>}
+        </section>
+
+        <section id="portfolio-matrix" className="panel hx-card portfolio-matrix" hidden={!matrixState.open}
+          aria-labelledby="portfolio-matrix-title">
+          <h2 id="portfolio-matrix-title" ref={matrixHeading} tabIndex={-1}>Компании и факторы</h2>
+          {matrixState.open && <>
+            {matrix.isPending && <p role="status">Загружаем матрицу…</p>}
+            {matrix.isError && <div role="alert">
+              <p>Не удалось загрузить матрицу</p>
+              <button className="btn" type="button" onClick={() => void matrix.refetch()}>Повторить</button>
+            </div>}
+            {matrix.data && <PortfolioRiskMatrix matrix={matrix.data} state={matrixState} scrollRef={matrixScroll}
+              onChange={setMatrixState} openReport={openReport} goCompany={(companyId) => {
+                setCompanyId(companyId);
+                navigate("/radar");
+              }} />}
+          </>}
+        </section>
+
+        {data.directions.length > 0 && <PortfolioDirections directions={data.directions} onOpenReport={openReport} />}
+
+        <section className="portfolio-section" aria-labelledby="portfolio-events">
+          <h2 id="portfolio-events">События группы</h2>
+          <div className="tabs">
+            <div className="tabs__list">
+              {([["all", "Все", data.total], ["multi", "Несколько компаний", data.multi], ["risk", "Риски", data.risk_count]] as const)
+                .map(([key, label, count]) => <button key={key} type="button" aria-pressed={filter === key}
+                  className={`tab ${filter === key ? "is-on" : ""}`} onClick={() => setFilter(key)}>
+                  {label}<sup>{count}</sup>
+                </button>)}
             </div>
-          )}
-        </div>
-
-        <div className="hero__card todo">
-          <h3>Требует внимания</h3>
-          {d.companies.map((c) => (
-            <button
-              key={c.id}
-              className="pf-row"
-              type="button"
-              onClick={() => goCompany(c.id)}
-            >
-              <span className="pf-row__name">{c.label}</span>
-              <span className="pf-idx" title="Индикатор риска">
-                {(RISK_LVL[c.risk.level]?.[0] || "")
-                  .replace(" риск", "")
-                  .toLowerCase()}
-              </span>
-              <span
-                className={`todo__n${c.risks ? "" : " todo__n--grey"}`}
-              >
-                {c.risks}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        <div className="hero__card promo">
-          <div>
-            <h3>Портфель под контролем</h3>
-            <p>
-              Риски по всем вашим компаниям на одном экране. Чтобы перейти к
-              одной компании, выберите её в переключателе в шапке или нажмите на
-              строку ниже.
-            </p>
           </div>
-        </div>
-      </section>
-
-      {<PortfolioRiskMatrix
-        matrix={matrix}
-        matrixMode={matrixMode}
-        setMatrixMode={setMatrixMode}
-        goCompany={goCompany}
-      />}
-
-      <div className="tabs">
-        <div className="tabs__list">
-          {(
-            [
-              ["all", "Все", d.items.length],
-              [
-                "multi",
-                "Несколько компаний",
-                d.items.filter((x) => x.strong >= 2).length,
-              ],
-              ["risk", "Риски", totalRisks],
-            ] as const
-          ).map(([k, label, n]) => (
-            <button
-              key={k}
-              type="button"
-              className={`tab ${pfFilter === k ? "is-on" : ""}`}
-              onClick={() => setPfFilter(k)}
-            >
-              {label}
-              <sup>{n}</sup>
-            </button>
-          ))}
-        </div>
-        <div className="tabs__tools">
-          <div className="seg" role="group" aria-label="Период">
-            {(["day", "week", "month"] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                className={`seg__btn ${effectivePeriod === k ? "is-on" : ""}`}
-                onClick={() => setPeriod(k)}
-              >
-                {PERIOD_LABEL[k]}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="board">
-        <div className="feed">
-          {items.length > 0 ? (
-            items.slice(0, 40).map((x) => {
-              const ev = x.event;
-              const cls = ["risk", "opportunity", "mixed"].includes(x.impact)
-                ? x.impact
-                : "watch";
-              return (
-                <article key={ev.id} className={`item item--${cls}`}>
+          <div className="board">
+            <div className="feed">
+              {items.slice(0, 40).map((item) => {
+                const event = item.event;
+                return <article key={event.id} className={`item item--${item.impact}`}>
                   <div className="item__top">
-                    <ImpactTag impact={x.impact} />
-                    {x.strong >= 2 && (
-                      <span className="multi">
-                        {x.strong}{" "}
-                        {plural(x.strong, "компания", "компании", "компаний")}
-                      </span>
-                    )}
-                    <span>
-                      {ev.is_synthetic ? "Демо" : ev.source_tag || ""}
-                    </span>
-                    <span>{fmtDate(ev.published)}</span>
+                    <ImpactTag impact={item.impact} />
+                    {item.strong >= 2 && <span className="multi">
+                      {item.strong} {plural(item.strong, "компания", "компании", "компаний")}
+                    </span>}
+                    <span>{event.is_synthetic ? "Демо" : event.source_tag}</span>
+                    <span>{fmtDate(event.published)}</span>
                   </div>
-                  <a
-                    className="item__title"
-                    href={`#/event/${ev.id}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      goCompany(x.companies[0].id, ev.id);
-                    }}
-                  >
-                    {unent(ev.title)}
-                  </a>
+                  <button type="button" className="item__title portfolio-link"
+                    onClick={() => openReport(item.companies[0].id, event.id, event.title)}>{unent(event.title)}</button>
                   <div className="hits">
-                    {x.companies.slice(0, 7).map((c) => (
-                      <a
-                        key={c.id}
-                        className="hit"
-                        href={`#/event/${ev.id}`}
-                        title={IMPACT[c.impact] || ""}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          goCompany(c.id, ev.id);
-                        }}
-                      >
-                        <span className={`dot dot--${c.impact}`} />
-                        {c.label}
-                      </a>
-                    ))}
+                    {item.companies.slice(0, 7).map((company) => <button key={company.id} type="button" className="hit"
+                      title={IMPACT[company.impact]} onClick={() => openReport(company.id, event.id, event.title)}>
+                      <span className={`dot dot--${company.impact}`} />{company.label}
+                    </button>)}
                   </div>
-                </article>
-              );
-            })
-          ) : (
-            <div className="state">
-              <h3>Событий нет</h3>
-              <p>Выберите другой период или вкладку.</p>
+                </article>;
+              })}
+              {!items.length && <div className="state"><h3>Событий нет</h3><p>Выберите другой период или фильтр.</p></div>}
             </div>
-          )}
-        </div>
-
-        <aside className="widgets">
-          <RiskGauge risk={d.risk} />
-        </aside>
-      </div>
+            {data.risk && <aside className="widgets"><RiskGauge risk={data.risk} /></aside>}
+          </div>
+        </section>
+      </>}
     </div>
   );
-};
+}

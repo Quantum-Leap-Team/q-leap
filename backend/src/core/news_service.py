@@ -297,7 +297,10 @@ def resolve_effective_date(event_id: str, iso_date: str, *, confirmed: bool) -> 
         card["dates_review"] = [d for d in card["dates_review"] if d != iso_date]
         if confirmed:
             card["effective_dates"] = sorted(set(card.get("effective_dates") or []) | {iso_date})[:3]
-        return True
+    if confirmed:
+        from .feed import invalidate_portfolio_cache
+        invalidate_portfolio_cache()
+    return True
 
 
 def event_title(eid: Optional[str]) -> str:

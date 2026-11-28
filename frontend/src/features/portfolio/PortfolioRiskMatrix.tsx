@@ -1,175 +1,126 @@
-import { IMPACT, RISK_LVL, short, unent } from "../../utils/format";
+import { useId, useLayoutEffect, useRef } from "react";
+import type { RefObject } from "react";
+import { IMPACT, short, unent } from "../../utils/format";
 import type { PortfolioMatrixResponse } from "../../types/api";
+import type { PortfolioMatrixState } from "./portfolioNavigation";
+
+const COMPACT_FACTORS = 4;
 
 interface PortfolioRiskMatrixProps {
-  matrix: PortfolioMatrixResponse | undefined;
-  matrixMode: "factors" | "events";
-  setMatrixMode: (mode: "factors" | "events") => void;
-  goCompany: (companyId: string, eventId?: string) => void;
+  matrix: PortfolioMatrixResponse;
+  state: PortfolioMatrixState;
+  onChange: (state: PortfolioMatrixState) => void;
+  scrollRef: RefObject<HTMLDivElement>;
+  goCompany: (companyId: string) => void;
+  openReport: (companyId: string, eventId: string, title: string) => void;
 }
 
-export function PortfolioRiskMatrix({
-  matrix,
-  matrixMode,
-  setMatrixMode,
-  goCompany,
-}: PortfolioRiskMatrixProps) {
-  if (!matrix || !matrix.companies.length) return null;
+export function PortfolioRiskMatrix({ matrix, state, onChange, scrollRef, goCompany, openReport }: PortfolioRiskMatrixProps) {
+  const detailId = useId();
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const focusDetails = useRef(false);
+  const factors = state.expanded ? matrix.factors : matrix.factors.slice(0, COMPACT_FACTORS);
+  const columns = state.mode === "factors"
+    ? factors.map((factor) => ({ id: factor.factor, short: factor.short, title: factor.label }))
+    : matrix.events.map((event) => ({ id: event.id, short: short(unent(event.title), 42), title: unent(event.title) }));
+
+  const getCell = (companyId: string, columnId: string) => {
+    if (state.mode === "events") {
+      const cell = matrix.event_cells[companyId]?.[columnId];
+      const event = matrix.events.find((item) => item.id === columnId);
+      return cell && { impact: cell.impact, why: cell.why, eventId: columnId, eventTitle: event?.title || "" };
+    }
+    const cell = matrix.factor_cells[companyId]?.[columnId];
+    return cell?.total_events ? {
+      impact: cell.impact, why: cell.why, eventId: cell.top_event_id, eventTitle: cell.top_event_title || "",
+    } : undefined;
+  };
+
+  const selected = state.cell && getCell(state.cell.companyId, state.cell.columnId);
+  const selectedCompany = matrix.companies.find((company) => company.id === state.cell?.companyId);
+  const selectedColumn = columns.find((column) => column.id === state.cell?.columnId);
+  useLayoutEffect(() => {
+    if (focusDetails.current) {
+      detailsRef.current?.focus();
+      focusDetails.current = false;
+    }
+  }, [state.cell]);
 
   return (
-    <section className="panel hx-card">
-      <div className="hx-card__head">
-        <div>
-          <h2>Матрица рисков холдинга</h2>
-          <p className="small muted">
-            Пересечение компаний группы с ключевыми макрофакторами и событиями периода;
-            нажмите на ячейку для перехода к разбору.
-          </p>
-        </div>
-        <div className="seg" role="tablist" aria-label="Срез матрицы">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={matrixMode === "factors"}
-            className={`seg__btn ${matrixMode === "factors" ? "is-on" : ""}`}
-            onClick={() => setMatrixMode("factors")}
-          >
-            По факторам
+    <>
+      <div className="seg" role="group" aria-label="Срез матрицы">
+        {([["factors", "По факторам"], ["events", "По событиям"]] as const).map(([mode, label]) => (
+          <button type="button" key={mode} aria-pressed={state.mode === mode}
+            className={`seg__btn ${state.mode === mode ? "is-on" : ""}`}
+            onClick={() => {
+              if (state.mode === mode) return;
+              if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+              onChange({ ...state, mode, cell: null, scrollLeft: 0 });
+            }}>
+            {label}
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={matrixMode === "events"}
-            className={`seg__btn ${matrixMode === "events" ? "is-on" : ""}`}
-            onClick={() => setMatrixMode("events")}
-          >
-            По событиям
-          </button>
-        </div>
+        ))}
       </div>
 
-      <div className="hx-scroll">
-        {matrixMode === "factors" ? (
-          <table className="hx-matrix">
-            <thead>
-              <tr>
-                <th>Компания</th>
-                <th>Рисков</th>
-                {matrix.factors.map((f) => (
-                  <th key={f.factor} title={f.label}>
-                    <div>{f.short}</div>
-                    <small className="muted">{f.events_count} комп.</small>
-                  </th>
-                ))}
+      {columns.length ? <div className="hx-scroll" ref={scrollRef} tabIndex={0} role="region" aria-label="Компании и факторы">
+        <table className="hx-matrix">
+          <thead>
+            <tr>
+              <th scope="col">Юрлицо</th>
+              {columns.map((column) => <th key={column.id} scope="col" title={column.title}>{column.short}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {matrix.companies.map((company) => (
+              <tr key={company.id}>
+                <th scope="row" className="portfolio-matrix__company">
+                  <button type="button" className="hx-comp" onClick={() => goCompany(company.id)}>
+                    <b>{company.label}</b>
+                  </button>
+                </th>
+                {columns.map((column) => {
+                  const cell = getCell(company.id, column.id);
+                  const active = state.cell?.companyId === company.id && state.cell.columnId === column.id;
+                  const label = cell?.impact === "mixed" ? "Смешанное влияние" : IMPACT[cell?.impact || ""] || IMPACT.watch;
+                  return <td key={column.id}>
+                    {cell ? <button type="button" className={`hx-cell hx-cell--${cell.impact}`}
+                      aria-label={`${company.label}, ${column.title}, ${label}`}
+                      aria-expanded={active} aria-controls={detailId}
+                      onClick={() => {
+                        focusDetails.current = !active;
+                        onChange({ ...state, cell: active ? null : { companyId: company.id, columnId: column.id } });
+                      }}>
+                      <b>{label}</b>
+                    </button> : <span className="hx-cell hx-cell--none" aria-label="Нет сигнала">—</span>}
+                  </td>;
+                })}
               </tr>
-            </thead>
-            <tbody>
-              {matrix.companies.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    <button
-                      type="button"
-                      className="hx-comp"
-                      onClick={() => goCompany(c.id)}
-                    >
-                      <b>{c.label}</b>
-                      <small className="muted">
-                        {c.id}, {c.revenue_fmt}
-                      </small>
-                    </button>
-                  </td>
-                  <td className="hx-rub">
-                    {c.risks_count > 0 ? (
-                      <b>{c.risks_count}</b>
-                    ) : (
-                      <span className="muted">—</span>
-                    )}
-                  </td>
-                  {matrix.factors.map((f) => {
-                    const cell = matrix.factor_cells[c.id]?.[f.factor];
-                    const imp = cell?.impact || "none";
-                    return (
-                      <td key={f.factor}>
-                        {cell && cell.total_events > 0 ? (
-                          <button
-                            type="button"
-                            className={`hx-cell hx-cell--${imp}`}
-                            title={`${c.label} × ${f.label}: событий ${cell.total_events}`}
-                            onClick={() => goCompany(c.id, cell.top_event_id || undefined)}
-                          >
-                            <b>{cell.total_events} соб.</b>
-                            <small>{IMPACT[imp] || ""}</small>
-                          </button>
-                        ) : (
-                          <span className="hx-cell hx-cell--none">—</span>
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <table className="hx-matrix">
-            <thead>
-              <tr>
-                <th>Компания</th>
-                <th>Уровень</th>
-                {matrix.events.map((ev) => (
-                  <th key={ev.id} title={unent(ev.title)}>
-                    <div>{short(unent(ev.title), 36)}</div>
-                    <small className="muted">{ev.source_tag || "Новость"}</small>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {matrix.companies.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    <button
-                      type="button"
-                      className="hx-comp"
-                      onClick={() => goCompany(c.id)}
-                    >
-                      <b>{c.label}</b>
-                      <small className="muted">{c.id}</small>
-                    </button>
-                  </td>
-                  <td>
-                    <span className={`dot dot--${c.risk_level}`} />{" "}
-                    <span>
-                      {(RISK_LVL[c.risk_level]?.[0] || "")
-                        .replace(" риск", "")
-                        .toLowerCase()}
-                    </span>
-                  </td>
-                  {matrix.events.map((ev) => {
-                    const cell = matrix.event_cells[c.id]?.[ev.id];
-                    return (
-                      <td key={ev.id}>
-                        {cell ? (
-                          <button
-                            type="button"
-                            className={`hx-cell hx-cell--${cell.impact}`}
-                            title={cell.why || IMPACT[cell.impact] || ""}
-                            onClick={() => goCompany(c.id, ev.id)}
-                          >
-                            <b>{IMPACT[cell.impact] || "Затронуто"}</b>
-                          </button>
-                        ) : (
-                          <span className="hx-cell hx-cell--none">—</span>
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+            ))}
+          </tbody>
+        </table>
+      </div> : <p className="muted">{matrix.status === "no_data" ? "Нет данных за выбранный период" : "Нет сигналов для матрицы за выбранный период"}</p>}
+
+      {state.mode === "factors" && matrix.factors.length > COMPACT_FACTORS && <button type="button"
+        className="portfolio-link" aria-expanded={state.expanded}
+        onClick={() => {
+          const cell = !state.expanded || factors.slice(0, COMPACT_FACTORS).some((f) => f.factor === state.cell?.columnId)
+            ? state.cell : null;
+          onChange({ ...state, expanded: !state.expanded, cell });
+        }}>
+        {state.expanded ? "Показать только основные факторы" : "Показать больше факторов"}
+      </button>}
+
+      <div id={detailId} ref={detailsRef} tabIndex={-1} hidden={!selected || !selectedCompany || !selectedColumn}
+        className="portfolio-matrix__details">
+        {selected && selectedCompany && selectedColumn && <>
+          <h3>{selectedCompany.label} · {selectedColumn.title}</h3>
+          <p>{selected.why ? unent(selected.why) : "Связь выявлена при оценке события по профилю компании."}</p>
+          {selected.eventId && <button type="button" className="portfolio-link"
+            onClick={() => openReport(selectedCompany.id, selected.eventId!, selected.eventTitle)}>
+            Открыть разбор
+          </button>}
+        </>}
       </div>
-    </section>
+    </>
   );
 }

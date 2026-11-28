@@ -41,8 +41,9 @@ import type { PortfolioInsightContext } from "../features/portfolio/portfolioNav
 export function InsightPage({ mode }: { mode: "event" | "insight" }) {
   const { id } = useParams<{ id: string }>();
   const { state } = useLocation();
+  const userId = useAppStore((s) => s.me?.user.id);
   const context = (state as { portfolioInsight?: PortfolioInsightContext } | null)?.portfolioInsight;
-  const portfolio = mode === "event" && context?.eventId === id ? context : undefined;
+  const portfolio = mode === "event" && context?.eventId === id && context?.returnView.userId === userId ? context : undefined;
   return <InsightContent key={`${mode}:${id}:${portfolio?.companyId ?? ""}`} mode={mode} portfolio={portfolio} />;
 }
 
