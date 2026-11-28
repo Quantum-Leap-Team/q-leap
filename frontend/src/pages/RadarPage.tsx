@@ -25,7 +25,6 @@ import { companyInfoDrawerState } from "../features/radar/companyInfoDrawerState
 import { RadarOptions } from "../features/radar/RadarOptions";
 import { fetchCalendar } from "../api/calendar";
 import { HomePriorities } from "../components/Widgets/HomePriorities";
-import { CompanyOverviewWidgets } from "../features/home/CompanyOverviewWidgets";
 import { briefStartPath } from "../features/brief/usePeriodBrief";
 import styles from "./RadarPage.module.css";
 import { EvaluateNewsForm } from "../features/radar/EvaluateNewsForm";
@@ -33,7 +32,6 @@ import { RadarFilters } from "../features/radar/RadarFilters";
 import { RadarWeakFeed } from "../features/radar/RadarWeakFeed";
 import { RadarPreview } from "../features/radar/RadarPreview";
 import { RadarEventCard } from "../features/radar/RadarEventCard";
-import { RadarSetup } from "../features/radar/RadarSetup";
 
 export const RadarPage: React.FC = () => {
   const navigate = useNavigate();
@@ -73,7 +71,6 @@ export const RadarPage: React.FC = () => {
   const showToast = useAppStore((s) => s.showToast);
   const setQuickScore = useAppStore((s) => s.setQuickScore);
 
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [openFilterMenu, setOpenFilterMenu] = useState<
     "category" | "period" | null
@@ -552,19 +549,6 @@ export const RadarPage: React.FC = () => {
           )}
         </aside>
       </div>
-
-      <details id="radar-details" className={styles.details} onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
-        <summary>Подробнее о компании</summary>
-        {detailsOpen && <div className={styles.detailsGrid}>
-          <CompanyOverviewWidgets ctx={ctx} />
-          <RadarSetup
-            openDrawer={openDrawer}
-            companyId={companyId}
-            c={c}
-            deliveryPrefs={deliveryPrefs}
-          />
-        </div>}
-      </details>
     </div>
   );
 };
