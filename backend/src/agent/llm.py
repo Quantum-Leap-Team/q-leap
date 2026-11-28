@@ -116,8 +116,8 @@ def _add_spend(rub: float) -> None:
 
 
 class AgentLLM:
-    def __init__(self, use_cache: bool = True, force_offline: bool = False):
-        self.client = LLMClient(use_cache=use_cache)
+    def __init__(self, use_cache: bool = True, force_offline: bool = False, *, deadline: float | None = None):
+        self.client = LLMClient(use_cache=use_cache, deadline=deadline)
         self.force_offline = force_offline or os.environ.get("QLEAP_OFFLINE") == "1"
         self.calls: list[dict] = []
         self._calls_lock = threading.Lock()

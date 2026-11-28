@@ -132,6 +132,7 @@ export interface FeedResponse {
     weak_returned?: number;
     stories_merged?: number;
     headlines_pending?: boolean;
+    rerank_pending?: boolean;
   };
   summary: {
     merged_duplicates?: number;

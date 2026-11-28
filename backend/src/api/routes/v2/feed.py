@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from fastapi import APIRouter, BackgroundTasks, Query
+from fastapi import APIRouter, BackgroundTasks, Query, Response
 
 from ....agent import triage
 from ....core.context import build_context
@@ -29,6 +29,7 @@ async def news_sources():
 @router.get("/feed")
 async def feed(
     tasks: BackgroundTasks,
+    response: Response,
     company_id: str,
     role: Role | None = None,
     limit: int = Query(20, ge=1, le=100),
@@ -39,7 +40,9 @@ async def feed(
 ):
     check_company(company_id)
     t0 = time.perf_counter()
+    timings: dict[str, float] = {}
     fb_prefs = await usage.load_feedback_adjustments(company_id)
+    timings["feedback"] = (time.perf_counter() - t0) * 1000
     out = await in_thread(
         company_feed,
         company_id,
@@ -50,11 +53,14 @@ async def feed(
         include_weak=include_weak,
         weak_limit=weak_limit,
         feedback_prefs=fb_prefs,
+        defer_llm=True,
+        timings=timings,
     )
     # важность от модели для верхних событий — в фоне после ответа; появится при следующей загрузке ленты
     pending = [x["event"] for x in out["items"][:triage.FEED_TOP] if x.get("model_importance") is None]
     if pending:
         tasks.add_task(in_thread, triage.assess_feed, company_id, pending)
+    response.headers["Server-Timing"] = ", ".join(f"{name};dur={ms:.2f}" for name, ms in timings.items())
     return {**out, "elapsed_ms": int((time.perf_counter() - t0) * 1000)}
 
 

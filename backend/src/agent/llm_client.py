@@ -73,9 +73,11 @@ class LLMClient:
         model: str = DEFAULT_MODEL,
         use_cache: bool = True,
         mock_mode: Optional[bool] = None,
+        deadline: float | None = None,
     ):
         self.api_key = api_key or os.environ.get("ALPHA_API_KEY") or os.environ.get("API_TOKEN")
         self.model = model
+        self.deadline = deadline
         self.use_cache = use_cache
         # mock_mode=True — принудительно mock. None — авто (mock если нет ключа).
         self.mock_mode = mock_mode if mock_mode is not None else (not self.api_key)
@@ -155,20 +157,32 @@ class LLMClient:
         }
 
         last_err = None
-        for base in API_BASE_URLS:
+        # The interactive budget includes time already spent preparing evidence.
+        # Keep the usual failover/retry path for other callers.
+        bases = API_BASE_URLS[:1] if self.deadline is not None else API_BASE_URLS
+        retries = 1 if self.deadline is not None else max(1, LLM_MAX_RETRIES)
+        for base in bases:
             url = base.rstrip("/") + "/chat/completions"
-            for attempt in range(max(1, LLM_MAX_RETRIES)):
+            for attempt in range(retries):
                 try:
                     t0 = time.time()
-                    r = _HTTP.post(url, json=payload, headers=headers, timeout=LLM_TIMEOUT)
+                    timeout = LLM_TIMEOUT
+                    if self.deadline is not None:
+                        remaining = self.deadline - time.monotonic()
+                        if remaining < 0.3:
+                            return self._fallback_or_error(prompt, system, effective_model, "Время уточнения истекло", allow_mock_fallback)
+                        timeout = (min(LLM_TIMEOUT[0], remaining / 3), min(LLM_TIMEOUT[1], remaining * 2 / 3))
+                    r = _HTTP.post(url, json=payload, headers=headers, timeout=timeout)
+                    if self.deadline is not None and time.monotonic() >= self.deadline:
+                        return self._fallback_or_error(prompt, system, effective_model, "Время уточнения истекло", allow_mock_fallback)
                     elapsed = time.time() - t0
-                    if r.status_code in (400, 422) and "reasoning" in payload:
+                    if self.deadline is None and r.status_code in (400, 422) and "reasoning" in payload:
                         with _NO_REASONING_LOCK:
                             _NO_REASONING_PARAM.add(effective_model)
                         payload.pop("reasoning", None)
                         r = _HTTP.post(url, json=payload, timeout=LLM_TIMEOUT, headers=headers)
                         elapsed = time.time() - t0
-                    if r.status_code in _TRANSIENT_STATUSES and attempt + 1 < max(1, LLM_MAX_RETRIES):
+                    if r.status_code in _TRANSIENT_STATUSES and attempt + 1 < retries:
                         last_err = f"{r.status_code}: {r.text[:200]}"
                         backoff = 0.6 * (2 ** attempt)
                         logger.warning(

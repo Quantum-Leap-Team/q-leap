@@ -96,7 +96,7 @@ class BusinessSignalTests(unittest.TestCase):
         ordinary = {"event": general}
         llm = Mock(available=True)
         llm.json_call.return_value = (
-            {"items": [{"idx": 0, "headline": "Компании пересматривают рыночные ожидания"}]},
+            {"items": [{"idx": 0, "headline": general["title"]}]},
             {},
         )
         with (
@@ -108,5 +108,22 @@ class BusinessSignalTests(unittest.TestCase):
         self.assertFalse(pending)
         self.assertEqual(items[0], trusted)
         self.assertIn("ai_headline", items[1])
-        cached.assert_called_once_with("", general["id"])
+        self.assertEqual(cached.call_count, 1)
+        self.assertEqual(cached.call_args.args[1], general["id"])
         self.assertNotIn(NOTICE["title"], llm.json_call.call_args.args[1])
+
+    def test_headline_rejects_wrong_event_profile_claims_and_unverified_cache(self):
+        event = {"id": "reg", "title": "Внесён проект закона о маркировке обуви"}
+        item = {"event": event}
+        bad = "Закон о маркировке принят и затронет поставки вашей компании"
+        llm = Mock(available=True)
+        llm.json_call.return_value = ({"items": [{"idx": 0, "headline": bad}]}, {})
+        with (
+            patch.object(headline, "headlines_enabled", return_value=True),
+            patch.object(headline.triage_store, "headline_for", return_value=bad),
+            patch.object(headline.triage_store, "save_headlines") as save,
+        ):
+            items, pending = headline.apply_headlines(context(), [item], llm=llm)
+        self.assertFalse(pending)
+        self.assertEqual(items, [item])
+        save.assert_not_called()

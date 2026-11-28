@@ -259,6 +259,8 @@ def company_feed(
     collapse_stories: bool = True,
     use_reranker: Optional[bool] = None,
     use_ltr: bool = True,
+    defer_llm: bool = False,
+    timings: dict[str, float] | None = None,
 ) -> dict:
     """Лента компании за период: серверный финальный отбор (порог WEAK_RELEVANCE, скрытия, обратная связь),
     группировка «Живых сюжетов», события по убыванию значимости, индикатор риска, сводные счётчики.
@@ -266,10 +268,20 @@ def company_feed(
     Слабый фон (< WEAK_RELEVANCE) никогда не занимает лимит основной ленты: при include_weak
     он возвращается отдельным списком weak_items (топ-weak_limit по значимости). Иначе в месячном
     окне с 80+ значимыми слабые события вытеснялись из выдачи, и «полная лента» их не показывала."""
+    measurements = timings if timings is not None else {}
+
+    def mark(name, start):
+        end = time.perf_counter()
+        measurements[name] = (end - start) * 1000
+        return end
+
+    phase = time.perf_counter()
     ctx = build_context(company_id, role=role)
+    phase = mark("context", phase)
     all_ev = all_events(include_demo=demo)
     now = now_utc()
     events = in_window(all_ev, period, now)
+    phase = mark("news", phase)
     ranked_all = rank_events(ctx, events, now=now if period != "all" else None, feedback_prefs=feedback_prefs,
                              diverse=False)
 
@@ -310,11 +322,19 @@ def company_feed(
         selected.sort(key=relevance_order)
 
     # Этап 3: Listwise LLM-реранкер (топ-15 -> топ-5) при QLEAP_RERANKER=1 или явном use_reranker=True
+    phase = mark("rank", phase)
     stage3_reranked = False
+    rerank_pending = False
+
+    def defer_rerank(key, work):
+        nonlocal rerank_pending
+        from ..agent.feed_work import submit
+        rerank_pending = submit("rerank", key, work)
+
     if selected:
         from ..agent.reranker import rerank_candidates, reranker_enabled
         if use_reranker is True or (use_reranker is None and reranker_enabled()):
-            selected = rerank_candidates(ctx, selected)
+            selected = rerank_candidates(ctx, selected, defer=defer_rerank if defer_llm else None)
             stage3_reranked = any("reranker_grade" in x for x in selected[:15])
             if stage3_reranked:
                 still_strong: list[dict] = []
@@ -327,6 +347,8 @@ def company_feed(
                     else:
                         still_strong.append(x)
                 selected = still_strong
+
+    phase = mark("rerank", phase)
 
     # Этап 4: Pairwise LTR-калибровка (если обучена модель в RUNTIME_DIR/ltr_model.json)
     stage4_ltr = False
@@ -342,10 +364,12 @@ def company_feed(
 
     # Чекпоинт жюри: бизнес-инсайт в заголовке карточки (LLM, топ-15; без ключа —
     # детерминированная склейка полей ядра). Подробности — на странице разбора.
+    phase = mark("order", phase)
     headlines_pending = False
     if selected:
         from ..agent.headline import apply_headlines
-        selected, headlines_pending = apply_headlines(ctx, selected)
+        selected, headlines_pending = apply_headlines(ctx, selected, background=defer_llm)
+    phase = mark("headlines", phase)
 
     src = Counter(x["event"].get("source_tag") or "—" for x in selected)
     top = selected[:limit]
@@ -357,7 +381,7 @@ def company_feed(
         for x in ranked_all
         if x["event"]["id"] not in hidden_ids
     ]
-    return {
+    out = {
         "company": ctx["company"],
         "role": role,
         "role_label": ROLE_LENSES[role]["label"],
@@ -378,6 +402,7 @@ def company_feed(
             "stage3_reranked": stage3_reranked,
             "stage4_ltr": stage4_ltr,
             "headlines_pending": headlines_pending,
+            "rerank_pending": rerank_pending,
             "feedback_samples": int((feedback_prefs or {}).get("samples") or 0),
         },
         "summary": {
@@ -396,6 +421,9 @@ def company_feed(
         "weak_items": [{**{k: v for k, v in x.items() if k != "event"},
                         "event": {k: x["event"].get(k) for k in FEED_EVENT_FIELDS}} for x in weak_top],
     }
+
+    mark("prepare", phase)
+    return out
 
 
 def _model_importance(company_id: str, event_id: str) -> Optional[dict]:

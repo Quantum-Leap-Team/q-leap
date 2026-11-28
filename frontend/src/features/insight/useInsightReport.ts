@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import type { InsightReport } from "../../types/api";
 import { useAppStore } from "../../store/useAppStore";
@@ -18,6 +19,12 @@ export function useInsightReport(
   mode: InsightRouteMode,
   resetInteractions: () => void
 ) {
+  const navigate = useNavigate();
+  const company = useAppStore((state) => state.companyId);
+  const role = useAppStore((state) => state.role);
+  const scope = useAppStore((state) => state.scope);
+  const eventCompany = mode === "event" ? company : undefined;
+  const eventRole = mode === "event" ? role : undefined;
   const showToast = useAppStore((state) => state.showToast);
 
   const [stageIdx, setStageIdx] = useState(0);
@@ -25,7 +32,10 @@ export function useInsightReport(
   const [report, setReport] = useState<InsightReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const isComposing = loading || report?.status === "draft";
+  const current = report?.company_id === company
+    && (mode === "event" ? report.event_id === id && report.role === role : report.id === id)
+    ? report : null;
+  const isComposing = loading || Boolean(report && !current);
 
   // Живая смена этапов мышления и таймер секунд, пока готовится финальный AI-разбор
   useEffect(() => {
@@ -46,11 +56,16 @@ export function useInsightReport(
 
   // Load or generate insight
   useEffect(() => {
-    if (!id) return;
-    // Capture the profile for this route without regenerating when the report
-    // selects a different company in the global switcher.
-    const { companyId, role, setCompanyId, addPendingInsight } = useAppStore.getState();
-    let active = true;
+    if (!id || (mode === "event" && !eventCompany)) return;
+    const { companyId, setCompanyId, addPendingInsight } = useAppStore.getState();
+    const abort = new AbortController();
+    let targetCompany = companyId;
+    const stop = useAppStore.subscribe((state, previous) => {
+      if (mode === "insight" && state.companyId !== previous.companyId && state.companyId !== targetCompany) {
+        abort.abort();
+        navigate("/radar", { replace: true });
+      }
+    });
     setLoading(true);
     setError("");
     setReport(null);
@@ -58,64 +73,62 @@ export function useInsightReport(
 
     const run = async () => {
       try {
-        let res: InsightReport;
+        const res = mode === "event"
+          ? await api<InsightReport>("/api/v2/insights", {
+              method: "POST",
+              signal: abort.signal,
+              body: { company_id: eventCompany, event_id: id, role: eventRole },
+            })
+          : await api<InsightReport>(`/api/v2/insights/${encodeURIComponent(id)}`, { signal: abort.signal });
+        if (abort.signal.aborted) return;
         if (mode === "event") {
-          res = await api<InsightReport>("/api/v2/insights", {
-            method: "POST",
-            body: { company_id: companyId, event_id: id, role },
-          });
-          if (active) {
-            window.history.replaceState(null, "", `#/insight/${res.id}`);
-          }
-        } else {
-          res = await api<InsightReport>(`/api/v2/insights/${encodeURIComponent(id)}`);
+          const selected = useAppStore.getState();
+          if (selected.companyId !== eventCompany || selected.role !== eventRole) return;
+          window.history.replaceState(null, "", `#/insight/${res.id}`);
+        } else if (res.company_id !== companyId) {
+          targetCompany = res.company_id;
+          setCompanyId(targetCompany);
         }
-        if (!active) {
-          if (res.status === "draft") {
-            addPendingInsight(res.id, res.headline || "");
-          }
+        if (res.status === "draft") addPendingInsight(res.id, res.headline || "");
+        setReport(res);
+      } catch (e) {
+        if (!abort.signal.aborted) setError((e as Error).message);
+      } finally {
+        if (!abort.signal.aborted) setLoading(false);
+      }
+    };
+    void run();
+    return () => {
+      stop();
+      abort.abort();
+    };
+  }, [id, mode, eventCompany, eventRole, scope, navigate, resetInteractions]);
+
+  const draftId = current?.status === "draft" ? current.id : undefined;
+  useEffect(() => {
+    if (!draftId) return;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const next = await api<InsightReport>(`/api/v2/insights/${encodeURIComponent(draftId)}`, { signal: abort.signal });
+        if (abort.signal.aborted || useAppStore.getState().companyId !== company) return;
+        if (next.status !== "draft") {
+          setReport((visible) => visible?.id === draftId ? next : visible);
+          if (next.mode === "llm") showToast("Разбор уточнён AI");
           return;
         }
-        if (res.company_id && res.company_id !== companyId) {
-          setCompanyId(res.company_id);
-        }
-        setReport(res);
-        if (res.status === "draft") {
-          addPendingInsight(res.id, res.headline || "");
-        }
-      } catch (e) {
-        if (active) setError((e as Error).message);
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    run();
-    return () => {
-      active = false;
-    };
-  }, [id, mode, resetInteractions]);
-
-  // Poll draft insight until ready
-  useEffect(() => {
-    if (!report || report.status !== "draft") return;
-    const timer = setTimeout(async () => {
-      try {
-        const d = await api<InsightReport>(
-          `/api/v2/insights/${encodeURIComponent(report.id)}`
-        );
-        if (d.status !== "draft") {
-          setReport(d);
-          showToast("Разбор готов");
-        } else {
-          setReport({ ...d });
-        }
       } catch {
-        // Повторный опрос через 1.8 с при кратковременном обрыве сети
-        setReport((prev) => (prev ? { ...prev } : prev));
+        if (abort.signal.aborted) return;
       }
-    }, 1800);
-    return () => clearTimeout(timer);
-  }, [report, showToast]);
+      timer = setTimeout(poll, 700);
+    };
+    timer = setTimeout(poll, 700);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [draftId, company, showToast]);
 
-  return { report, loading, error, stageIdx, elapsedSec, isComposing };
+  return { report: current, error, stageIdx, elapsedSec, isComposing };
 }

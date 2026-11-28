@@ -13,6 +13,7 @@ import {
   scoredEventHeadline,
   short,
   WEAK_RELEVANCE,
+  whyLine,
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import { ImpactTag } from "../components/Widgets/Badges";
@@ -35,9 +36,11 @@ export const HomePage: React.FC = () => {
   const applyHidden = useAppStore((s) => s.applyHidden);
   const hiddenRevision = useAppStore((s) => s.hiddenRevision);
 
-  const feedQuery = useQuery({
+  const feedQuery = useQuery<FeedResponse>({
     queryKey: ["feed", companyId, role, demo, period, false],
     enabled: Boolean(companyId),
+    refetchInterval: (query) =>
+      query.state.data?.selection?.headlines_pending || query.state.data?.selection?.rerank_pending ? 1000 : false,
     queryFn: ({ signal }) =>
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
@@ -65,7 +68,7 @@ export const HomePage: React.FC = () => {
       </div>
     );
   }
-  if (feedQuery.isLoading || !ctx) {
+  if (!ctx) {
     return (
       <div>
         <div className="skeleton-row skeleton-row--s" />
@@ -166,6 +169,7 @@ export const HomePage: React.FC = () => {
           <BusinessSignalCard
             company={companyName || c.id}
             item={feedQuery.isError ? undefined : top}
+            pending={feedQuery.isPending}
             failed={feedQuery.isError}
             retry={() => void feedQuery.refetch()}
           />
@@ -174,7 +178,7 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      <TodoAttentionCard items={items} asLinks />
+      {feed && <TodoAttentionCard items={items} asLinks />}
 
       <div className="tabs">
         <div className="tabs__list">
@@ -199,19 +203,27 @@ export const HomePage: React.FC = () => {
               ›
             </a>
           </div>
-          {otherEvents.length > 0 ? (
+          {feedQuery.isPending ? (
+            <p role="status" className="small muted">Подбираем новости для вашей компании…</p>
+          ) : feedQuery.isError && !feed ? (
+            <p role="status">
+              Не удалось загрузить новости.{" "}
+              <button type="button" className="linklike" onClick={() => void feedQuery.refetch()}>Повторить</button>
+            </p>
+          ) : otherEvents.length > 0 ? (
             <ul className="w__list">
               {otherEvents.slice(0, 5).map((x) => (
                 <li key={x.event.id}>
                   <a className="w__title" href={`#/event/${x.event.id}`}>
                     {scoredEventHeadline(x)}
                   </a>
+                  {!x.business_signal && <p className="small muted">{whyLine(x)}</p>}
                   <div className="w__meta">
                     <span>
                       {x.event.is_synthetic
                         ? "Демо"
                         : x.event.source_tag || ""},
-{fmtDate(x.event.published)}
+{fmtDate(x.event.published)}
                     </span>
                     <span>
                       <ImpactTag impact={x.impact} />

@@ -348,6 +348,12 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
         onAddTopAction={handleAddAction}
       />
 
+      {insight.status === "draft" && (
+        <p className="small muted no-print" role="status">
+          Разбор по источникам готов. AI уточняет выводы в фоне.
+        </p>
+      )}
+
       <div className="ins-details" key={insight.id}>
         <InsightDetail title="Почему это касается вашего бизнеса">
           <section className="ins-sec">

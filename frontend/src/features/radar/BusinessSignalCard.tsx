@@ -3,9 +3,10 @@ import { ImpactTag } from "../../components/Widgets/Badges";
 import type { ScoredEventItem } from "../../types/api";
 import { unent } from "../../utils/format";
 
-export function BusinessSignalCard({ company, item, failed, retry }: {
+export function BusinessSignalCard({ company, item, pending, failed, retry }: {
   company: string;
   item?: ScoredEventItem;
+  pending?: boolean;
   failed: boolean;
   retry: () => void;
 }) {
@@ -20,6 +21,8 @@ export function BusinessSignalCard({ company, item, failed, retry }: {
       </div>
       {failed ? (
         <p role="status">Сигнал не загрузился. <button type="button" className="linklike" onClick={retry}>Повторить</button></p>
+      ) : pending ? (
+        <p role="status">Подбираем главный сигнал…</p>
       ) : (
         <p className="home-signal__headline">
           {signal ? unent(signal.headline) : "За этот период значимых персональных сигналов нет"}
