@@ -33,7 +33,9 @@ export function CompanyPicker() {
   const { pathname } = location;
   const myCompanies = me?.companies ?? [];
   const isPortfolioPage = pathname === "/portfolio";
-  const showHolding = isPortfolioPage || (homeMode === "holding" && (pathname === "/home" || pathname === "/radar"));
+  const isOverviewPage = pathname === "/home" || pathname === "/radar";
+  const showHolding = isPortfolioPage || homeMode === "holding";
+  const isHoldingOverview = isPortfolioPage || (isOverviewPage && homeMode === "holding");
   const { data: pf } = usePortfolio(pathname === "/home" ? (period === "day" ? "day" : "week") : (period === "hour" ? "day" : period));
 
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -152,6 +154,7 @@ export function CompanyPicker() {
   const curStat = companyId ? statById(companyId) : undefined;
   const curLabel = curKnown?.demo_label || curKnown?.okved || "";
   const curDisplayName = curLabel ? short(curLabel, 32) : companyId;
+  const companyContext = showHolding && !isHoldingOverview && companyId ? `Компания · ${curLabel || companyId}` : null;
   const curSub =
     [
       companyId,
@@ -169,7 +172,7 @@ export function CompanyPicker() {
       .toUpperCase() || "U";
 
   const chooseCompany = (id: string) => {
-    if (pathname === "/home" || pathname === "/radar" || isPortfolioPage) {
+    if (isOverviewPage || isPortfolioPage) {
       selectCompany(id);
     } else {
       setCompanyId(id);
@@ -189,7 +192,7 @@ export function CompanyPicker() {
   const chooseHolding = () => {
     setHomeMode("holding");
     setPickerOpen(false);
-    if (pathname !== "/home" && pathname !== "/radar") navigate("/home");
+    if (!isOverviewPage) navigate("/home");
   };
 
   const fmtCompanyMeta = (x: UserCompanyBrief) =>
@@ -221,8 +224,9 @@ export function CompanyPicker() {
               <span className="company__name" id="companyCur">
                 Весь холдинг
               </span>
-              <span className="company__sub" id="companyRole">
-                {myCompanies.length} {plural(myCompanies.length, "юрлицо", "юрлица", "юрлиц")}
+              <span className={`company__sub${companyContext ? " company__sub--context" : ""}`} id="companyRole"
+                title={companyContext ?? undefined}>
+                {companyContext ?? `${myCompanies.length} ${plural(myCompanies.length, "юрлицо", "юрлица", "юрлиц")}`}
               </span>
             </span>
           </>
@@ -301,8 +305,8 @@ export function CompanyPicker() {
             }}
           >
             {myCompanies.length > 1 && (
-              <button type="button" role="option" aria-selected={showHolding}
-                className={`company-item company-item--all ${showHolding ? "company-item--active" : ""}`}
+              <button type="button" role="option" aria-selected={isHoldingOverview}
+                className={`company-item company-item--all ${isHoldingOverview ? "company-item--active" : ""}`}
                 onClick={chooseHolding}>
                 <LayoutGrid size={15} aria-hidden="true" /> Весь холдинг ({myCompanies.length})
               </button>
@@ -314,10 +318,10 @@ export function CompanyPicker() {
                       key={x.id}
                       type="button"
                       className={`company-item ${
-                        x.id === companyId && !showHolding ? "company-item--active" : ""
+                        x.id === companyId && !isHoldingOverview ? "company-item--active" : ""
                       }`}
                       role="option"
-                      aria-selected={x.id === companyId && !showHolding}
+                      aria-selected={x.id === companyId && !isHoldingOverview}
                       onClick={() => chooseCompany(x.id)}
                     >
                       <span className="company-item__top">
@@ -346,10 +350,10 @@ export function CompanyPicker() {
                     key={x.id}
                     type="button"
                     className={`company-item ${
-                      x.id === companyId && !showHolding ? "company-item--active" : ""
+                      x.id === companyId && !isHoldingOverview ? "company-item--active" : ""
                     }`}
                     role="option"
-                    aria-selected={x.id === companyId && !showHolding}
+                    aria-selected={x.id === companyId && !isHoldingOverview}
                     onClick={() => chooseCompany(x.id)}
                   >
                     <span className="company-item__id">
