@@ -1,0 +1,15 @@
+# Оверлей дев-стенда: поднимается НА ХОСТЕ рядом с продом, не трогая его.
+# Имена контейнеров с суффиксом _dev, порт задаётся QLEAP_PORT (в CI — DEV_PORT,
+# по умолчанию 8002), том БД отдельный, потому что проект compose называется иначе.
+#
+# Разовый запуск на хосте (из каталога ~/qleap-dev, где лежит .env):
+#   QLEAP_PORT=8002 docker compose -p qleap-dev \
+#     -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#
+# CI делает то же самое автоматически при push в ветку dev (.github/workflows/ci.yml).
+services:
+  backend:
+    container_name: alpha_news_dev
+
+  db:
+    container_name: qleap_db_dev
