@@ -7,13 +7,16 @@ import styles from "./PortfolioInsightNav.module.css";
 export function PortfolioInsightNav({ context }: { context: PortfolioInsightContext }) {
   const navigate = useNavigate();
   const selected = context.companies.find((company) => company.id === context.companyId);
-  const backState = { portfolioReturn: context.returnView };
+  const backPath = context.returnView.path ?? "/portfolio";
+  const backState = backPath === "/home" ? { holdingReturn: context.returnView } : { portfolioReturn: context.returnView };
 
   return (
     <section className={`${styles.panel} no-print`} aria-label="Контекст портфеля">
-      <Link className={styles.back} to="/portfolio" state={backState}>← Назад к рискам группы</Link>
+      <Link className={styles.back} to={backPath} state={backState}>
+        {backPath === "/home" ? "← На главную холдинга" : "← Назад к рискам группы"}
+      </Link>
       <nav className={styles.trail} aria-label="Путь к сигналу">
-        <Link to="/portfolio" state={backState}>Группа</Link>
+        <Link to={backPath} state={backState}>Группа</Link>
         <span aria-hidden="true">›</span>
         <strong>{selected?.label || context.companyId}</strong>
         <span aria-hidden="true">›</span>

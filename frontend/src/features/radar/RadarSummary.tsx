@@ -1,39 +1,30 @@
 import type { RadarPeriod } from "../../store/radarStore";
-import { BRIEF_LABEL, fmtDate, PERIOD_GEN, plural, short } from "../../utils/format";
+import { fmtDate, PERIOD_GEN, plural, short } from "../../utils/format";
 import { ImpactTag } from "../../components/Widgets/Badges";
+import { BusinessSignalCard } from "./BusinessSignalCard";
 import { useAppStore } from "../../store/useAppStore";
 import type { MutableRefObject } from "react";
-import type {
-  ScoredEventItem,
-  FeedResponse,
-  CompanyDetail,
-  CompanyContextResponse,
-} from "../../types/api";
+import type { CompanyDetail, RiskGaugeData, ScoredEventItem } from "../../types/api";
 
 interface RadarSummaryProps {
   c: CompanyDetail;
   period: RadarPeriod;
   all: ScoredEventItem[];
-  feed: FeedResponse;
-  ctx: CompanyContextResponse;
+  risk: RiskGaugeData;
   lead: ScoredEventItem | undefined;
   splitRef: MutableRefObject<HTMLDivElement | null>;
-  briefLoading: boolean;
-  runBrief: (refresh?: boolean) => Promise<void>;
-  briefRef: MutableRefObject<HTMLDivElement | null>;
 }
 
 export function RadarSummary({
   c,
   period,
   all,
+  risk,
   lead,
   splitRef,
-  briefLoading,
-  runBrief,
-  briefRef,
 }: RadarSummaryProps) {
   const savedEvents = useAppStore((s) => s.savedEvents);
+  const companyLabel = useAppStore((s) => s.me?.companies.find((company) => company.id === c.id)?.demo_label);
   const setFilter = useAppStore((s) => s.setFilter);
 
   const nRisks = all.filter((x) => x.impact === "risk" || x.impact === "mixed").length;
@@ -94,7 +85,12 @@ export function RadarSummary({
           </div>
         </div>
 
-        {lead && (
+        {lead && (lead.impact === "risk" || lead.impact === "mixed" ? (
+          <section className="hero__top" aria-label="Главный бизнес-сигнал">
+            <BusinessSignalCard key={`${c.id}:${period}:${lead.event.id}`} companyId={c.id}
+              company={companyLabel || c.demo_label || c.okved} item={lead} risk={risk} period={period} />
+          </section>
+        ) : (
           <div className="hero__top">
             <div className="hero__row">
               <ImpactTag impact={lead.impact} />
@@ -106,32 +102,7 @@ export function RadarSummary({
               {short(lead.event.title, 140)}
             </a>
           </div>
-        )}
-      </div>
-
-      <div className="hero__card promo promo--radar">
-        <div>
-          <h3>Сводка за {BRIEF_LABEL[period] || "период"}</h3>
-          <p>
-            AI соберёт главное в одну страницу: темы, риски и возможности, позицию
-            Альфа-Банка и что сделать. Со ссылками на источники.
-          </p>
-        </div>
-        <button
-          className="btn btn--small"
-          id="briefBtn2"
-          type="button"
-          disabled={briefLoading}
-          onClick={() => {
-            runBrief(false);
-            briefRef.current?.scrollIntoView({
-              behavior: "smooth",
-              block: "start",
-            });
-          }}
-        >
-          Собрать сводку
-        </button>
+        ))}
       </div>
     </section>
   );

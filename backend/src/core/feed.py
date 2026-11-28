@@ -10,13 +10,14 @@ import time
 from collections import Counter, OrderedDict
 from typing import Optional
 
-from .business_signals import business_signal, priority_risk_order
+from .business_signals import business_signal, priority_risk_order, risk_explanation
 from .context import build_context
 from .dedup import WINDOW_H, facts_conflict
 from .events import parse_date
 from .ltr import apply_ltr
 from .news_service import REFRESH_STATUS, all_events, is_noise
-from .periods import counts as period_counts, in_window, now_utc
+from .periods import counts as period_counts, in_window, now_utc, utc_now
+from .portfolio_overview import OPPORTUNITY_IMPACTS, RISK_IMPACTS, company_signal, portfolio_overview
 from .ranking import DIVERSITY_MAX_GAP, diversify, rank_events, relevance_order
 from .risk import assess as assess_risk
 from .taxonomy import FACTORS, ROLE_LENSES
@@ -28,7 +29,7 @@ STRONG_RELEVANCE = 45  # «касается компании»: в счётчи�
 
 FEED_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "kind", "is_synthetic", "category",
                      "factors", "sectors", "importance", "numbers", "also_reported_by", "effective_dates", "triage")
-PORTFOLIO_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "is_synthetic", "factors")
+PORTFOLIO_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "is_synthetic", "factors", "also_reported_by")
 
 
 _STORY_STOPWORDS = frozenset({
@@ -92,7 +93,7 @@ def _primary_factor(item: dict) -> Optional[str]:
     return fs[0]["factor"] if fs else None
 
 
-def _attach_living_stories(selected: list[dict], max_timeline: int = 5) -> tuple[list[dict], int]:
+def collapse_living_stories(selected: list[dict], max_timeline: int = 5) -> tuple[list[dict], int]:
     """Склеивает развивающиеся новости по одному сюжету в «Живой сюжет» с хронологией обновлений.
 
     Правила:
@@ -318,7 +319,7 @@ def company_feed(
     selected.sort(key=lambda item: not item.get("priority_risk"))
     stories_merged = 0
     if collapse_stories:
-        selected, stories_merged = _attach_living_stories(selected)
+        selected, stories_merged = collapse_living_stories(selected)
         selected.sort(key=relevance_order)
 
     # Этап 3: Listwise LLM-реранкер (топ-15 -> топ-5) при QLEAP_RERANKER=1 или явном use_reranker=True
@@ -373,6 +374,10 @@ def company_feed(
 
     src = Counter(x["event"].get("source_tag") or "—" for x in selected)
     top = selected[:limit]
+    today = utc_now().date()
+    for item in top:
+        if item["impact"] in RISK_IMPACTS:
+            item["risk_explanation"] = risk_explanation(item, item.get("business_signal"), today)
     weak_top = weak_selected[:weak_limit]
     impacts = Counter(x["impact"] for x in top[:10] if x["relevance"] >= STRONG_RELEVANCE)
     reranked_by_id = {x["event"]["id"]: x for x in (*selected, *weak_selected) if "reranker_grade" in x}
@@ -443,7 +448,7 @@ def invalidate_portfolio_cache(company_id: str | None = None) -> None:
             _PF_CACHE.clear()
         else:
             for key in list(_PF_CACHE):
-                if company_id in key[5]:
+                if company_id in key[4]:
                     _PF_CACHE.pop(key)
 
 
@@ -451,8 +456,22 @@ def portfolio_feed(
     login: str, companies: list[dict], role: str, period: str, demo: bool = True, limit: int = 40,
     *, feedback_by_company: Optional[dict[str, dict]] = None,
 ) -> dict:
-    """Сводная лента по компаниям пользователя: одно событие — один раз, с перечнем затронутых компаний."""
-    events = in_window(all_events(include_demo=demo), period, now := now_utc())
+    """Сводка считается до ограничения списка событий."""
+    snapshot, _ = _portfolio_snapshot(login, companies, role, period, demo, feedback_by_company)
+    return {**snapshot, "items": snapshot["items"][:limit]}
+
+
+def _portfolio_snapshot(
+    login: str, companies: list[dict], role: str, period: str, demo: bool,
+    feedback_by_company: Optional[dict[str, dict]],
+) -> tuple[dict, dict[str, list[dict]]]:
+    window_events = in_window(all_events(include_demo=demo), period, now := now_utc())
+    event_by_id = {}
+    for event in window_events:
+        if not event.get("duplicate_of"):
+            event_by_id.setdefault(event["id"], event)
+    events = list(event_by_id.values())
+    today = utc_now().date()
     feedback_by_company = feedback_by_company or {}
     feedback_key = tuple(
         (uid, frozenset(prefs.get("event_multipliers", {}).items()),
@@ -460,31 +479,45 @@ def portfolio_feed(
         for uid, prefs in feedback_by_company.items()
     )
     # 7 компаний × ранжирование ≈ 1,5 с: результат кешируем до обновления новостей (и не дольше 5 минут)
-    ckey = (login, role, period, demo, limit, tuple(c["id"] for c in companies), feedback_key,
+    ckey = (login, role, period, demo, tuple(c["id"] for c in companies), feedback_key, today,
             len(events), max((e.get("id") or "" for e in events), default=""))
     with _PF_CACHE_LOCK:
         hit = _PF_CACHE.get(ckey)
         if hit and time.time() - hit[0] < 300:
             _PF_CACHE.move_to_end(ckey)
-            return {**hit[1], "cached": True}
+            return {**hit[1], "cached": True}, hit[2]
     by_event: dict[str, dict] = {}
+    ranked_by_company = {}
+    signal_details = {}
     summary = []
     for c in companies:
-        ranked = rank_events(build_context(c["id"], role=role), events, now=now if period != "all" else None,
-                             feedback_prefs=feedback_by_company.get(c["id"]))
+        cid = c["id"]
+        ctx = build_context(cid, role=role)
+        ranked = rank_events(ctx, events, now=now if period != "all" else None,
+                             feedback_prefs=feedback_by_company.get(cid))
         rel = [x for x in ranked if x["relevance"] >= WEAK_RELEVANCE]
+        ranked_by_company[cid] = rel
         r = assess_risk(ranked, period, events, now)
-        summary.append({"id": c["id"], "label": c.get("demo_label") or c.get("okved"), "role": role,
+        profile = ctx["company"]
+        label = c.get("demo_label") or c.get("okved") or profile.get("okved") or cid
+        summary.append({"id": cid, "label": label, "role": role,
+                        "section": profile.get("section"), "section_name": profile.get("section_name"),
                         "events": len(rel), "risks": r["attention"]["risk"],
                         "opportunities": r["attention"]["opportunity"], "risk": r})
         for x in rel:
             ev = x["event"]
             g = by_event.setdefault(ev["id"], {"event": {k: ev.get(k) for k in PORTFOLIO_EVENT_FIELDS}, "companies": []})
-            g["companies"].append({"id": c["id"], "label": summary[-1]["label"], "role": role,
+            reason = next((r["text"] for r in x["reasons"] if r["type"] != "feedback"), None)
+            if x["relevance"] >= STRONG_RELEVANCE:
+                for effect, accepted in (("opportunity", OPPORTUNITY_IMPACTS), ("risk", RISK_IMPACTS)):
+                    if x["impact"] in accepted:
+                        detail = company_signal(ctx, x, today, effect)
+                        signal_details[cid, ev["id"], effect] = detail
+                        reason = detail["basis"] or reason
+            g["companies"].append({"id": cid, "label": label, "role": role,
                                    "relevance": x["relevance"], "relevance_tier": x["relevance_tier"],
                                    "feedback_factor": x["score_breakdown"]["feedback_factor"],
-                                   "impact": x["impact"],
-                                   "why": next((r["text"] for r in x["reasons"] if r["type"] != "feedback"), None)})
+                                   "impact": x["impact"], "why": reason})
     items = []
     for g in by_event.values():
         cs = sorted(g["companies"], key=lambda z: (-z["relevance"], -z["feedback_factor"]))
@@ -505,15 +538,20 @@ def portfolio_feed(
     items.sort(key=portfolio_order)
     # индикатор по портфелю: худшая компания задаёт уровень, как в светофоре риска
     worst = max(summary, key=lambda z: z["risk"]["index"])["risk"] if summary else None
+    overview = portfolio_overview(
+        items, summary, bool(items) or any(not is_noise(e) for e in events),
+        today, STRONG_RELEVANCE, signal_details,
+    )
     out = {"period": period, "companies": summary, "total": len(items), "risk": worst,
-           "multi": sum(1 for z in items if z["strong"] >= 2), "items": items[:limit]}
+           "risk_count": sum(z["impact"] in RISK_IMPACTS for z in items),
+           "multi": sum(1 for z in items if z["strong"] >= 2), "items": items, **overview}
     if all(c["risk"]["calibrated"] for c in summary):  # пока шкала риска калибруется — не кешируем
         with _PF_CACHE_LOCK:
-            _PF_CACHE[ckey] = (time.time(), out)
+            _PF_CACHE[ckey] = (time.time(), out, ranked_by_company)
             _PF_CACHE.move_to_end(ckey)
             while len(_PF_CACHE) > _PF_CACHE_MAX:
                 _PF_CACHE.popitem(last=False)
-    return out
+    return out, ranked_by_company
 
 
 def _estimate_factor_rub_m(ctx: dict, factor: str) -> float:
@@ -551,93 +589,50 @@ def portfolio_matrix(
       1. Companies × Top Events (релевантность, тип влияния, причина, оценка ₽)
       2. Companies × Macro Factors (экспозиция, число рисков/возможностей, оценка ₽ под риском)
     """
-    now = now_utc()
-    events = in_window(all_events(include_demo=demo), period, now)
-    feedback_by_company = feedback_by_company or {}
-    pf = portfolio_feed(login, companies, role, period, demo=demo, limit=max(20, max_events * 2),
-                        feedback_by_company=feedback_by_company)
-
-    # Топ-события холдинга (приоритет тем, что задевают несколько компаний)
+    pf, ranked_by_company = _portfolio_snapshot(login, companies, role, period, demo, feedback_by_company)
     top_events_raw = pf["items"][:max_events]
-    top_event_ids = [x["event"]["id"] for x in top_events_raw]
+    matrix_event_ids = {x["event"]["id"] for x in top_events_raw}
 
-    ctx_by_cid: dict[str, dict] = {}
-    ranked_by_cid: dict[str, list[dict]] = {}
     factor_heat: Counter = Counter()
+    matches_by_company = {}
+    contexts = {}
+    for cid, ranked in ranked_by_company.items():
+        contexts[cid] = build_context(cid, role=role)
+        matches = matches_by_company[cid] = {}
+        for hit in ranked:
+            for reason in hit["reasons"]:
+                factor = reason.get("factor")
+                if reason.get("type") != "factor" or factor not in FACTORS:
+                    continue
+                matches.setdefault(factor, []).append((hit, reason))
+                factor_heat[factor] += hit["relevance"] * (2 if reason.get("impact") in RISK_IMPACTS else 1)
+    top_factors = [factor for factor, _ in factor_heat.most_common(max_factors)]
 
-    for c in companies:
-        cid = c["id"]
-        ctx = build_context(cid, role=role)
-        ctx_by_cid[cid] = ctx
-        ranked = rank_events(ctx, events, now=now if period != "all" else None,
-                             feedback_prefs=feedback_by_company.get(cid))
-        rel = [x for x in ranked if x["relevance"] >= WEAK_RELEVANCE]
-        ranked_by_cid[cid] = rel
-        for x in rel:
-            for r in x.get("reasons") or []:
-                if r.get("type") == "factor" and r.get("factor") in FACTORS:
-                    factor_heat[r["factor"]] += 2 if x["impact"] in ("risk", "mixed") else 1
-
-    # Активные макрофакторы холдинга
-    top_factors = [f for f, _ in factor_heat.most_common(max_factors)]
-    if not top_factors:
-        top_factors = ["key_rate", "fx_rub", "inflation", "tax_regulation", "import_costs"][:max_factors]
-
-    # Строим ячейки Companies × Events и Companies × Factors
-    event_cells: dict[str, dict[str, dict]] = {}
     factor_cells: dict[str, dict[str, dict]] = {}
     company_rows: list[dict] = []
-
-    pf_comp_map = {c["id"]: c for c in pf["companies"]}
-
-    for c in companies:
+    for c in pf["companies"]:
         cid = c["id"]
-        ctx = ctx_by_cid[cid]
-        rel_list = ranked_by_cid[cid]
-        by_eid = {x["event"]["id"]: x for x in rel_list}
+        ctx = contexts[cid]
         exp_map = {e["factor"]: e for e in ctx.get("exposures", [])}
-
-        # Event cells
-        e_row: dict[str, dict] = {}
-        for eid in top_event_ids:
-            hit = by_eid.get(eid)
-            if hit:
-                lead_f = next(
-                    (r.get("factor") for r in (hit.get("reasons") or []) if r.get("type") == "factor"),
-                    None,
-                )
-                est_rub = _estimate_factor_rub_m(ctx, lead_f) if (lead_f and hit["impact"] in ("risk", "mixed")) else 0.0
-                e_row[eid] = {
-                    "relevance": hit["relevance"],
-                    "impact": hit["impact"],
-                    "why": hit.get("why", ""),
-                    "est_rub_m": est_rub,
-                }
-        event_cells[cid] = e_row
-
-        # Factor cells
         f_row: dict[str, dict] = {}
         total_at_risk = 0.0
         for fcode in top_factors:
             exp = exp_map.get(fcode)
-            matching = [
-                x
-                for x in rel_list
-                if any(r.get("type") == "factor" and r.get("factor") == fcode for r in (x.get("reasons") or []))
-            ]
-            risk_n = sum(1 for x in matching if x["impact"] in ("risk", "mixed"))
-            opp_n = sum(1 for x in matching if x["impact"] == "opportunity")
-            max_rel = max((x["relevance"] for x in matching), default=0)
+            matching = matches_by_company[cid].get(fcode, [])
+            risk_n = sum(reason.get("impact") in RISK_IMPACTS for _, reason in matching)
+            opp_n = sum(reason.get("impact") in OPPORTUNITY_IMPACTS for _, reason in matching)
+            top_hit, top_reason = max(
+                matching, key=lambda pair: (pair[1].get("impact") in RISK_IMPACTS | OPPORTUNITY_IMPACTS, pair[0]["relevance"]),
+                default=({}, {}),
+            )
+            top_event = top_hit.get("event") or {}
+            if top_event:
+                matrix_event_ids.add(top_event["id"])
             impact = (
-                "mixed"
-                if risk_n and opp_n
-                else "risk"
-                if risk_n
-                else "opportunity"
-                if opp_n
-                else "watch"
-                if matching
-                else "none"
+                "mixed" if risk_n and opp_n else
+                "risk" if risk_n else
+                "opportunity" if opp_n else
+                "watch" if matching else "none"
             )
             est_rub = _estimate_factor_rub_m(ctx, fcode) if risk_n > 0 else 0.0
             total_at_risk += est_rub
@@ -646,28 +641,46 @@ def portfolio_matrix(
                 "risk_events": risk_n,
                 "opp_events": opp_n,
                 "total_events": len(matching),
-                "max_relevance": max_rel,
+                "max_relevance": max((x["relevance"] for x, _ in matching), default=0),
                 "impact": impact,
                 "est_rub_m": est_rub,
-                "top_event_id": matching[0]["event"]["id"] if matching else None,
+                "top_event_id": top_event.get("id"),
+                "top_event_title": top_event.get("title"),
+                "why": top_reason.get("text"),
             }
         factor_cells[cid] = f_row
 
-        pf_c = pf_comp_map.get(cid, {})
         company_rows.append(
             {
                 "id": cid,
-                "label": c.get("demo_label") or c.get("okved") or cid,
+                "label": c["label"],
                 "revenue_fmt": ctx["company"].get("revenue_fmt", "—"),
-                "risk_level": pf_c.get("risk", {}).get("level", "low"),
-                "risk_index": pf_c.get("risk", {}).get("index", 0),
-                "risks_count": pf_c.get("risks", 0),
+                "risk_level": c["risk"]["level"],
+                "risk_index": c["risk"]["index"],
+                "risks_count": c["risks"],
                 "total_at_risk_rub_m": round(total_at_risk, 1),
             }
         )
 
+    event_cells = {}
+    for cid, ranked in ranked_by_company.items():
+        cells = event_cells[cid] = {}
+        for hit in ranked:
+            eid = hit["event"]["id"]
+            if eid not in matrix_event_ids:
+                continue
+            lead_factor = next((r.get("factor") for r in hit["reasons"] if r.get("type") == "factor"), None)
+            cells[eid] = {
+                "relevance": hit["relevance"],
+                "impact": hit["impact"],
+                "why": hit["why"],
+                "est_rub_m": _estimate_factor_rub_m(contexts[cid], lead_factor)
+                if lead_factor and hit["impact"] in RISK_IMPACTS else 0.0,
+            }
+
     return {
         "period": period,
+        "status": pf["status"],
         "companies": company_rows,
         "events": [
             {

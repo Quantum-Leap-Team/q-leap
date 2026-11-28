@@ -1,61 +1,69 @@
-import React, { useEffect } from "react";
-import { useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "../api/client";
-import type { PeriodBriefResponse } from "../types/api";
+import { useEffect } from "react";
+import { ArrowLeft } from "lucide-react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAppStore } from "../store/useAppStore";
+import type { PeriodBriefResponse } from "../types/api";
 import { PeriodBriefPanel } from "../components/Widgets/PeriodBriefPanel";
-import { PdfDownloadLink } from "../components/Widgets/PdfDownloadLink";
+import {
+  briefReportPath, usePeriodBrief, useSavedBrief,
+} from "../features/brief/usePeriodBrief";
 
-export const BriefPage: React.FC = () => {
+export function BriefPage() {
   const { id } = useParams<{ id: string }>();
+  return id === "new" ? <NewBrief /> : <SavedBrief id={id || ""} />;
+}
+
+function NewBrief() {
+  const [params] = useSearchParams();
   const companyId = useAppStore((s) => s.companyId);
-  const setCompanyId = useAppStore((s) => s.setCompanyId);
-
-  const { data: brief, isLoading } = useQuery<PeriodBriefResponse>({
-    queryKey: ["brief", id],
-    enabled: Boolean(id),
-    refetchInterval: ({ state }) => state.data?.status === "draft" ? 2500 : false,
-    queryFn: ({ signal }) =>
-      api<PeriodBriefResponse>(
-        `/api/v2/briefs/${encodeURIComponent(id || "")}`, { signal }
-      ),
-  });
-
+  const period = useAppStore((s) => s.period);
+  const role = useAppStore((s) => s.role);
+  const demo = useAppStore((s) => s.demo);
+  const input = {
+    company_id: params.get("company_id") || companyId,
+    period: params.get("period") || period,
+    role: params.get("role") || role,
+    demo: params.has("demo") ? params.get("demo") === "true" : demo,
+  };
+  const query = usePeriodBrief(input);
+  const navigate = useNavigate();
+  const result = query.data;
   useEffect(() => {
-    if (brief?.company_id && brief.company_id !== companyId) {
-      setCompanyId(brief.company_id);
+    if (result?.status !== "draft" && result?.id) {
+      navigate(briefReportPath(result.id), { replace: true });
     }
-  }, [brief, companyId, setCompanyId]);
+  }, [navigate, result]);
+  return <BriefReport brief={result} companyId={input.company_id} period={input.period}
+    failed={query.isError} retry={() => void query.refetch()} />;
+}
 
-  if (isLoading || !brief) {
-    return (
-      <div>
-        <div className="skeleton-row skeleton-row--s" />
-        <div className="skeleton-row skeleton-row--l" />
-        <div className="skeleton-row" />
-      </div>
-    );
-  }
+function SavedBrief({ id }: { id: string }) {
+  const query = useSavedBrief(id);
+  return <BriefReport brief={query.data} failed={query.isError} retry={() => void query.refetch()} />;
+}
+
+function BriefReport({ brief, companyId, period, failed, retry }: {
+  brief?: PeriodBriefResponse;
+  companyId?: string;
+  period?: string;
+  failed: boolean;
+  retry: () => void;
+}) {
+  const target = brief?.company_id || companyId;
+  const company = useAppStore((s) => s.me?.companies.find((item) => item.id === target));
+  const setCompanyId = useAppStore((s) => s.setCompanyId);
+  const reportCompany = brief?.status !== "draft" ? brief?.company_id : undefined;
+  useEffect(() => {
+    if (reportCompany) setCompanyId(reportCompany);
+  }, [reportCompany, setCompanyId]);
 
   return (
     <div>
-      <div className="report-bar">
-        <a className="back" href="#/radar">
-          ← К ленте
-        </a>
-        <span className="report-bar__sp" />
-        <a className="btn btn--ghost btn--small" href="#/history">
-          История
-        </a>
-        <PdfDownloadLink
-          className="btn btn--small"
-          href={`/api/v2/briefs/${encodeURIComponent(brief.id)}/pdf`}
-        >
-          Скачать PDF
-        </PdfDownloadLink>
-      </div>
-      <PeriodBriefPanel brief={brief} onRadar={false} />
+      <Link className="executive-brief__back" to="/home">
+        <ArrowLeft size={16} aria-hidden="true" /> На главную
+      </Link>
+      <PeriodBriefPanel brief={brief} period={brief?.period || period} company={company?.demo_label || company?.okved || target}
+        failed={failed} retry={retry} />
     </div>
   );
-};
+}

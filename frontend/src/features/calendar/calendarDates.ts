@@ -1,6 +1,8 @@
 import type { CalendarEventItem } from "../../types/api";
 import { daysTo, plural } from "../../utils/format";
 
+export type RateMeetingSection = "home" | "calendar";
+
 export function calYmd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
     2,
@@ -17,9 +19,9 @@ export function calWhen(iso: string): string {
       : `${-n} ${plural(-n, "день", "дня", "дней")} назад`;
 }
 
-export function calHref(x: CalendarEventItem): string {
+export function calHref(x: CalendarEventItem, rateSection: RateMeetingSection = "calendar"): string {
   if (x.kind === "task") return x.task_id ? `/actions?task=${x.task_id}` : "/actions";
-  if (x.kind === "cbr") return `/calendar/rate/${x.date}`;
+  if (x.kind === "cbr") return `/${rateSection}/rate/${x.date}`;
   if (x.event_id) return `/event/${x.event_id}`;
   return "";
 }

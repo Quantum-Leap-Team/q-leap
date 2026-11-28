@@ -49,7 +49,7 @@ export function useInsightFeedback(
       }),
     onSuccess: (result, vote) => {
       queryClient.setQueryData(["insight-feedback", vote.login, vote.insightId], result);
-      const affected = ["feed", "portfolio", "portfolio-matrix", "quality-dashboard"];
+      const affected = ["feed", "portfolio", "quality-dashboard"];
       void queryClient.invalidateQueries({
         predicate: ({ queryKey }) => affected.some((key) => key === queryKey[0]),
       });

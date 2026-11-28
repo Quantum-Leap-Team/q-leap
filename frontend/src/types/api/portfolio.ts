@@ -1,9 +1,11 @@
-import type { EventCard, RiskGaugeData } from "./events";
+import type { EventCard, RiskExplanation, RiskGaugeData } from "./events";
 
 export interface PortfolioCompanyStat {
   id: string;
   label: string;
   risks: number;
+  section: string | null;
+  section_name: string | null;
   risk: {
     level: "high" | "mid" | "low" | string;
     index: number;
@@ -24,12 +26,45 @@ export interface PortfolioEventItem {
   }>;
 }
 
+export interface PortfolioSignal {
+  event_id: string;
+  lead_company_id: string;
+  impact: string;
+  headline: string;
+  effect: string | null;
+  process: string;
+  basis: string | null;
+  effective_date: string | null;
+  deadline_soon: boolean;
+  next_step: string;
+}
+
+export interface PortfolioPrioritySignal extends PortfolioSignal {
+  item: PortfolioEventItem;
+  risk_companies: Array<RiskExplanation & { id: string; label: string }>;
+}
+
+export interface PortfolioDirection {
+  section: string | null;
+  label: string;
+  status: "signals" | "no_signals" | "no_data";
+  company_ids: string[];
+  risk: PortfolioSignal | null;
+  opportunity: PortfolioSignal | null;
+}
+
 export interface PortfolioResponse {
+  period: string;
+  status: "ready" | "no_data";
+  risk_count: number;
+  priority_signals: PortfolioPrioritySignal[];
+  company_risks?: Record<string, { event_id: string; headline: string }>;
+  directions: PortfolioDirection[];
   total: number;
   multi: number;
   companies: PortfolioCompanyStat[];
   items: PortfolioEventItem[];
-  risk: RiskGaugeData;
+  risk: RiskGaugeData | null;
 }
 
 export interface PortfolioMatrixCompany {
@@ -76,10 +111,13 @@ export interface PortfolioMatrixFactorCell {
   impact: string;
   est_rub_m: number;
   top_event_id?: string | null;
+  top_event_title?: string | null;
+  why?: string | null;
 }
 
 export interface PortfolioMatrixResponse {
   period: string;
+  status: "ready" | "no_data";
   companies: PortfolioMatrixCompany[];
   events: PortfolioMatrixEvent[];
   event_cells: Record<string, Record<string, PortfolioMatrixEventCell>>;

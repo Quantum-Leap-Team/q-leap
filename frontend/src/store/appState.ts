@@ -7,6 +7,7 @@ import type {
   UserMeResponse,
 } from "../types/api";
 import type { RadarStore } from "./radarStore";
+import type { HomeMode } from "./homeMode";
 
 export interface NotificationNote {
   title: string;
@@ -110,11 +111,12 @@ export interface AppState extends RadarStore {
 
   // Active Company
   companyId: string;
+  homeMode: HomeMode;
 
   // Tasks & Requests (Actions)
   tasks: TaskRecord[];
   requests: BankRequestRecord[];
-  actCompany: string;
+  actCompany: string | null;
   histCompany: string;
   histQ: string;
   histKind: "all" | "insight" | "brief";
@@ -147,10 +149,12 @@ export interface AppState extends RadarStore {
   setStatus: (status: StatusResponse | null) => void;
   cycleTheme: () => void;
   setCompanyId: (id: string) => void;
+  selectCompany: (id: string) => void;
+  setHomeMode: (mode: HomeMode) => void;
 
   // Tasks & Requests
   setTasksAndRequests: (tasks: TaskRecord[], requests: BankRequestRecord[]) => void;
-  setActCompany: (cid: string) => void;
+  setActCompany: (cid: string | null) => void;
   setHistCompany: (cid: string) => void;
   setHistQ: (q: string) => void;
   setHistKind: (k: "all" | "insight" | "brief") => void;

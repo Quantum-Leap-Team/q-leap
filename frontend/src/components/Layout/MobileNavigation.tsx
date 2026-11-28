@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { CheckSquare, Home, LayoutGrid, MessageSquare, Radar } from "lucide-react";
 import type { Location } from "react-router-dom";
 import type { TaskRecord } from "../../types/api";
@@ -23,17 +23,19 @@ export function MobileNavigation({
   setMobileMenuOpen,
   pendingCount,
 }: MobileNavigationProps) {
+  const homeActive = location.pathname === "/portfolio" || location.pathname === "/home" || location.pathname.startsWith("/home/");
   return (
     <nav className="mobile-nav" aria-label="Мобильная навигация">
-      <NavLink
+      <Link
         to="/home"
-        className={({ isActive }) => `mobile-nav__item ${isActive ? "is-active" : ""}`}
+        aria-current={homeActive ? "page" : undefined}
+        className={`mobile-nav__item ${homeActive ? "is-active" : ""}`}
       >
         <span className="mobile-nav__ico">
           <Home size={20} aria-hidden="true" />
         </span>
         <span className="mobile-nav__lbl">Главная</span>
-      </NavLink>
+      </Link>
 
       <NavLink
         to="/radar"
@@ -42,8 +44,7 @@ export function MobileNavigation({
             isActive ||
             location.pathname.startsWith("/event/") ||
             location.pathname.startsWith("/insight/") ||
-            location.pathname.startsWith("/brief/") ||
-            location.pathname.startsWith("/portfolio")
+            location.pathname.startsWith("/brief/")
               ? "is-active"
               : ""
           }`

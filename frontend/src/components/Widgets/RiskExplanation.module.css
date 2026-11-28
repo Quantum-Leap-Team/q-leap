@@ -1,0 +1,73 @@
+.card {
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  align-items: start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.card .summary {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+.copy { min-width: 0; }
+.card .recommendation { margin: 4px 0 0; color: var(--ink-2); font-size: 13px; line-height: 1.4; }
+
+.badge :global(.impact) { text-transform: none; }
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.toggle:hover { color: var(--ink); }
+.toggle svg { flex-shrink: 0; }
+.toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+.details {
+  width: 100%;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.details h4 { margin: 0 0 6px; font-size: 14px; }
+.details p { margin: 4px 0; }
+.details a { color: var(--ink); text-underline-offset: 3px; }
+.details .companies, .details .sources { list-style: none; margin: 0 0 12px; padding: 0; }
+.companies > li + li { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
+.companies dl { margin: 4px 0 6px; }
+.companies dl div + div { margin-top: 4px; }
+.companies dt { color: var(--ink-2); font-weight: 650; }
+.companies dd { margin: 0; }
+.sources li + li { margin-top: 3px; }
+.index { border-top: 1px solid var(--line); padding-top: 12px; }
+.score strong { font-size: 20px; line-height: 1.2; }
+.index ul { margin: 6px 0; }
+
+@media (min-width: 571px) {
+  .inline { grid-template-columns: minmax(132px, max-content) minmax(0, 1fr); gap: 2px 12px; }
+  .inline .badge { grid-row: span 2; }
+  .inline .details { grid-column: 2; margin-top: 6px; }
+}
+
+@media (max-width: 570px) {
+  .toggle { min-height: 40px; }
+}

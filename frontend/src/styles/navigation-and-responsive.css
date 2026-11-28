@@ -355,6 +355,7 @@ img, svg, canvas { max-width: 100%; }
   .topbar #bellBtn { order: 3; flex: none; width: 38px; height: 38px; }
   .company__btn { width: 100%; max-width: none; height: 38px; }
   .company__sub { display: none; }
+  .company__sub.company__sub--context { display: block; }
   .company__pop {
     position: fixed;
     left: var(--sp-3);
@@ -469,7 +470,7 @@ img, svg, canvas { max-width: 100%; }
   .cols, .facts-list, .kanban, .imap__row, .imap__wrap, .cg-wrap { grid-template-columns: 1fr; }
   .imap__arr { transform: rotate(90deg); justify-self: center; }
   .evidence li button, .action { grid-template-columns: 1fr; gap: 4px; }
-  .product, .brief__head, .brief__foot { flex-direction: column; align-items: stretch; }
+  .product { flex-direction: column; align-items: stretch; }
   .ask__form, .searchbar { flex-wrap: wrap; }
   .ask__form input { flex: 1 1 100%; }
   .ask__form .btn, .searchbar .btn { width: 100%; }
@@ -478,7 +479,6 @@ img, svg, canvas { max-width: 100%; }
   .toast { left: var(--sp-3); right: var(--sp-3); bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
   .hero { grid-template-columns: 1fr; border-radius: 18px; padding: var(--sp-2); }
   .hero__card { padding: var(--sp-4); }
-  .promo--radar { display: none; }
   .hero__big { font-size: 26px; }
   .hero__tiles { grid-template-columns: 1fr; }
   .act { height: 38px; min-height: 38px; padding: 0 12px; font-size: 13px; gap: 7px; }

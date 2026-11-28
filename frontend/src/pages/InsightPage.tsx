@@ -41,8 +41,9 @@ import type { PortfolioInsightContext } from "../features/portfolio/portfolioNav
 export function InsightPage({ mode }: { mode: "event" | "insight" }) {
   const { id } = useParams<{ id: string }>();
   const { state } = useLocation();
+  const userId = useAppStore((s) => s.me?.user.id);
   const context = (state as { portfolioInsight?: PortfolioInsightContext } | null)?.portfolioInsight;
-  const portfolio = mode === "event" && context?.eventId === id ? context : undefined;
+  const portfolio = mode === "event" && context?.eventId === id && context?.returnView.userId === userId ? context : undefined;
   return <InsightContent key={`${mode}:${id}:${portfolio?.companyId ?? ""}`} mode={mode} portfolio={portfolio} />;
 }
 
@@ -69,7 +70,7 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
     setReminded(false);
     reset();
   }, [reset]);
-  const { report, error, stageIdx, elapsedSec, isComposing } = useInsightReport(id, mode, resetInteractions, portfolio?.companyId);
+  const { report, error, stageIdx, elapsedSec, isComposing, retry } = useInsightReport(id, mode, resetInteractions, portfolio?.companyId);
   const feedback = useInsightFeedback(report, me);
 
   const targetCompanyId = report?.company_id || portfolio?.companyId || companyId;
@@ -180,6 +181,7 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
       <div className="state state--error" role="alert">
         <h3>Не удалось загрузить разбор</h3>
         <p>{error || "Отчёт не найден"}</p>
+        <button type="button" className="btn btn--primary" onClick={retry}>Повторить</button>
         {!portfolio && <a className="btn btn--ghost" href="#/radar">
           К ленте
         </a>}
@@ -268,15 +270,32 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
     (x) => x.company_id === insight.company.id && x.event_id === insight.event_id
   );
 
-  const handleAddAction = (action: InsightActionItem) =>
+  const handleAddAction = (action: InsightActionItem, due?: string) =>
     addTask({
       company_id: insight.company.id,
       text: action.text,
       owner: (action.owner_role && OWNER[action.owner_role]) || action.owner_role || "",
       priority: action.priority,
+      due,
       event_id: insight.event_id,
       insight_id: insight.id,
     });
+
+  const handleDiscussManager = (action: InsightActionItem) => {
+    openDrawer({
+      kind: "bank_request",
+      title: "Обсудить с менеджером",
+      bankRequest: {
+        kind: "manager",
+        companyId: insight.company.id,
+        eventId: insight.event_id,
+        headline: insight.headline,
+        defaultMessage:
+          `Добрый день! По событию «${unent(event.title)}» хотим обсудить следующий шаг для ${companyName}: ` +
+          `${unent(action.text)}`,
+      },
+    });
+  };
 
   const handleRemindCalendar = async () => {
     if (reminded) return;
@@ -357,6 +376,7 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
         topActionTask={topActionTask}
         addingTask={addingTask}
         onAddTopAction={handleAddAction}
+        onDiscussManager={handleDiscussManager}
       />
 
       {insight.status === "draft" && (

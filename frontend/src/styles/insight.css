@@ -1724,9 +1724,8 @@
 }
 
 
-/* Компактная 2-колоночная шапка Бизнес-радара с встроенными счётчиками внимания */
 .hero--radar {
-  grid-template-columns: minmax(0, 1.85fr) minmax(260px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .hero__head-row {
@@ -1793,13 +1792,6 @@
 .hero__cnt.is-zero {
   opacity: 0.55;
 }
-
-@media (max-width: 900px) {
-  .hero--radar {
-    grid-template-columns: 1fr;
-  }
-}
-
 
 .w__head-line {
   display: flex;
@@ -1890,4 +1882,69 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 12px 15px;
+}
+
+/* Next-step action buttons & colleague message draft on first screen */
+.ins-exec-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ins-exec-card__btn--secondary {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+
+.ins-exec-card__btn--secondary:hover {
+  border-color: var(--alfa, #ef3124);
+  color: var(--alfa, #ef3124);
+}
+
+.ins-exec-card__draft {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-soft, rgba(15, 23, 42, 0.04));
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ins-exec-card__draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ins-exec-card__draft-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ins-exec-card__draft-copy:hover {
+  border-color: var(--alfa, #ef3124);
+  color: var(--alfa, #ef3124);
+}
+
+.ins-exec-card__draft-body {
+  margin: 0;
+  white-space: pre-line;
+  color: var(--ink);
 }

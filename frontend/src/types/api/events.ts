@@ -76,8 +76,18 @@ export interface BusinessSignal {
   impact: string;
 }
 
+export interface RiskExplanation {
+  severity: "high" | "risk";
+  severity_basis: string | null;
+  applicability: "confirmed" | "conditional";
+  applicability_basis: string | null;
+  check: string | null;
+  summary: string;
+}
+
 export interface ScoredEventItem {
   business_signal?: BusinessSignal;
+  risk_explanation?: RiskExplanation;
   priority_risk?: boolean;
   event: EventCard;
   relevance: number;

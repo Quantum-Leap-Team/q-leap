@@ -1,10 +1,9 @@
 import { getRadarFeedView } from "../features/radar/getRadarFeedView";
-import { usePeriodBrief } from "../features/radar/usePeriodBrief";
 import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { api } from "../api/client";
 import type {
   EventCard,
@@ -13,7 +12,6 @@ import type {
   StatusResponse,
 } from "../types/api";
 import {
-  BRIEF_LABEL,
   fmtDate,
   IMPACT,
   PERIOD_GEN,
@@ -22,7 +20,6 @@ import {
 import { useAppStore } from "../store/useAppStore";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
 import { BankStoriesWidget } from "../components/Widgets/BankStoriesWidget";
-import { PeriodBriefPanel } from "../components/Widgets/PeriodBriefPanel";
 import { RadarOptions } from "../features/radar/RadarOptions";
 import { RadarSummary } from "../features/radar/RadarSummary";
 import { EvaluateNewsForm } from "../features/radar/EvaluateNewsForm";
@@ -95,7 +92,6 @@ export const RadarPage: React.FC = () => {
 
   const prefetchedKeys = useRef<Set<string>>(new Set());
   const splitRef = useRef<HTMLDivElement | null>(null);
-  const briefRef = useRef<HTMLDivElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
   const weakSectionRef = useRef<HTMLDivElement | null>(null);
@@ -162,7 +158,7 @@ export const RadarPage: React.FC = () => {
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100&warm_weekly=true`, { signal }
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100`, { signal }
       ),
   });
 
@@ -213,8 +209,6 @@ export const RadarPage: React.FC = () => {
     }
   }, [includeWeak, feed]);
 
-  const { activeBrief, briefLoading, briefError, runBrief } = usePeriodBrief(companyId, role, period, demo);
-
   if (feedLoading || ctxLoading || !feed || !ctx) {
     return (
       <div>
@@ -244,7 +238,7 @@ export const RadarPage: React.FC = () => {
     feed.selection?.weak_total ?? feed.selection?.filtered_weak ?? 0;
   const weakReturned =
     feed.selection?.weak_returned ?? (includeWeak ? weakItems.length : 0);
-  const lead = all[0];
+  const lead = all.find((item) => !item._lowered && item.risk_explanation?.severity === "high") ?? all[0];
   const asOf = status?.news_as_of;
   const lastAt = status?.news_refresh?.last_at;
   const hiddenCount = Object.keys(getHidden(companyId).events).length;
@@ -338,17 +332,6 @@ export const RadarPage: React.FC = () => {
 
       <div className="actions actions--bar">
         <button
-          className="act act--primary"
-          id="briefBtn"
-          type="button"
-          disabled={briefLoading}
-          onClick={() => runBrief(false)}
-        >
-          <FileText size={16} aria-hidden="true" />
-          <span>Сводка за {BRIEF_LABEL[period] || BRIEF_LABEL.month}</span>
-        </button>
-
-        <button
           className="act"
           id="ownToggle"
           type="button"
@@ -385,13 +368,9 @@ export const RadarPage: React.FC = () => {
         c={c}
         period={period}
         all={all}
-        feed={feed}
-        ctx={ctx}
+        risk={feed.risk}
         lead={lead}
         splitRef={splitRef}
-        briefLoading={briefLoading}
-        runBrief={runBrief}
-        briefRef={briefRef}
       />
 
       {<EvaluateNewsForm
@@ -402,36 +381,6 @@ export const RadarPage: React.FC = () => {
         ownSubmitting={ownSubmitting}
         handleEvaluateOwnNews={handleEvaluateOwnNews}
       />}
-
-      <div id="briefBox" ref={briefRef}>
-        {briefLoading && (
-          <div className="panel brief brief--loading">
-            <span className="spinner" /> AI собирает сводку за{" "}
-            {PERIOD_GEN[period]}: отбирает события, ищет позицию банка,
-            проверяет ссылки…
-          </div>
-        )}
-        {briefError && (
-          <div className="state state--error" role="alert">
-            <h3>Не удалось собрать сводку</h3>
-            <p>{briefError}</p>
-            <button
-              className="btn"
-              type="button"
-              onClick={() => runBrief(true)}
-            >
-              Повторить
-            </button>
-          </div>
-        )}
-        {!briefLoading && activeBrief && (
-          <PeriodBriefPanel
-            brief={activeBrief}
-            onRadar
-            onRebuild={() => runBrief(true)}
-          />
-        )}
-      </div>
 
       <RadarFilters
         filterBarRef={filterBarRef}

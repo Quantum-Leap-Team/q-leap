@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import type { Location } from "react-router-dom";
 import type { TaskRecord } from "../../types/api";
 
@@ -19,6 +19,7 @@ export function DesktopNavigation({
   pendingCount,
   startTour,
 }: DesktopNavigationProps) {
+  const homeActive = location.pathname === "/portfolio" || location.pathname === "/home" || location.pathname.startsWith("/home/");
   return (
     <aside className="side" aria-label="Меню">
       <a className="alfa-logo" href="#/home" aria-label="Альфа-Бизнес, главная">
@@ -29,18 +30,17 @@ export function DesktopNavigation({
       </a>
 
       <nav className="side-nav" aria-label="Разделы">
-        <NavLink
+        <Link
           to="/home"
           data-route="home"
-          className={({ isActive }) =>
-            `side-nav__item ${isActive ? "side-nav__item--active" : ""}`
-          }
+          aria-current={homeActive ? "page" : undefined}
+          className={`side-nav__item ${homeActive ? "side-nav__item--active" : ""}`}
         >
           <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
           </svg>
           <span>Главная</span>
-        </NavLink>
+        </Link>
 
         <div className="side-nav__sep" />
 
@@ -52,8 +52,7 @@ export function DesktopNavigation({
               isActive ||
               location.pathname.startsWith("/event/") ||
               location.pathname.startsWith("/insight/") ||
-              location.pathname.startsWith("/brief/") ||
-              location.pathname.startsWith("/portfolio")
+              location.pathname.startsWith("/brief/")
                 ? "side-nav__item--active"
                 : ""
             }`
