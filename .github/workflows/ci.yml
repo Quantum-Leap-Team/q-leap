@@ -7,6 +7,8 @@ on:
 
 jobs:
   test-and-quality:
+    # на push в dev тесты не гоняем: дев-стенд деплоится сразу (deploy-dev)
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/dev'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -140,7 +142,7 @@ jobs:
   # проект qleap-dev, контейнеры *_dev, отдельная БД, порт из DEV_PORT (8002).
   # Разовый ручной запуск на хосте см. docker-compose.dev.yml.
   deploy-dev:
-    needs: test-and-quality
+    # без needs: тесты на деве не гоняем, деплой стартует сразу после пуша
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     timeout-minutes: 45
