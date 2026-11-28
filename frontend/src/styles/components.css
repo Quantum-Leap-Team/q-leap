@@ -365,6 +365,7 @@ textarea::placeholder {
 }
 
 .demo-tag {
+  display: none !important;
   display: inline-flex;
   align-items: center;
   height: 19px;

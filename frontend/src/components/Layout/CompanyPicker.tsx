@@ -357,7 +357,7 @@ export function CompanyPicker() {
                     onClick={() => chooseCompany(x.id)}
                   >
                     <span className="company-item__id">
-                      {x.id} <span className="demo-tag">Демо</span>
+                      {x.id}
                     </span>
                     <span className="company-item__meta">{fmtCompanyMeta(x)}</span>
                   </button>
