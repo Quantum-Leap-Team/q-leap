@@ -1,5 +1,5 @@
-import { ChevronDown, Layers, X } from "lucide-react";
-import { type MouseEvent } from "react";
+import { ArrowUp, ChevronDown, Layers, Sparkles, X } from "lucide-react";
+import { useState, type FormEvent, type MouseEvent } from "react";
 import { track } from "../../api/client";
 import type { ScoredEventItem } from "../../types/api";
 import {
@@ -24,8 +24,6 @@ interface RadarEventCardProps {
   isNew: boolean;
   storyExpanded: boolean;
   onToggleStory: () => void;
-  onAsk: () => void;
-  askOpen: boolean;
   onSelect: (event: MouseEvent, eventId: string) => void;
 }
 
@@ -36,13 +34,14 @@ export function RadarEventCard({
   storyExpanded,
   onToggleStory,
   onSelect,
-  onAsk,
-  askOpen,
 }: RadarEventCardProps) {
   const companyId = useAppStore((state) => state.companyId);
   const hideEvent = useAppStore((state) => state.hideEvent);
   const unhideEvent = useAppStore((state) => state.unhideEvent);
+  const openChat = useAppStore((state) => state.openChat);
   const showToast = useAppStore((state) => state.showToast);
+
+  const [aiQuestion, setAiQuestion] = useState("");
 
   const event = item.event;
   const cls = ["risk", "opportunity", "mixed"].includes(item.impact)
@@ -55,6 +54,17 @@ export function RadarEventCard({
         new Set((event.also_reported_by || []).map((a) => a.source_tag))
       ).join(", ")}`
     : undefined;
+
+  const handleAskAi = (e: FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const trimmed = aiQuestion.trim();
+    const prompt = trimmed
+      ? `По новости «${short(unent(event.title), 100)}»: ${trimmed}`
+      : `Объясни коротко, как новость «${short(unent(event.title), 100)}» повлияет на нашу компанию и что сделать в первую очередь?`;
+    openChat(prompt, true);
+    setAiQuestion("");
+  };
 
   return (
     <article
@@ -108,10 +118,6 @@ export function RadarEventCard({
       <a className="item__title" href={`#/event/${event.id}`}>
         {newsHeadline(item)}
       </a>
-      <button type="button" className="preview__more item__ask"
-        aria-expanded={askOpen} onClick={(e) => { e.stopPropagation(); onAsk(); }}>
-        Уточнить у AI
-      </button>
 
       {item.story &&
         (() => {
@@ -204,6 +210,30 @@ export function RadarEventCard({
         </div>
       </div>
 
+      {/* Точка входа в диалог «Уточнить у AI» сразу под новостью */}
+      <form
+        className="item__ai-ask"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={handleAskAi}
+      >
+        <Sparkles size={13} className="item__ai-ask-ico" aria-hidden="true" />
+        <input
+          type="text"
+          className="item__ai-ask-input"
+          value={aiQuestion}
+          onChange={(e) => setAiQuestion(e.target.value)}
+          placeholder="Уточнить у AI по этой новости…"
+          aria-label="Уточнить у AI по этой новости"
+        />
+        <button
+          type="submit"
+          className="item__ai-ask-btn"
+          title="Спросить у AI-ассистента"
+          aria-label="Спросить у AI"
+        >
+          <ArrowUp size={13} aria-hidden="true" />
+        </button>
+      </form>
     </article>
   );
 }

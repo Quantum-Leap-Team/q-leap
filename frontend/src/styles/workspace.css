@@ -1688,21 +1688,4 @@ td.bad { color: var(--red); font-weight: 600; }
   outline-offset: 2px;
 }
 
-.radar-feed-entry { min-width: 0; }
-.item__ask { margin: 6px 0; }
 .item__priority { color: var(--bad); }
-.radar-ask {
-  padding: 12px;
-  margin: 0 0 6px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  overflow-wrap: anywhere;
-}
-.radar-ask form {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.radar-ask label { flex: 1 1 220px; min-width: 0; }
-.radar-ask input { display: block; width: 100%; margin-top: 4px; }

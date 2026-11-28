@@ -30,7 +30,6 @@ import { RadarFilters } from "../features/radar/RadarFilters";
 import { RadarWeakFeed } from "../features/radar/RadarWeakFeed";
 import { RadarPreview } from "../features/radar/RadarPreview";
 import { RadarEventCard } from "../features/radar/RadarEventCard";
-import { RadarAskForm } from "../features/radar/RadarAskForm";
 import { RadarSetup } from "../features/radar/RadarSetup";
 
 export const RadarPage: React.FC = () => {
@@ -71,7 +70,6 @@ export const RadarPage: React.FC = () => {
   const showToast = useAppStore((s) => s.showToast);
   const setQuickScore = useAppStore((s) => s.setQuickScore);
 
-  const [askEventId, setAskEventId] = useState<string | null>(requestedEvent);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [openFilterMenu, setOpenFilterMenu] = useState<
     "category" | "period" | null
@@ -88,7 +86,6 @@ export const RadarPage: React.FC = () => {
 
   useEffect(() => {
     if (!requestedEvent) return;
-    setAskEventId(requestedEvent);
     setPreviewEventId(requestedEvent);
     setFilter("all");
     setSearch("");
@@ -507,8 +504,8 @@ export const RadarPage: React.FC = () => {
                 {shownItems.map((item) => {
                   const eventId = item.event.id;
                   return (
-                    <div key={eventId} className="radar-feed-entry">
                     <RadarEventCard
+                      key={`${companyId}:${role}:${eventId}`}
                       item={item}
                       selected={previewEventId === eventId}
                       isNew={isNew(item)}
@@ -518,13 +515,7 @@ export const RadarPage: React.FC = () => {
                         [eventId]: !previous[eventId],
                       }))}
                       onSelect={handleCardClick}
-                      onAsk={() => setAskEventId(askEventId === eventId ? null : eventId)}
-                      askOpen={askEventId === eventId}
                     />
-                    {askEventId === eventId && (
-                      <RadarAskForm key={`${companyId}:${role}:${eventId}`} item={item} focus />
-                    )}
-                    </div>
                   );
                 })}
               </div>

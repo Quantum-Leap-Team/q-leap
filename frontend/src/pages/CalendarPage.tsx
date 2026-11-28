@@ -373,11 +373,21 @@ export const CalendarPage: React.FC = () => {
           </button>
         )}
         {nextUpcoming && (
-          <button type="button" className="btn btn--ghost btn--small" onClick={() =>
-            openChat(`Что важно учесть нашей компании к ${fmtDay(nextUpcoming.date)} по событию «${unent(nextUpcoming.title)}»?`, true)
-          }>
+          <button
+            type="button"
+            className="btn btn--ghost btn--small"
+            onClick={() =>
+              openChat(
+                `Что нужно подготовить компании к дате ${nextUpcoming.date} по событию «${short(
+                  unent(nextUpcoming.title),
+                  90
+                )}»?`,
+                true
+              )
+            }
+          >
             <Sparkles size={14} aria-hidden="true" />
-            Подготовиться с AI
+            <span>Уточнить у AI</span>
           </button>
         )}
       </section>
