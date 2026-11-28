@@ -53,37 +53,3 @@
   font-size: 11px;
   color: rgba(255, 255, 255, 0.55);
 }
-
-/* Тултип, открывающийся вниз (для значка AI в шапке карточки) */
-.tooltipBoxDown {
-  bottom: auto;
-  top: calc(100% + 8px);
-  left: 0;
-  transform: none;
-}
-
-/* Буква «AI» в шапке карточки: наведение — краткое объяснение подбора */
-.aiBadge {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 18px;
-  padding: 0 5px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: transparent;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: var(--ink-3);
-  cursor: help;
-  user-select: none;
-}
-
-.aiBadge:hover,
-.aiBadge:focus-visible,
-.aiBadge[aria-expanded="true"] {
-  color: var(--ink);
-  border-color: var(--ink-3);
-}

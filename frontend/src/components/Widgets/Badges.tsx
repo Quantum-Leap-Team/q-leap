@@ -1,9 +1,8 @@
 import React, { useState } from "react";
 import { Info } from "lucide-react";
 import { Status } from "@alfalab/core-components/status";
-import type { EvidenceRecord, EventCard, ModelImportance } from "../../types/api";
+import type { EvidenceRecord, EventCard } from "../../types/api";
 import {
-  MODEL_LEVEL,
   bestSentence,
   fmtDay,
   getUpcomingEffectiveDate,
@@ -108,64 +107,6 @@ export const EffectiveDateTag: React.FC<{ event: Partial<EventCard> }> = ({
         ? "сегодня"
         : `через ${days} ${plural(days, "день", "дня", "дней")}`}
     </a>
-  );
-};
-
-export const AiHoverBadge: React.FC<{
-  whyText?: string;
-  modelImportance?: ModelImportance | null;
-}> = ({ whyText = "", modelImportance }) => {
-  const [open, setOpen] = useState(false);
-  const level = modelImportance
-    ? MODEL_LEVEL[modelImportance.level] || modelImportance.level
-    : null;
-  return (
-    <span
-      className={styles.aiBadge}
-      tabIndex={0}
-      role="button"
-      aria-expanded={open}
-      aria-label="Почему эта новость в вашей ленте"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
-      onClick={(e) => {
-        // не даём клику всплыть в карточку (иначе откроется превью)
-        e.stopPropagation();
-        // detail === 0 — синтетический клик с клавиатуры, его обрабатывает onKeyDown
-        if (e.detail > 0) setOpen((v) => !v);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpen((v) => !v);
-        }
-      }}
-    >
-      AI
-      {open && (whyText || level) && (
-        <span
-          className={`${styles.tooltipBox} ${styles.tooltipBoxDown}`}
-          role="tooltip"
-        >
-          <span className={styles.tooltipTitle}>Почему это в вашей ленте</span>
-          {whyText && <span className={styles.tooltipQuote}>{whyText}</span>}
-          {level && (
-            <span className={styles.tooltipQuote}>
-              Важность по оценке модели: {level}
-              {modelImportance?.reason
-                ? ` — ${short(modelImportance.reason, 140)}`
-                : ""}
-            </span>
-          )}
-          <span className={styles.tooltipHint}>
-            Вывод ИИ, не официальная позиция банка
-          </span>
-        </span>
-      )}
-    </span>
   );
 };
 

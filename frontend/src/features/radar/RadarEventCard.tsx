@@ -9,11 +9,9 @@ import {
   plural,
   short,
   unent,
-  whyLine,
 } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
 import {
-  AiHoverBadge,
   EffectiveDateTag,
   ImpactTag,
 } from "../../components/Widgets/Badges";
@@ -71,7 +69,7 @@ export function RadarEventCard({
       className={`item item--${cls}${selected ? " is-selected" : ""}`}
       onClick={(click) => onSelect(click, event.id)}
     >
-      {/* Верхняя полоса: главный статус + дата вступления + AI-бейдж и скрытие */}
+      {/* Верхняя полоса: главный статус + дата вступления и скрытие */}
       <div className="item__top">
         <ImpactTag impact={item.impact} />
         {item.priority_risk && <strong className="item__priority">Приоритетный риск</strong>}
@@ -84,10 +82,6 @@ export function RadarEventCard({
         )}
         <span className="item__right">
           <span className="item__date-muted">{fmtDate(event.published)}</span>
-          <AiHoverBadge
-            whyText={whyLine(item)}
-            modelImportance={item.model_importance}
-          />
           <button
             type="button"
             className="hide-btn"
