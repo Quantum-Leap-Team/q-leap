@@ -3,9 +3,9 @@ import { useState, type FormEvent, type MouseEvent } from "react";
 import { track } from "../../api/client";
 import type { ScoredEventItem } from "../../types/api";
 import {
-  businessInsightLine,
   fmtDate,
   getTrustLevel,
+  newsHeadline,
   plural,
   short,
   unent,
@@ -54,19 +54,6 @@ export function RadarEventCard({
         new Set((event.also_reported_by || []).map((a) => a.source_tag))
       ).join(", ")}`
     : undefined;
-
-  // Выделяем скрытую / неочевидную связь (контрагенты, холдинг, ВЭД), которую сложно заметить вручную
-  const hiddenReason = (item.reasons || []).find((r) => {
-    const t = `${r.type || ""} ${r.channel_kind || ""} ${r.text || ""}`.toLowerCase();
-    return (
-      t.includes("контрагент") ||
-      t.includes("поставщик") ||
-      t.includes("покупател") ||
-      t.includes("групп") ||
-      t.includes("холдинг") ||
-      t.includes("фтс")
-    );
-  });
 
   const handleAskAi = (e: FormEvent) => {
     e.preventDefault();
@@ -127,18 +114,9 @@ export function RadarEventCard({
         </div>
       )}
 
-      {/* Главный чёрный жирный заголовок — это сразу бизнес-инсайт для компании/контрагентов */}
       <a className="item__title" href={`#/event/${event.id}`}>
-        {businessInsightLine(item)}
+        {newsHeadline(item)}
       </a>
-
-      {/* Сама новость-повод — тихим подзаголовком на втором уровне */}
-      <div className="item__trigger">
-        <span className="item__trigger-label">
-          {hiddenReason ? "Скрытая связь · повод: " : "Повод: "}
-        </span>
-        <span>{unent(event.title)}</span>
-      </div>
 
       {item.story &&
         (() => {

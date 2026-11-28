@@ -109,3 +109,27 @@ class BusinessSignalTests(unittest.TestCase):
         self.assertIn("ai_headline", items[1])
         cached.assert_called_once_with("", general["id"])
         self.assertNotIn(NOTICE["title"], llm.json_call.call_args.args[1])
+
+    def test_generated_headlines_fall_back_when_batch_or_existing_titles_repeat(self):
+        shared = "Рост издержек давит на маржу"
+        raw = [
+            {"event": {"id": "a", "title": "Инфляция в октябре ускорилась до 6,87%"}},
+            {"event": {"id": "b", "title": "Годовая инфляция в России ускорилась до 7,17%"}},
+            {"event": {"id": "c", "title": "Правила маркировки обуви изменились"}},
+            {"event": {"id": "d", "title": "Правила маркировки шин изменились"}},
+            {"event": {"id": "e", "title": "Изменился порядок расчёта пошлин"}},
+        ]
+        generated = {
+            "a": shared,
+            "b": "РОСТ ИЗДЕРЖЕК — давит на маржу.",
+            "c": raw[3]["event"]["title"],
+            "e": "Новый расчёт пошлин влияет на закупки",
+        }
+        with (
+            patch.object(headline, "headlines_enabled", return_value=True),
+            patch.object(headline.triage_store, "headline_for", side_effect=lambda _, event_id: generated.get(event_id)),
+        ):
+            items, _ = headline.apply_headlines(context(), raw, llm=Mock(available=False))
+
+        self.assertEqual(items[:4], raw[:4])
+        self.assertEqual(items[4]["ai_headline"], generated["e"])

@@ -7,8 +7,8 @@ import { api } from "../api/client";
 import type { FeedResponse } from "../types/api";
 import {
   BRIEF_LABEL,
-  businessInsightLine,
   fmtDate,
+  newsHeadline,
   PERIOD_GEN,
   plural,
   short,
@@ -86,6 +86,7 @@ export const HomePage: React.FC = () => {
     return (b.relevance || 0) - (a.relevance || 0);
   });
   const top = items[0];
+  const otherEvents = items.filter((item) => item.event.id !== top?.event.id).slice(0, 5);
 
   return (
     <div>
@@ -214,19 +215,18 @@ export const HomePage: React.FC = () => {
               ›
             </a>
           </div>
-          {items.length > 0 ? (
+          {otherEvents.length > 0 ? (
             <ul className="w__list">
-              {items.slice(0, 5).map((x) => (
+              {otherEvents.map((x) => (
                 <li key={x.event.id} className="w__ev-row">
                   <div className="w__head-line">
                     <ImpactTag impact={x.impact} />
                     <a className="w__title" href={`#/event/${x.event.id}`}>
-                      {short(businessInsightLine(x), 110)}
+                      {newsHeadline(x)}
                     </a>
                   </div>
                   <div className="w__meta">
                     <span className="w__trigger-sub">
-                      {short(unent(x.event.title), 78)} ·{" "}
                       {x.event.is_synthetic
                         ? "Демо"
                         : x.event.source_tag || ""}
@@ -251,7 +251,7 @@ export const HomePage: React.FC = () => {
             </ul>
           ) : (
             <div className="state">
-              <h3>За {PERIOD_GEN[period]} значимых событий нет</h3>
+              <h3>{top ? "Других значимых событий нет" : `За ${PERIOD_GEN[period]} значимых событий нет`}</h3>
               <p>Расширьте период, чтобы увидеть более ранние события.</p>
               <button
                 className="btn"

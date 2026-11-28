@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+from collections import Counter
+from html import unescape
 from typing import Optional
 
 from ..core import triage_store
@@ -70,7 +73,7 @@ def apply_headlines(
 
     Готовые заголовки читаются из кеша; недостающие для топа догенеряются одним
     батч-вызовом fast-модели. pending=True — часть топа ещё без LLM-заголовка
-    (нет ключа, сбой шлюза): фронт покажет шаблонный вариант из полей ядра.
+    (нет ключа, сбой шлюза): фронт покажет исходный заголовок новости.
     """
     if not items or not headlines_enabled():
         return items, False
@@ -126,9 +129,34 @@ def apply_headlines(
         if missing and any(item["event"]["id"] not in cached for item in missing):
             headlines_pending = True
 
-    out: list[dict] = []
+    return _attach_unique_headlines(items, cached), headlines_pending
+
+
+def _headline_key(text: str) -> str:
+    """Ignore typography differences when comparing two headings."""
+    words = re.findall(r"\w+", unescape(text).casefold().replace("ё", "е"))
+    return " ".join(words)
+
+
+def _attach_unique_headlines(items: list[dict], cached: dict[str, str]) -> list[dict]:
+    # An AI rewrite must not collide with another rewrite or another event's facts.
+    sources = Counter()
+    candidates = Counter()
     for item in items:
-        ev_id = item["event"]["id"]
-        text = cached.get(ev_id)
-        out.append({**item, "ai_headline": text} if text else item)
-    return out, headlines_pending
+        event = item["event"]
+        signal = (item.get("business_signal") or {}).get("headline")
+        sources[_headline_key(signal or event.get("title") or "")] += 1
+        if text := cached.get(event["id"]):
+            candidates[_headline_key(text)] += 1
+
+    out = []
+    for item in items:
+        event = item["event"]
+        text = cached.get(event["id"])
+        if text:
+            key = _headline_key(text)
+            own_title = _headline_key(event.get("title") or "")
+            if key and candidates[key] == 1 and sources[key] <= int(key == own_title):
+                item = {**item, "ai_headline": text}
+        out.append(item)
+    return out
