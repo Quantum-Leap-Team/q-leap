@@ -1,0 +1,46 @@
+.overview { margin-bottom: 18px; }
+.header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.header h2 { margin: 0; font-size: 14px; }
+.period { display: inline-flex; flex-shrink: 0; padding: 3px; background: var(--fill); border: 1px solid var(--line); border-radius: 9px; }
+.period button { border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink-2); padding: 5px 9px; font: inherit; font-size: 13px; cursor: pointer; }
+.period button[aria-pressed="true"] { background: var(--surface); color: var(--ink); border-color: var(--line); font-weight: 650; }
+.period button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.decision { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 20px; background: var(--blue-tint); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; }
+.decisionCopy { min-width: 0; }
+.decision h2 { display: flex; align-items: center; gap: 7px; margin: 0 0 5px; color: var(--ink-2); font-size: 12px; font-weight: 600; }
+.decisionTitle { display: block; color: inherit; text-decoration: none; font-size: clamp(15px, 2.2vw, 20px); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.decisionTitle:hover { text-decoration: underline; }
+.decisionCopy p { margin: 5px 0 0; color: var(--ink-2); font-size: 13px; line-height: 1.35; }
+.decisionAction { display: grid; justify-items: end; gap: 7px; flex-shrink: 0; }
+.decisionAction time { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.decisionAction a { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; background: var(--surface); color: var(--ink); border: 1px solid var(--line); padding: 7px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; text-decoration: none; }
+.decisionAction a:hover { background: var(--fill); }
+.inbox { margin-top: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.group + .group { border-top: 1px solid var(--line); }
+.group h2 { margin: 0; font-size: 14px; }
+.group h2 button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; background: transparent; border: 0; padding: 10px 16px; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.group h2 button:hover { text-decoration: underline; }
+.groupArrow { margin-left: auto; color: var(--ink-2); }
+.risk { color: var(--red); }
+.opportunity { color: var(--green); }
+.group ul { list-style: none; margin: 0; padding: 0; }
+.signal { border-top: 1px solid var(--line); }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 9px 16px; color: var(--ink); text-decoration: none; }
+.row:hover { background: var(--fill); }
+.rowCopy { min-width: 0; display: grid; gap: 4px; }
+.title { font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+.context { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; }
+.meta, .next { color: var(--ink-2); font-size: 12px; line-height: 1.35; }
+.meta { font-weight: 600; background: var(--fill); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.rowEnd { display: flex; gap: 10px; align-items: center; flex-shrink: 0; color: var(--ink-2); }
+.date { border-radius: 6px; background: var(--fill); padding: 4px 6px; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.empty { margin: 0; padding: 0 16px 10px; color: var(--ink-2); font-size: 13px; }
+.inbox > button { margin: 8px 16px 12px; }
+.row:focus-visible, .group button:focus-visible, .decisionAction a:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+@media (max-width: 570px) {
+  .decision { align-items: flex-start; flex-direction: column; padding: 13px; gap: 10px; }
+  .decisionAction { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .row, .group h2 button { padding-inline: 11px; }
+  .rowEnd { gap: 3px; }
+  .rowEnd svg { width: 12px; }
+}

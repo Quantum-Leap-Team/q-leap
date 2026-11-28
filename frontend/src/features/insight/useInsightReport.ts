@@ -16,7 +16,8 @@ type InsightRouteMode = "event" | "insight";
 export function useInsightReport(
   id: string | undefined,
   mode: InsightRouteMode,
-  resetInteractions: () => void
+  resetInteractions: () => void,
+  scopedCompanyId?: string
 ) {
   const showToast = useAppStore((state) => state.showToast);
 
@@ -49,7 +50,8 @@ export function useInsightReport(
     if (!id) return;
     // Capture the profile for this route without regenerating when the report
     // selects a different company in the global switcher.
-    const { companyId, role, setCompanyId, addPendingInsight } = useAppStore.getState();
+    const { companyId: activeCompanyId, role, setCompanyId, addPendingInsight } = useAppStore.getState();
+    const companyId = scopedCompanyId ?? activeCompanyId;
     let active = true;
     setLoading(true);
     setError("");
@@ -64,8 +66,8 @@ export function useInsightReport(
             method: "POST",
             body: { company_id: companyId, event_id: id, role },
           });
-          if (active) {
-            window.history.replaceState(null, "", `#/insight/${res.id}`);
+          if (active && !scopedCompanyId) {
+            window.history.replaceState(window.history.state, "", `#/insight/${res.id}`);
           }
         } else {
           res = await api<InsightReport>(`/api/v2/insights/${encodeURIComponent(id)}`);
@@ -76,7 +78,7 @@ export function useInsightReport(
           }
           return;
         }
-        if (res.company_id && res.company_id !== companyId) {
+        if (!scopedCompanyId && res.company_id && res.company_id !== companyId) {
           setCompanyId(res.company_id);
         }
         setReport(res);
@@ -93,17 +95,19 @@ export function useInsightReport(
     return () => {
       active = false;
     };
-  }, [id, mode, resetInteractions]);
+  }, [id, mode, resetInteractions, scopedCompanyId]);
 
   // Poll draft insight until ready
   useEffect(() => {
     if (!report || report.status !== "draft") return;
+    let active = true;
     let cleanupVisibility: (() => void) | undefined;
     const timer = setTimeout(async () => {
       try {
         const d = await api<InsightReport>(
           `/api/v2/insights/${encodeURIComponent(report.id)}`
         );
+        if (!active) return;
         if (d.status !== "draft") {
           setReport(d);
           if (document.hidden) {
@@ -129,10 +133,11 @@ export function useInsightReport(
         }
       } catch {
         // Повторный опрос через 1.8 с при кратковременном обрыве сети
-        setReport((prev) => (prev ? { ...prev } : prev));
+        if (active) setReport((prev) => (prev ? { ...prev } : prev));
       }
     }, 1800);
     return () => {
+      active = false;
       clearTimeout(timer);
       cleanupVisibility?.();
     };

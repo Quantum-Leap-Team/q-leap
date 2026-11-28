@@ -455,7 +455,8 @@ def portfolio_feed(
             g["companies"].append({"id": c["id"], "label": summary[-1]["label"], "role": role,
                                    "relevance": x["relevance"], "relevance_tier": x["relevance_tier"],
                                    "feedback_factor": x["score_breakdown"]["feedback_factor"],
-                                   "impact": x["impact"]})
+                                   "impact": x["impact"],
+                                   "why": next((r["text"] for r in x["reasons"] if r["type"] != "feedback"), None)})
     items = []
     for g in by_event.values():
         cs = sorted(g["companies"], key=lambda z: (-z["relevance"], -z["feedback_factor"]))

@@ -11,7 +11,7 @@ import { useCallback } from "react";
 import { useCompanyContext } from "../api/companyContext";
 import { useAddTask } from "../features/actions/useAddTask";
 import React, { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { InsightActionItem, InsightClaim } from "../types/api";
@@ -30,9 +30,18 @@ import { InsightSources } from "../features/insight/InsightSources";
 import { InsightCounterparties } from "../features/insight/InsightCounterparties";
 import { InsightRelatedEvents } from "../features/insight/InsightRelatedEvents";
 
-export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
-  mode,
-}) => {
+import { PortfolioInsightNav } from "../features/insight/PortfolioInsightNav";
+import type { PortfolioInsightContext } from "../features/portfolio/portfolioNavigation";
+
+export function InsightPage({ mode }: { mode: "event" | "insight" }) {
+  const { id } = useParams<{ id: string }>();
+  const { state } = useLocation();
+  const context = (state as { portfolioInsight?: PortfolioInsightContext } | null)?.portfolioInsight;
+  const portfolio = mode === "event" && context?.eventId === id ? context : undefined;
+  return <InsightContent key={`${mode}:${id}:${portfolio?.companyId ?? ""}`} mode={mode} portfolio={portfolio} />;
+}
+
+const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: PortfolioInsightContext }> = ({ mode, portfolio }) => {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const { addTask, addingTask } = useAddTask();
@@ -55,10 +64,10 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     setReminded(false);
     reset();
   }, [reset]);
-  const { report, error, stageIdx, elapsedSec, isComposing } = useInsightReport(id, mode, resetInteractions);
+  const { report, error, stageIdx, elapsedSec, isComposing } = useInsightReport(id, mode, resetInteractions, portfolio?.companyId);
   const feedback = useInsightFeedback(report, me);
 
-  const targetCompanyId = report?.company_id || companyId;
+  const targetCompanyId = report?.company_id || portfolio?.companyId || companyId;
 
   const { data: companyContext } = useCompanyContext(targetCompanyId, role);
 
@@ -72,11 +81,11 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     const progressPct = Math.min(94, Math.round(((stageIdx + 1) / STAGES.length) * 90));
     return (
       <div className="ins-page" aria-busy="true">
-        <div className="ins-topbar no-print">
+        {portfolio ? <PortfolioInsightNav context={portfolio} /> : <div className="ins-topbar no-print">
           <a className="back" href="#/radar">
             ← Бизнес-радар
           </a>
-        </div>
+        </div>}
 
         {titleText && (
           <header className="ins-doc-head">
@@ -161,13 +170,16 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
 
   if (error || !report) {
     return (
+      <>
+      {portfolio && <PortfolioInsightNav context={portfolio} />}
       <div className="state state--error" role="alert">
         <h3>Не удалось загрузить разбор</h3>
         <p>{error || "Отчёт не найден"}</p>
-        <a className="btn btn--ghost" href="#/radar">
+        {!portfolio && <a className="btn btn--ghost" href="#/radar">
           К ленте
-        </a>
+        </a>}
       </div>
+      </>
     );
   }
 
@@ -317,11 +329,11 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
   return (
     <div className="ins-page">
       {/* Чистая навигация назад */}
-      <div className="ins-topbar no-print">
+      {portfolio ? <PortfolioInsightNav context={portfolio} /> : <div className="ins-topbar no-print">
         <a className="back" href="#/radar">
           ← Бизнес-радар
         </a>
-      </div>
+      </div>}
 
       {/* Шапка документа (Executive Summary) */}
       <InsightHeader

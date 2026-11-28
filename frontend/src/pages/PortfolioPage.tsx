@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useLayoutEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { PortfolioMatrixResponse, PortfolioResponse } from "../types/api";
@@ -17,9 +17,13 @@ import { useAppStore } from "../store/useAppStore";
 import { ImpactTag } from "../components/Widgets/Badges";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
 import { PortfolioRiskMatrix } from "../features/portfolio/PortfolioRiskMatrix";
+import type { PortfolioInsightContext, PortfolioView } from "../features/portfolio/portfolioNavigation";
 
 export const PortfolioPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnView = (location.state as { portfolioReturn?: PortfolioView } | null)?.portfolioReturn;
+  const restoredEntry = useRef<string | null>(null);
   const me = useAppStore((s) => s.me);
   const role = useAppStore((s) => s.role);
   const period = useAppStore((s) => s.period);
@@ -30,7 +34,14 @@ export const PortfolioPage: React.FC = () => {
   const setCompanyId = useAppStore((s) => s.setCompanyId);
 
   const effectivePeriod = period === "hour" ? "day" : period;
-  const [matrixMode, setMatrixMode] = useState<"factors" | "events">("factors");
+  const [matrixMode, setMatrixMode] = useState<"factors" | "events">(returnView?.matrixMode ?? "factors");
+
+  useLayoutEffect(() => {
+    if (!returnView) return;
+    setPeriod(returnView.period);
+    setPfFilter(returnView.filter);
+    setMatrixMode(returnView.matrixMode);
+  }, [location.key, returnView, setPeriod, setPfFilter]);
 
   const { data: d, isLoading } = useQuery({
     queryKey: ["portfolio", effectivePeriod, role, demo],
@@ -42,7 +53,7 @@ export const PortfolioPage: React.FC = () => {
       ),
   });
 
-  const { data: matrix } = useQuery({
+  const { data: matrix, isPending: matrixPending } = useQuery({
     queryKey: ["portfolio-matrix", effectivePeriod, role, demo],
     queryFn: () =>
       api<PortfolioMatrixResponse>(
@@ -51,6 +62,13 @@ export const PortfolioPage: React.FC = () => {
         )}&demo=${demo}&max_events=6&max_factors=6`
       ),
   });
+
+  useLayoutEffect(() => {
+    if (!returnView || !d || matrixPending || period !== returnView.period || pfFilter !== returnView.filter ||
+        restoredEntry.current === location.key) return;
+    window.scrollTo({ top: returnView.scrollY, behavior: "instant" });
+    restoredEntry.current = location.key;
+  }, [d, location.key, matrixPending, period, pfFilter, returnView]);
 
   if (isLoading || !d) {
     return (
@@ -74,9 +92,31 @@ export const PortfolioPage: React.FC = () => {
   const totalRisks = d.items.filter(isRisk).length;
 
   const goCompany = (cid: string, evId?: string) => {
+    if (evId) {
+      const signal = d.items.find((item) => item.event.id === evId);
+      const matrixEvent = matrix?.events.find((event) => event.id === evId);
+      const matrixHits = (matrix?.companies || []).flatMap((company) => {
+        const cell = matrix?.event_cells[company.id]?.[evId];
+        return cell ? [{ id: company.id, label: company.label,
+          relevance: cell.relevance, impact: cell.impact, why: cell.why }] : [];
+      });
+      const companies: PortfolioInsightContext["companies"] = signal?.companies.map((company) => ({
+        ...company, why: company.why || matrixHits.find((hit) => hit.id === company.id)?.why,
+      })) ?? matrixHits.filter((company) => company.relevance >= 20 || company.id === cid);
+      if (!companies.some((company) => company.id === cid)) {
+        companies.push({ id: cid, label: d.companies.find((company) => company.id === cid)?.label || cid,
+          relevance: 0, impact: "" });
+      }
+      const portfolioInsight: PortfolioInsightContext = {
+        eventId: evId, companyId: cid, eventTitle: signal?.event.title || matrixEvent?.title || "Сигнал",
+        companies, returnView: { period, filter: pfFilter, matrixMode, scrollY: window.scrollY },
+      };
+      navigate(`/event/${encodeURIComponent(evId)}`, { state: { portfolioInsight } });
+      window.scrollTo({ top: 0, behavior: "instant" });
+      return;
+    }
     setCompanyId(cid);
-    if (evId) navigate(`/event/${evId}`);
-    else navigate("/radar");
+    navigate("/radar");
   };
 
   return (
