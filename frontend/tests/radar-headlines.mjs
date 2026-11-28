@@ -30,4 +30,13 @@ const rate = {
 assert.equal(newsHeadline(rate),
   'Ключевая ставка изменилась 1 декабря — в профиле подтверждён кредит с плавающей ставкой');
 
+const grounded = {
+  ...rate,
+  ai_headline: 'Ставка повлияет на бизнес',
+  business_signal: { headline: '1 декабря меняются платежи по кредитам с плавающей ставкой' },
+};
+assert.equal(newsHeadline(grounded), grounded.business_signal.headline);
+assert.equal(newsHeadline({ ...october, ai_headline: 'В октябре инфляция выросла до 6,87%' }),
+  'В октябре инфляция выросла до 6,87%');
+
 console.log('PASS: headlines keep the event, date and company evidence without generic duplicates');

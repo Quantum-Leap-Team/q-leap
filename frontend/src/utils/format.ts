@@ -292,6 +292,9 @@ export function morningVerdict(
 }
 
 export function newsHeadline(item: ScoredEventItem): string {
+  const contextual = unent(item.business_signal?.headline).trim() || unent(item.ai_headline).trim();
+  if (contextual) return contextual;
+
   const title = unent(item.event.title).trim();
   const reason = item.reasons?.find(
     (r) => r.type === "factor" && r.channel_kind === "user_profile" &&

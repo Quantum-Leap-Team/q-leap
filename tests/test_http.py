@@ -49,9 +49,15 @@ class HttpApiTests(unittest.TestCase):
     def test_feed_has_ranked_items_and_risk(self):
         d = self.get("/feed", params={"company_id": self.uid, "limit": 10, "period": "month"}).json()
         self.assertIn("risk", d)
-        rel = [x["relevance"] for x in d["items"]]
-        self.assertTrue(rel)
-        self.assertEqual(rel[0], max(rel))  # дальше лента разнообразится по темам — строгого убывания нет
+        items = d["items"]
+        self.assertTrue(items)
+        prio = [x for x in items if x.get("priority_risk")]
+        rest = [x for x in items if not x.get("priority_risk")]
+        self.assertEqual(items, prio + rest)  # подтверждённые значимые риски стоят первыми
+        if prio:
+            self.assertEqual(prio[0]["relevance"], max(x["relevance"] for x in prio))
+        if rest:
+            self.assertEqual(rest[0]["relevance"], max(x["relevance"] for x in rest))
 
     def test_insight_draft_comes_back_with_six_blocks(self):
         ev = self.get("/feed", params={"company_id": self.uid, "limit": 1, "period": "month"}).json()["items"][0]["event"]

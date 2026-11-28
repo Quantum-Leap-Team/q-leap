@@ -30,6 +30,7 @@ TOPICS_FILE = DIR / "topics.json"
 IMPORTANCE_FILE = DIR / "importance.json"
 DEDUP_FILE = DIR / "dedup_pairs.json"
 RERANK_FILE = DIR / "rerank.json"
+HEADLINES_FILE = DIR / "headlines.json"
 NOT_BUSINESS = "not_business"
 LLM_TOPIC_STRENGTH = 0.55  # фактор, подтверждённый Stage 1 LLM
 MAX_TRIAGE_CACHE = 4000
@@ -39,7 +40,9 @@ SINGLE_COMPANY_MACRO_DROP = frozenset({
 NOISY_RULE_FACTORS = frozenset({"bond_market", "metals", "budget", "agri", "labor", "consumer_demand"})
 
 _lock = threading.Lock()
-_mem: dict[str, Optional[OrderedDict]] = {"topics": None, "importance": None, "dedup": None, "rerank": None}
+_mem: dict[str, Optional[OrderedDict]] = {
+    "topics": None, "importance": None, "dedup": None, "rerank": None, "headlines": None,
+}
 
 
 def _load(name: str, path: Path) -> OrderedDict:
@@ -160,7 +163,17 @@ def save_rerank(cache_key: str, result: dict) -> None:
     _save("rerank", RERANK_FILE, {cache_key: result})
 
 
+# ---------------------------------------------------------------- бизнес-заголовок ленты (LLM)
+def headline_for(company_id: str, event_id: str) -> Optional[str]:
+    return _load("headlines", HEADLINES_FILE).get(f"{company_id}|{event_id}")
+
+
+def save_headlines(company_id: str, results: dict[str, str]) -> None:
+    """Сохранить LLM-заголовки пары «компания — новость» (чекпоинт: инсайт в заголовке)."""
+    _save("headlines", HEADLINES_FILE, {f"{company_id}|{k}": v for k, v in results.items()})
+
+
 def reset_memory() -> None:
     """Перечитать файлы при следующем обращении (тесты, смена RUNTIME_DIR)."""
     with _lock:
-        _mem.update(topics=None, importance=None, dedup=None, rerank=None)
+        _mem.update(topics=None, importance=None, dedup=None, rerank=None, headlines=None)

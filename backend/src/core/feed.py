@@ -10,6 +10,7 @@ import time
 from collections import Counter, OrderedDict
 from typing import Optional
 
+from .business_signals import business_signal, priority_risk_order
 from .context import build_context
 from .dedup import WINDOW_H, facts_conflict
 from .events import parse_date
@@ -176,7 +177,8 @@ def _attach_living_stories(selected: list[dict], max_timeline: int = 5) -> tuple
                 lead_index, head = next(
                     ((idx, item) for idx, item in group
                      if str(item["event"].get("source") or "").startswith("cbr")
-                     and _CBR_DECISION.search(item["event"].get("title", ""))),
+                     and _CBR_DECISION.search(item["event"].get("title", ""))
+                     and bool(item.get("priority_risk")) == bool(head.get("priority_risk"))),
                     (i, head),
                 )
                 tok_i = meta[lead_index][2]
@@ -290,8 +292,18 @@ def company_feed(
             else:
                 weak_selected.append(x)
             continue
+        signal = business_signal(ctx, x, now.date())
+        if signal:
+            x["business_signal"] = signal
+            x["priority_risk"] = (
+                x["relevance"] >= STRONG_RELEVANCE
+                and x["impact"] in {"risk", "mixed"}
+                and signal["impact"] == "risk"
+                and signal["applicability"] == "confirmed"
+            )
         selected.append(x)
 
+    selected.sort(key=lambda item: not item.get("priority_risk"))
     stories_merged = 0
     if collapse_stories:
         selected, stories_merged = _attach_living_stories(selected)
@@ -322,9 +334,18 @@ def company_feed(
         selected = apply_ltr(selected)
         stage4_ltr = any("ltr_score" in x for x in selected[:5])
 
-    selected = diversify(selected)
+    priority_risks = sorted((item for item in selected if item.get("priority_risk")), key=priority_risk_order)
+    other_events = diversify([item for item in selected if not item.get("priority_risk")])
+    selected = priority_risks + other_events
     for i, item in enumerate(selected, 1):
         item["rank"] = i
+
+    # Чекпоинт жюри: бизнес-инсайт в заголовке карточки (LLM, топ-15; без ключа —
+    # детерминированная склейка полей ядра). Подробности — на странице разбора.
+    headlines_pending = False
+    if selected:
+        from ..agent.headline import apply_headlines
+        selected, headlines_pending = apply_headlines(ctx, selected)
 
     src = Counter(x["event"].get("source_tag") or "—" for x in selected)
     top = selected[:limit]
@@ -356,6 +377,7 @@ def company_feed(
             "stories_merged": stories_merged,
             "stage3_reranked": stage3_reranked,
             "stage4_ltr": stage4_ltr,
+            "headlines_pending": headlines_pending,
             "feedback_samples": int((feedback_prefs or {}).get("samples") or 0),
         },
         "summary": {

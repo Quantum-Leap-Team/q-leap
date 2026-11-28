@@ -98,10 +98,20 @@ def answer_insight_question(insight: dict, question: str, llm: Optional[AgentLLM
                 "answer": data["answer"],
                 "origin": "bank" if data.get("bank_based") else "ai",
                 "evidence": ids,
+                "answer_sources": {k: evidence_view[k] for k in ids},
                 "intent": "free",
                 "cost_rub": meta.get("cost_rub_est"),
                 "injection_flag": flagged,
             }
+
+    if re.search(r"для компании|для бизнеса|риск|что измен|что делать|какой срок|что значит", ql):
+        signal = insight.get("business_signal")
+        claims = (insight.get("why_it_matters") or []) + (insight.get("consequences", {}).get("risks") or [])
+        supported = [claim for claim in claims if any(key in evidence_view for key in claim.get("evidence", []))]
+        if signal or supported:
+            lines = [signal["headline"], signal["basis"]] if signal else [supported[0]["text"]]
+            ids = [key for key in (supported[0].get("evidence", []) if supported else []) if key in evidence_view]
+            return {"answer": "\n".join(lines), "origin": "ai", "evidence": ids, "intent": "business_impact"}
 
     # Детерминированный ответ: лучшие фрагменты аналитики банка.
     if extra:
@@ -111,6 +121,7 @@ def answer_insight_question(insight: dict, question: str, llm: Optional[AgentLLM
             "answer": f"По аналитике Альфа-Банка («{b['title']}», {b['date']}): {quote}",
             "origin": "bank",
             "evidence": ["Q1"],
+            "answer_sources": {"Q1": evidence_view["Q1"]},
             "intent": "search",
             "injection_flag": flagged,
         }

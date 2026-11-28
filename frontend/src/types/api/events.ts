@@ -65,12 +65,24 @@ export interface LivingStory {
   updates: StoryUpdate[];
 }
 
+export interface BusinessSignal {
+  headline: string;
+  process: string;
+  basis: string;
+  applicability: "confirmed" | "conditional";
+  effective_date?: string | null;
+  impact: string;
+}
+
 export interface ScoredEventItem {
+  business_signal?: BusinessSignal;
+  priority_risk?: boolean;
   event: EventCard;
   relevance: number;
   impact: "risk" | "opportunity" | "mixed" | "watch" | "uncertain" | string;
   priority_level?: "high" | "medium" | "low" | string;
   priority_justification?: string;
+  ai_headline?: string;
   diversified?: boolean;
   why?: string;
   reasons?: RelevanceReason[];
@@ -117,6 +129,7 @@ export interface FeedResponse {
     weak_total?: number;
     weak_returned?: number;
     stories_merged?: number;
+    headlines_pending?: boolean;
   };
   summary: {
     merged_duplicates?: number;
