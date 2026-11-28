@@ -11,7 +11,7 @@ function asModule(path, replace = (source) => source) {
 }
 
 const format = asModule("../src/utils/format.ts");
-const { homeSummarySignals } = await import(asModule(
+const { homeSummarySignals, showSeparateHomeDecision } = await import(asModule(
   "../src/features/home/homeSummarySignals.ts",
   (source) => source.replace("../../utils/format", format),
 ));
@@ -51,5 +51,16 @@ assert.equal(homeSummarySignals(feed, { ...calendar, applicability_confirmed: fa
 assert.equal(homeSummarySignals(feed, { ...calendar, event_id: "another-subject" }, brief).hasNearestInSummary, false);
 assert.equal(homeSummarySignals(feed, calendar, { ...brief, status: "draft" }).risks[0].brief, undefined);
 assert.equal(homeSummarySignals(feed, calendar).risks[0].brief, undefined);
+
+const calendarArrivedFirst = { calendarLoading: false, feedLoading: true, hasNearestInSummary: false };
+const bothReady = { ...calendarArrivedFirst, feedLoading: false };
+assert.equal(showSeparateHomeDecision(undefined, { ...calendarArrivedFirst, calendarLoading: true }), false);
+assert.equal(showSeparateHomeDecision(calendar, calendarArrivedFirst), false);
+assert.equal(showSeparateHomeDecision(calendar, { ...bothReady, hasNearestInSummary: true }), false);
+assert.equal(showSeparateHomeDecision(calendar, bothReady), true);
+assert.equal(showSeparateHomeDecision({ ...calendar, kind: "task" }, calendarArrivedFirst), true);
+assert.equal(showSeparateHomeDecision({ ...calendar, kind: "remind" }, calendarArrivedFirst), true);
+assert.equal(showSeparateHomeDecision({ ...calendar, applicability_confirmed: false }, calendarArrivedFirst), true);
+assert.equal(showSeparateHomeDecision(undefined, bothReady), true);
 
 console.log("PASS: one story across calendar, weekly report and feed; confirmed date, action and separate tasks remain");

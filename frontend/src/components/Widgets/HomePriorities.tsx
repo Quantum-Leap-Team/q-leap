@@ -7,7 +7,7 @@ import { calItemKey, loadHiddenMap } from "../../features/calendar/hiddenCalenda
 import { BusinessSignalCard } from "../../features/radar/BusinessSignalCard";
 import { useAppStore } from "../../store/useAppStore";
 import { fmtDay, newsHeadline, OWNER, unent } from "../../utils/format";
-import { homeSummarySignals } from "../../features/home/homeSummarySignals";
+import { homeSummarySignals, showSeparateHomeDecision } from "../../features/home/homeSummarySignals";
 import type { HomeSummarySignal } from "../../features/home/homeSummarySignals";
 import styles from "./HomePriorities.module.css";
 
@@ -87,6 +87,7 @@ export function HomePriorities({
   const nearest = calendar && (selectCalendarFocus(visibleDates, calendar.today).next
     || visibleDates.find((item) => item.kind === "cbr" && item.date >= calendar.today));
   const { risks, opportunities, hasNearestInSummary } = homeSummarySignals(items, nearest, period === "week" ? weeklyBrief : undefined);
+  const showDecision = showSeparateHomeDecision(nearest, { calendarLoading, feedLoading: loading, hasNearestInSummary });
   const decisionLink = nearest ? calHref(nearest) || "/calendar" : "/calendar";
   const decisionSignal = nearest?.event_id ? items.find((item) => item.event.id === nearest.event_id) : undefined;
   const rateImpact = rateMeetingImpact(profileFlags);
@@ -107,7 +108,7 @@ export function HomePriorities({
     <section className={styles.overview} aria-label="Приоритеты компании">
       {!hasCompany ? <p className={styles.empty}>Выберите компанию.</p> : (
         <>
-          {!hasNearestInSummary && <section className={styles.decision} aria-labelledby="home-decision">
+          {showDecision && <section className={styles.decision} aria-labelledby="home-decision">
             <div className={styles.decisionCopy}>
               <h2 id="home-decision"><CalendarDays size={16} aria-hidden="true" /> {decisionLabel}</h2>
               {nearest ? (
@@ -115,7 +116,7 @@ export function HomePriorities({
                   <Link className={styles.decisionTitle} to={decisionLink}>{decisionTitle}</Link>
                   {decisionStep && <p>{decisionStep}</p>}
                 </>
-              ) : <p>{calendarLoading ? "Загружаем календарь…" : calendarFailed ? "Календарь не загрузился." : "На ближайшие 90 дней дат нет."}</p>}
+              ) : <p>{calendarFailed ? "Календарь не загрузился." : "На ближайшие 90 дней дат нет."}</p>}
             </div>
             <div className={styles.decisionAction}>
               {nearest && <time dateTime={nearest.date}>{fmtDay(nearest.date)}</time>}
