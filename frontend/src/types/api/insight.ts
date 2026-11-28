@@ -145,79 +145,37 @@ export interface InsightReport {
   historical_precedents?: HistoricalPrecedent[];
 }
 
-export interface PeriodBriefResponse {
+export interface BriefSignal {
   id: string;
-  company_id: string;
-  period: string;
-  status?: "draft" | "ready" | string;
-  mode?: "llm" | "rules" | string;
-  empty?: boolean;
-  message?: string;
   headline: string;
-  overview: string;
+  impact: string;
+  explanation: string;
+  events: string[];
+  bank: string[];
+  evidence?: string[];
+  limitations?: string[];
+  effective_date?: string | null;
+  prominent_bank?: string | null;
+  next_step?: { owner_role?: string; text: string } | null;
+}
+
+export interface PeriodBriefResponse {
+  id?: string;
+  company_id: string;
+  role?: string;
+  period: string;
+  status?: "draft" | "final";
+  mode?: string;
+  empty?: boolean;
   window: { from: string; to: string };
-  themes: Array<{
+  executive?: { takeaway: string; signals: BriefSignal[] };
+  events?: Record<string, {
+    id: string;
     title: string;
-    impact: string;
-    text: string;
-    events?: string[];
-    bank?: string[];
+    source_tag?: string;
+    published?: string;
+    synthetic?: boolean;
+    link?: string;
   }>;
-  risks: Array<{
-    text: string;
-    severity?: string;
-    events?: string[];
-    bank?: string[];
-  }>;
-  opportunities: Array<{
-    text: string;
-    severity?: string;
-    events?: string[];
-    bank?: string[];
-  }>;
-  bank_view: Array<{
-    text: string;
-    events?: string[];
-    bank?: string[];
-  }>;
-  actions: Array<{
-    text: string;
-    owner_role?: string;
-    priority?: string;
-    events?: string[];
-    bank?: string[];
-  }>;
-  caveats: string[];
-  events: Record<
-    string,
-    {
-      id: string;
-      title: string;
-      source_tag?: string;
-      published: string;
-      synthetic?: boolean;
-      link?: string;
-    }
-  >;
-  bank: Record<
-    string,
-    {
-      title: string;
-      date: string;
-      quote: string;
-      stale?: boolean;
-    }
-  >;
-  counts: {
-    in_window: number;
-    considered: number;
-  };
-  dropped_unsupported?: number;
-  usage: {
-    model?: string;
-    elapsed_sec?: number;
-    cost_rub?: number;
-    cached?: boolean;
-    error?: string;
-  };
+  bank?: Record<string, { title: string; date: string; quote: string; stale?: boolean }>;
 }

@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import type { RadarPeriod } from "../../store/radarStore";
 import { BRIEF_LABEL, fmtDate, PERIOD_GEN, plural, short } from "../../utils/format";
 import { ImpactTag } from "../../components/Widgets/Badges";
@@ -18,9 +19,8 @@ interface RadarSummaryProps {
   ctx: CompanyContextResponse;
   lead: ScoredEventItem | undefined;
   splitRef: MutableRefObject<HTMLDivElement | null>;
-  briefLoading: boolean;
-  runBrief: (refresh?: boolean) => Promise<void>;
-  briefRef: MutableRefObject<HTMLDivElement | null>;
+  briefPath: string;
+  briefReady: boolean;
 }
 
 export function RadarSummary({
@@ -29,9 +29,8 @@ export function RadarSummary({
   all,
   lead,
   splitRef,
-  briefLoading,
-  runBrief,
-  briefRef,
+  briefPath,
+  briefReady,
 }: RadarSummaryProps) {
   const savedEvents = useAppStore((s) => s.savedEvents);
   const setFilter = useAppStore((s) => s.setFilter);
@@ -112,26 +111,11 @@ export function RadarSummary({
       <div className="hero__card promo promo--radar">
         <div>
           <h3>Сводка за {BRIEF_LABEL[period] || "период"}</h3>
-          <p>
-            AI соберёт главное в одну страницу: темы, риски и возможности, позицию
-            Альфа-Банка и что сделать. Со ссылками на источники.
-          </p>
+          <p>Главный вывод за период, сигналы для компании и что поручить команде.</p>
         </div>
-        <button
-          className="btn btn--small"
-          id="briefBtn2"
-          type="button"
-          disabled={briefLoading}
-          onClick={() => {
-            runBrief(false);
-            briefRef.current?.scrollIntoView({
-              behavior: "smooth",
-              block: "start",
-            });
-          }}
-        >
-          Собрать сводку
-        </button>
+        <Link className="btn btn--small" id="briefBtn2" to={briefPath}>
+          {briefReady ? "Открыть сводку" : "Собрать сводку"}
+        </Link>
       </div>
     </section>
   );

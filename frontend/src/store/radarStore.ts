@@ -1,4 +1,4 @@
-import type { PeriodBriefResponse, ScoredEventItem } from "../types/api";
+import type { ScoredEventItem } from "../types/api";
 import { isoNow, whyLine } from "../utils/format";
 import type { StateCreator } from "zustand";
 import type { AppState } from "./appState";
@@ -21,8 +21,6 @@ export interface RadarStore {
   shown: number;
   previewEventId: string | null;
   ownOpen: boolean;
-  briefHiddenId: string | null;
-  cachedBrief: { key: string; data: PeriodBriefResponse } | null;
   seenPrev: string | null;
   quickScores: Record<string, ScoredEventItem>;
 
@@ -37,8 +35,6 @@ export interface RadarStore {
   setShown: (shown: number) => void;
   setPreviewEventId: (id: string | null) => void;
   setOwnOpen: (open: boolean) => void;
-  setBriefHiddenId: (id: string | null) => void;
-  setCachedBrief: (brief: { key: string; data: PeriodBriefResponse } | null) => void;
   setQuickScore: (eventId: string, item: ScoredEventItem) => void;
 
   // Favorites
@@ -61,8 +57,6 @@ export const createRadarStore: StateCreator<AppState, [], [], RadarStore> = (set
   shown: 20,
   previewEventId: null,
   ownOpen: false,
-  briefHiddenId: null,
-  cachedBrief: null,
   seenPrev: localStorage.getItem("qleap.seen"),
   quickScores: {},
 
@@ -84,8 +78,6 @@ export const createRadarStore: StateCreator<AppState, [], [], RadarStore> = (set
   setShown: (shown) => set({ shown }),
   setPreviewEventId: (previewEventId) => set({ previewEventId }),
   setOwnOpen: (ownOpen) => set({ ownOpen }),
-  setBriefHiddenId: (briefHiddenId) => set({ briefHiddenId }),
-  setCachedBrief: (cachedBrief) => set({ cachedBrief }),
   setQuickScore: (eventId, item) =>
     set({ quickScores: { ...get().quickScores, [eventId]: item } }),
 

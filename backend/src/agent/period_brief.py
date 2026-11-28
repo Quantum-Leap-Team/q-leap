@@ -11,25 +11,25 @@ import hashlib
 import json
 import logging
 import os
-import re
 import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import Future
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from ..core.context import build_context, get_profile_overrides
 from ..core.data import RUNTIME_DIR
-from ..core.events import parse_date
+from ..core.feed import collapse_living_stories
 from ..core.news_service import all_events
 from ..core.periods import PERIODS, in_window, now_utc, utc_now, window
 from ..core.ranking import rank_events
 from ..core.research import get_research
 from ..core.taxonomy import FACTORS, ROLE_LENSES
-from ..core.text_utils import plural_ru, tidy_quote
+from ..core.text_utils import tidy_quote
 from ..repositories.file_store import AtomicJsonStore
 from . import feed_work
+from .brief_signals import EMPTY_MESSAGE, MAX_SIGNALS, build_signal, executive_summary
 from .llm import AgentLLM, sanitize_external
 from .prompts import PERIOD_BRIEF_SYSTEM as SYSTEM, PERIOD_BRIEF_TASK as TASK
 
@@ -38,7 +38,7 @@ logger = logging.getLogger("qleap.agent.period_brief")
 BRIEFS_DIR = RUNTIME_DIR / "briefs"
 TOP_EVENTS = 8
 MIN_RELEVANCE = int(os.environ.get("QLEAP_BRIEF_MIN_REL", "30"))
-OWNERS = {"cfo", "treasurer", "ceo", "accountant", "owner"}
+SYNTHESIS_TIMEOUT = 20.0
 
 _BRIEF_REPO = AtomicJsonStore(
     directory_provider=lambda: BRIEFS_DIR,
@@ -53,6 +53,7 @@ _WEEKLY_TTL = 300
 _weekly_cache: OrderedDict[tuple, tuple[float, dict]] = OrderedDict()
 _weekly_inflight: dict[tuple, Future[dict]] = {}
 _synthesis_slots = threading.BoundedSemaphore(2)
+_pending: dict[str, Future[dict]] = {}
 
 
 def weekly_brief(company_id: str, role: str, include_demo: bool, *, refresh: bool = False) -> dict:
@@ -101,11 +102,6 @@ def prewarm_weekly_brief(company_id: str, role: str, include_demo: bool) -> None
 
 
 
-def _fmt_date(s: Optional[str]) -> str:
-    d = parse_date(s)
-    return d.strftime("%d.%m %H:%M") if d else "без даты"
-
-
 def _evidence(ctx: dict, ranked: list[dict]) -> tuple[dict, dict, list[dict]]:
     events: dict[str, dict] = {}
     for i, r in enumerate(ranked, 1):
@@ -125,8 +121,10 @@ def _evidence(ctx: dict, ranked: list[dict]) -> tuple[dict, dict, list[dict]]:
         }
     weight: dict[str, float] = {}
     for r in ranked:
-        for f in r["event"].get("factors", [])[:2]:
-            weight[f["factor"]] = weight.get(f["factor"], 0.0) + r["relevance"] * f.get("strength", 0.5)
+        for reason in r.get("reasons", []):
+            if reason["type"] == "factor":
+                code = reason["factor"]
+                weight[code] = weight.get(code, 0.0) + r["relevance"] * reason.get("value", 0.5)
     top_factors = [f for f, _ in sorted(weight.items(), key=lambda x: -x[1])[:4] if f in FACTORS]
     bank: dict[str, dict] = {}
     seen: set[str] = set()
@@ -157,131 +155,89 @@ def _evidence(ctx: dict, ranked: list[dict]) -> tuple[dict, dict, list[dict]]:
     return events, bank, exposures
 
 
-def _prompt(ctx: dict, role: str, period: str, events: dict, bank: dict, exposures: list[dict]) -> str:
-    c = ctx["company"]
-    lines = [
-        f"Компания: {c['id']}, {c['okved']}, регион {c.get('region') or '—'}, выручка {c['revenue_fmt']}.",
-        f"Продукты банка: {', '.join(c['products']) or 'нет'}. Читатель: {ROLE_LENSES[role]['label']}.",
-        f"Период: {PERIODS[period][0].lower()}.",
-        "",
-        "Экспозиции компании:",
-    ]
-    for x in exposures:
-        lines.append(f"- {x['key']}: {x['short']} (сила {x['weight']:.2f}): {x['direction']}")
-    lines += ["", "События периода (по убыванию значимости для компании):"]
-    for k, e in events.items():
-        title, _ = sanitize_external(e["title"], 200)
-        summ, _ = sanitize_external(e["summary"], 400)
-        demo = " [ДЕМО]" if e["synthetic"] else ""
-        lines.append(
-            f'<event id="{k}">{demo} {title} ({e["source_tag"]}, {_fmt_date(e["published"])}). '
-            f"{summ} Связь с компанией: {e['why']}.</event>"
-        )
-    lines += ["", "Позиция Альфа-Банка:"]
-    for k, b in bank.items():
-        old = " (отчёт устарел)" if b["stale"] else ""
-        lines.append(f'<bank id="{k}">{b["title"]}, {b["date"]}{old}: {b["quote"]}</bank>')
-    if not bank:
-        lines.append("Подходящих отчётов банка не найдено — не выдумывай позицию банка.")
-    return "\n".join(lines) + "\n\n" + TASK
+def _prompt(role: str, period: str, cards: list[dict]) -> str:
+    rows = []
+    for card in cards:
+        headline, _ = sanitize_external(card["headline"], 240)
+        context, _ = sanitize_external(card["explanation"], 240)
+        rows.append({
+            "id": card["id"], "headline": headline, "impact": card["impact"],
+            "impact_on_business": context, "effective_date": card["effective_date"],
+        })
+    return f"Читатель: {ROLE_LENSES[role]['label']}. Период: {PERIODS[period][0]}.\n" + (
+        json.dumps(rows, ensure_ascii=False) + "\n\n" + TASK
+    )
 
 
-def _clean_refs(refs, known: dict) -> list[str]:
-    return [r for r in (refs or []) if isinstance(r, str) and r in known]
-
-
-def _validate(data: dict, events: dict, bank: dict) -> Optional[dict]:
-    if not isinstance(data, dict) or not data.get("headline") or not isinstance(data.get("themes"), list):
+def _model_order(data, cards: list[dict], today: str) -> list[dict] | None:
+    if not isinstance(data, dict) or not isinstance(data.get("signals"), list):
         return None
-    dropped = 0
-
-    def items(xs, need_text="text"):
-        nonlocal dropped
-        out = []
-        for x in xs if isinstance(xs, list) else []:
-            if not isinstance(x, dict) or not x.get(need_text):
-                continue
-            x = dict(x)
-            x["events"] = _clean_refs(x.get("events"), events)
-            x["bank"] = _clean_refs(x.get("bank"), bank)
-            if not x["events"] and not x["bank"]:
-                dropped += 1
-                continue
-            out.append(x)
-        return out
-
-    themes = items(data["themes"])
-    for t in themes:
-        t["title"] = str(t.get("title") or "Сюжет")[:120]
-        t["impact"] = t.get("impact") if t.get("impact") in ("risk", "opportunity", "mixed", "watch") else "watch"
-    if not themes:
+    ids = data["signals"]
+    by_id = {card["id"]: card for card in cards}
+    if not 1 <= len(ids) <= MAX_SIGNALS or any(not isinstance(ref, str) or ref not in by_id for ref in ids):
         return None
-    actions = items(data.get("actions"))
-    for a in actions:
-        a["owner_role"] = a.get("owner_role") if a.get("owner_role") in OWNERS else "cfo"
-        a["priority"] = a.get("priority") if a.get("priority") in ("high", "medium", "low") else "medium"
+    if len(set(ids)) != len(ids):
+        return None
+    first = cards[0]
+    if first["impact"] in {"risk", "mixed"} and first["effective_date"] and first["effective_date"] >= today:
+        if ids[0] != first["id"]:
+            return None
+    if first["impact"] in {"risk", "mixed"} and not any(by_id[ref]["impact"] in {"risk", "mixed"} for ref in ids):
+        return None
+    return [by_id[ref] for ref in ids]
+
+
+def _final_result(common: dict, cards: list[dict], mode: str, meta: dict) -> dict:
+    executive = executive_summary(cards)
+    # Поля старого контракта сохраняются для потребителей и открытых отчётов.
     return {
-        "headline": str(data["headline"])[:200],
-        "overview": str(data.get("overview") or ""),
-        "themes": themes,
-        "risks": items(data.get("risks")),
-        "opportunities": items(data.get("opportunities")),
-        "bank_view": items(data.get("bank_view"), need_text="text"),
-        "actions": actions,
-        "caveats": [str(c) for c in (data.get("caveats") or []) if c][:4],
-        "dropped_unsupported": dropped,
+        **common, "executive": executive, "status": "final", "mode": mode,
+        "headline": executive["takeaway"], "overview": executive["takeaway"],
+        "themes": [
+            {"title": card["headline"], "impact": card["impact"], "text": card["explanation"],
+             "events": card["events"], "bank": card["bank"]} for card in executive["signals"]
+        ],
+        "risks": [], "opportunities": [], "bank_view": [], "caveats": [],
+        "actions": [
+            {**card["next_step"], "events": card["events"]}
+            for card in executive["signals"] if card["next_step"]
+        ],
+        "usage": {
+            "model": meta.get("model"), "cost_rub": meta.get("cost_rub_est", 0.0),
+            "cached": meta.get("cached", False), "elapsed_sec": meta.get("elapsed_sec", 0.0),
+            "error": None if mode == "llm" else meta.get("error"),
+        },
     }
 
 
-def _events_word(n: int) -> str:
-    return f"{n} {plural_ru(n, 'событие', 'события', 'событий')}"
+def _cache_result(key: str, result: dict) -> None:
+    _cache[key] = result
+    _cache.move_to_end(key)
+    while len(_cache) > 64:
+        _cache.popitem(last=False)
 
 
-def _first_clause(why: str) -> str:
-    """Для сводки на правилах: короткая причина без технических скобок («ОКВЭД 46.51, «…»»)."""
-    why = re.sub(r"\s*\([^)]*\)", "", why or "").strip().rstrip(".")
-    return why.split("; ")[0][:160]
+def _finish(bid: str, final: dict, key: str | None = None) -> dict:
+    # Таймер, опрос после рестарта и ответ модели конкурируют за одну публикацию.
+    with _lock:
+        stored = _BRIEF_REPO.get(bid)
+        if stored and stored.get("status") != "draft":
+            final = stored
+        else:
+            save_brief(final)
+        if key is not None and (_cache.get(key) or {}).get("id") == bid:
+            _cache_result(key, final)
+        if future := _pending.pop(bid, None):
+            future.set_result(final)
+        return final
 
 
-def _rules_brief(ranked: list[dict], events: dict, bank: dict) -> dict:
-    """Сводка без LLM: группировка по главному фактору, тексты — из объяснений ранжирования."""
-    groups: "OrderedDict[str, list[str]]" = OrderedDict()
-    for k, e in events.items():
-        groups.setdefault((e["factors"] or ["other"])[0], []).append(k)
-    themes, risks, opps = [], [], []
-    for f, ks in list(groups.items())[:4]:
-        lead = events[ks[0]]
-        label = FACTORS.get(f, {}).get("short", "Прочее")
-        impacts = {events[k]["impact"] for k in ks}
-        impact = "mixed" if {"risk", "opportunity"} <= impacts else lead["impact"]
-        bk = [b for b, v in bank.items() if f in v["factors"]][:1]
-        themes.append(
-            {
-                "title": f"{label}: {_events_word(len(ks))}",
-                "impact": impact,
-                "text": f"{lead['title']}. {_first_clause(lead['why'])}.",
-                "events": ks[:4],
-                "bank": bk,
-            }
-        )
-        (risks if lead["impact"] == "risk" else opps if lead["impact"] == "opportunity" else []).append(
-            {"text": lead["why"], "severity": "medium", "events": ks[:2]}
-        )
-    return {
-        "headline": themes[0]["text"].split(". ")[0][:140] if themes else "Значимых событий нет",
-        "overview": (
-            f"За период отобрано {len(events)} событий, значимых для компании; ключевой сюжет: {themes[0]['title']}."
-            if themes
-            else ""
-        ),
-        "themes": themes,
-        "risks": risks,
-        "opportunities": opps,
-        "bank_view": [{"text": v["quote"], "bank": [k]} for k, v in list(bank.items())[:2]],
-        "actions": [],
-        "caveats": ["LLM недоступен: сводка собрана правилами, без связного синтеза."],
-        "dropped_unsupported": 0,
-    }
+def _public_brief(result: dict) -> dict:
+    if result.get("status") == "draft":
+        return {name: result[name] for name in (
+            "id", "company_id", "role", "period", "period_label", "window", "generated_at", "status",
+        ) if name in result}
+    return result
 
 
 def build_period_brief(
@@ -294,129 +250,147 @@ def build_period_brief(
     refresh: bool = False,
     two_phase: bool = False,
 ) -> dict:
-    """Сводка за период. two_phase=True: сразу черновик на правилах (status=draft), AI-синтез — в фоне."""
+    """Публикует только один финальный отчёт. До готовности выдаёт метаданные."""
     if period not in PERIODS:
         raise ValueError("period должен быть hour | day | week | month")
     candidates = all_events(include_demo=include_demo)
     now = now_utc()
+    today = utc_now().date()
     ctx = build_context(company_id, role=role)
     pool = in_window(candidates, period, now)
-    ranked = [r for r in rank_events(ctx, pool, now=now, min_relevance=MIN_RELEVANCE)][:TOP_EVENTS]
+    ranked = rank_events(ctx, pool, now=now, min_relevance=MIN_RELEVANCE)[:TOP_EVENTS * 4]
+    stories, _ = collapse_living_stories(ranked)
+    stories = stories[:TOP_EVENTS]
+    by_event = {item["event"]["id"]: item for item in ranked}
+    source_ids = list(dict.fromkeys(
+        event_id for item in stories for event_id in [
+            item["event"]["id"], *(entry["id"] for entry in (item.get("story") or {}).get("updates", [])),
+        ]
+    ))
     start, end = window(period, now)
     base = {
-        "company_id": company_id,
-        "role": role,
-        "period": period,
-        "period_label": PERIODS[period][0],
+        "company_id": company_id, "role": role, "period": period, "period_label": PERIODS[period][0],
         "window": {"from": start.isoformat(timespec="minutes"), "to": end.isoformat(timespec="minutes")},
-        "counts": {"in_window": len(pool), "considered": len(ranked)},
+        "counts": {"in_window": len(pool), "considered": len(source_ids)},
     }
-    if not ranked:
-        return {
-            **base,
-            "empty": True,
-            "mode": "none",
-            "message": (
-                f"За выбранный период ({PERIODS[period][0].lower()}) нет событий, значимых для этой компании. "
-                "Выберите более длинный период."
-            ),
-        }
-    events, bank, exposures = _evidence(ctx, ranked)
+    empty = {**base, "empty": True, "mode": "none", "status": "final", "message": EMPTY_MESSAGE,
+             "executive": executive_summary([])}
+    if not stories:
+        return empty
+
+    events, bank, exposures = _evidence(ctx, [by_event[eid] for eid in source_ids])
+    event_keys = {event["id"]: ref for ref, event in events.items()}
     profile = json.dumps(ctx["company"].get("user_overrides", {}), sort_keys=True)
-    key_data = (company_id, role, period, include_demo, profile, end.date().isoformat(),
-                list((event["id"], event["relevance"], event["impact"]) for event in events.values()),
+    key_data = (company_id, role, period, include_demo, profile, end.date().isoformat(), today.isoformat(),
+                [(event["id"], event["relevance"], event["impact"]) for event in events.values()],
                 [item["id"] for item in bank.values()])
     key = hashlib.sha1(repr(key_data).encode()).hexdigest()
+    cards = []
+    market_updates = {}
+    for item in stories:
+        refs = [event_keys[item["event"]["id"]]]
+        refs.extend(event_keys[entry["id"]] for entry in (item.get("story") or {}).get("updates", []))
+        card = build_signal(ctx, role, item, today, refs, bank)
+        if not card:
+            continue
+        story_key = card.pop("_story_key")
+        if story_key and story_key in market_updates:
+            earlier = market_updates[story_key]
+            earlier["events"] = list(dict.fromkeys(earlier["events"] + card["events"]))
+        else:
+            cards.append(card)
+            if story_key:
+                market_updates[story_key] = card
+    if not cards:
+        return empty
+    cards.sort(key=lambda card: (
+        not (card["impact"] in {"risk", "mixed"} and card["effective_date"]
+             and card["effective_date"] >= today.isoformat()),
+        card["impact"] == "watch",
+    ))
+
+    deadline_at = time.time() + SYNTHESIS_TIMEOUT
+    llm = llm or AgentLLM(deadline=time.monotonic() + SYNTHESIS_TIMEOUT)
     with _lock:
-        if not refresh and key in _cache:
-            return {**_cache[key], "from_cache": True}
-    llm = llm or AgentLLM(deadline=time.monotonic() + 30 if two_phase else None)
-    generated = utc_now().isoformat(timespec="seconds")
-    bid = "brf_" + hashlib.sha1(f"{key}|{time.time_ns()}".encode()).hexdigest()[:10]
-    common = {**base, "id": bid, "events": events, "bank": bank, "exposures": exposures, "generated_at": generated}
-
-    def remember(out: dict) -> dict:
-        save_brief(out)
-        with _lock:
-            _cache[key] = out
-            _cache.move_to_end(key)
-            while len(_cache) > 64:
-                _cache.popitem(last=False)
-        return out
-
-    def synthesize() -> dict:
-        data, meta = llm.json_call(
-            "period_brief",
-            _prompt(ctx, role, period, events, bank, exposures),
-            SYSTEM,
-            max_tokens=1800,
-            temperature=0.2,
-        )
-        body = _validate(data, events, bank) if data else None
-        mode = "llm" if body else "deterministic"
-        out = {
-            **common,
-            **(body or _rules_brief(ranked, events, bank)),
-            "mode": mode,
-            "status": "final",
-            "usage": {
-                "model": meta.get("model"),
-                "cost_rub": meta.get("cost_rub_est", 0.0),
-                "cached": meta.get("cached", False),
-                "elapsed_sec": meta.get("elapsed_sec", 0.0),
-                "error": None if mode == "llm" else meta.get("error"),
-            },
-        }
-        return remember(out)
-
-    if two_phase:
-        draft = {
-            **common,
-            **_rules_brief(ranked, events, bank),
-            "mode": "deterministic",
-            "status": "final",
-            "usage": {"model": None, "cost_rub": 0.0, "cached": False, "elapsed_sec": 0.0, "error": None},
-        }
-        if not (llm.available and _synthesis_slots.acquire(blocking=False)):
-            return remember(draft)
-
-        fallback = draft
-        draft = {**fallback, "status": "draft", "caveats": []}
-        try:
-            save_brief(draft)
-        except BaseException:
-            _synthesis_slots.release()
-            raise
-
-        def complete():
+        existing = _cache.get(key)
+        if existing and (not refresh or existing.get("status") == "draft"):
+            bid = existing["id"]
+            future = _pending.get(bid)
+        else:
+            bid = "brf_" + hashlib.sha1(f"{key}|{time.time_ns()}".encode()).hexdigest()[:10]
+            common = {**base, "id": bid, "events": events, "bank": bank, "exposures": exposures,
+                      "generated_at": utc_now().isoformat(timespec="seconds")}
+            fallback = _final_result(common, cards, "deterministic", {})
+            if not (llm.available and _synthesis_slots.acquire(blocking=False)):
+                save_brief(fallback)
+                _cache_result(key, fallback)
+                return fallback
+            draft = {**base, "id": bid, "generated_at": common["generated_at"], "status": "draft",
+                     "_deadline_at": deadline_at, "_fallback": fallback}
             try:
-                synthesize()
-            except Exception:
-                logger.exception("Фоновый синтез сводки %s не удался", bid)
-                remember(fallback)
-            finally:
+                save_brief(draft)
+            except BaseException:
                 _synthesis_slots.release()
+                raise
+            _cache_result(key, draft)
+            future = _pending[bid] = Future()
 
+    if existing and (not refresh or existing.get("status") == "draft"):
+        result = future.result() if future is not None and not two_phase else load_brief(bid)
+        return {**(result or _public_brief(existing)), "from_cache": True}
+
+    timer = threading.Timer(SYNTHESIS_TIMEOUT, _finish, args=(bid, fallback, key))
+    timer.daemon = True
+
+    def synthesize():
         try:
-            threading.Thread(target=complete, daemon=True, name=f"brief-{bid}").start()
-        except RuntimeError:
+            data, meta = llm.json_call("period_brief", _prompt(role, period, cards), SYSTEM,
+                                       fast=True, max_tokens=160, temperature=0.0)
+            ordered = _model_order(data, cards, today.isoformat())
+            result = _final_result(common, ordered or cards, "llm" if ordered else "deterministic", meta)
+            _finish(bid, result if time.time() < deadline_at else fallback, key)
+        except Exception:
+            logger.exception("Фоновый синтез сводки %s не удался", bid)
+            _finish(bid, fallback, key)
+        finally:
+            timer.cancel()
             _synthesis_slots.release()
-            return remember(fallback)
-        return draft
-    return synthesize()
+
+    try:
+        timer.start()
+        threading.Thread(target=synthesize, daemon=True, name=f"brief-{bid}").start()
+    except RuntimeError:
+        timer.cancel()
+        _synthesis_slots.release()
+        return _finish(bid, fallback, key)
+    return load_brief(bid) if two_phase else future.result()
 
 
 def save_brief(res: dict) -> None:
-    """Атомарное сохранение сводки на диск и в LRU-кеш."""
     _BRIEF_REPO.save(res["id"], res)
 
 
 def load_brief(bid: str) -> Optional[dict]:
-    return _BRIEF_REPO.get(bid)
+    result = _BRIEF_REPO.get(bid)
+    if result and result.get("status") == "draft":
+        deadline = result.get("_deadline_at")
+        if deadline is None:
+            try:
+                generated = datetime.fromisoformat(result.get("generated_at", "")).replace(tzinfo=timezone.utc)
+                deadline = generated.timestamp() + SYNTHESIS_TIMEOUT
+            except ValueError:
+                deadline = 0
+        if time.time() >= deadline:
+            fallback = result.get("_fallback") or {**result, "status": "final", "mode": "deterministic"}
+            result = _finish(bid, fallback)
+    return _public_brief(result) if result is not None else None
 
 
 def iter_briefs():
-    for d in _BRIEF_REPO.iter_recent():
+    for stored in _BRIEF_REPO.iter_recent():
+        d = load_brief(stored["id"]) if stored.get("status") == "draft" else stored
+        if d is None or d.get("status") == "draft":
+            continue
         yield {
             "type": "brief",
             "id": d["id"],

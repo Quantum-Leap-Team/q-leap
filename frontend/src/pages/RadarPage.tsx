@@ -1,8 +1,8 @@
 import { getRadarFeedView } from "../features/radar/getRadarFeedView";
-import { usePeriodBrief } from "../features/radar/usePeriodBrief";
+import { briefStartPath, briefReportPath, usePeriodBrief } from "../features/brief/usePeriodBrief";
 import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Search } from "lucide-react";
 import { api } from "../api/client";
@@ -95,7 +95,6 @@ export const RadarPage: React.FC = () => {
 
   const prefetchedKeys = useRef<Set<string>>(new Set());
   const splitRef = useRef<HTMLDivElement | null>(null);
-  const briefRef = useRef<HTMLDivElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
   const weakSectionRef = useRef<HTMLDivElement | null>(null);
@@ -213,7 +212,10 @@ export const RadarPage: React.FC = () => {
     }
   }, [includeWeak, feed]);
 
-  const { activeBrief, briefLoading, briefError, runBrief } = usePeriodBrief(companyId, role, period, demo);
+  const briefInput = { company_id: companyId, role, period, demo };
+  const briefQuery = usePeriodBrief(briefInput, false);
+  const brief = briefQuery.data;
+  const briefPath = brief?.id ? briefReportPath(brief.id) : briefStartPath(briefInput);
 
   if (feedLoading || ctxLoading || !feed || !ctx) {
     return (
@@ -337,16 +339,10 @@ export const RadarPage: React.FC = () => {
       )}
 
       <div className="actions actions--bar">
-        <button
-          className="act act--primary"
-          id="briefBtn"
-          type="button"
-          disabled={briefLoading}
-          onClick={() => runBrief(false)}
-        >
+        <Link className="act act--primary" id="briefBtn" to={briefPath}>
           <FileText size={16} aria-hidden="true" />
           <span>Сводка за {BRIEF_LABEL[period] || BRIEF_LABEL.month}</span>
-        </button>
+        </Link>
 
         <button
           className="act"
@@ -389,9 +385,8 @@ export const RadarPage: React.FC = () => {
         ctx={ctx}
         lead={lead}
         splitRef={splitRef}
-        briefLoading={briefLoading}
-        runBrief={runBrief}
-        briefRef={briefRef}
+        briefPath={briefPath}
+        briefReady={Boolean(brief?.id && brief.status !== "draft")}
       />
 
       {<EvaluateNewsForm
@@ -403,35 +398,11 @@ export const RadarPage: React.FC = () => {
         handleEvaluateOwnNews={handleEvaluateOwnNews}
       />}
 
-      <div id="briefBox" ref={briefRef}>
-        {briefLoading && (
-          <div className="panel brief brief--loading">
-            <span className="spinner" /> AI собирает сводку за{" "}
-            {PERIOD_GEN[period]}: отбирает события, ищет позицию банка,
-            проверяет ссылки…
-          </div>
-        )}
-        {briefError && (
-          <div className="state state--error" role="alert">
-            <h3>Не удалось собрать сводку</h3>
-            <p>{briefError}</p>
-            <button
-              className="btn"
-              type="button"
-              onClick={() => runBrief(true)}
-            >
-              Повторить
-            </button>
-          </div>
-        )}
-        {!briefLoading && activeBrief && (
-          <PeriodBriefPanel
-            brief={activeBrief}
-            onRadar
-            onRebuild={() => runBrief(true)}
-          />
-        )}
-      </div>
+      {(brief || briefQuery.isError || briefQuery.isFetching) && (
+        <PeriodBriefPanel compact period={period} company={c.okved || companyId}
+          brief={brief} failed={briefQuery.isError} retry={() => void briefQuery.refetch()}
+          shortcut={brief?.id && <Link to={briefPath}>Открыть отчёт</Link>} />
+      )}
 
       <RadarFilters
         filterBarRef={filterBarRef}

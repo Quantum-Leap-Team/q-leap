@@ -1,0 +1,134 @@
+.executive-brief {
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.executive-brief__header,
+.executive-brief__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.executive-brief__header {
+  justify-content: space-between;
+}
+
+.executive-brief__header h1,
+.executive-brief__header h3,
+.executive-brief p,
+.executive-brief__signal h2,
+.executive-brief__signal h4 {
+  margin: 0;
+}
+
+.executive-brief__header h1 {
+  font-size: clamp(23px, 3vw, 29px);
+}
+
+.executive-brief__header p {
+  margin-top: var(--sp-1);
+}
+
+.executive-brief__takeaway {
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.executive-brief__signals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3);
+  align-items: start;
+}
+
+.executive-brief__signal {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: var(--sp-3);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.executive-brief__signal h2,
+.executive-brief__signal h4 {
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.executive-brief__step {
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--line);
+}
+
+.executive-brief__sources summary {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.executive-brief__sources > :not(summary) {
+  margin: var(--sp-2) 0;
+}
+
+.executive-brief__sources ul {
+  padding-left: var(--sp-4);
+}
+
+.executive-brief__sources li + li {
+  margin-top: var(--sp-2);
+}
+
+.executive-brief__bank {
+  background: var(--fill);
+  padding: var(--sp-2);
+  border-radius: 8px;
+}
+
+.executive-brief__bank p {
+  margin: var(--sp-1) 0;
+}
+
+.executive-brief__placeholder {
+  max-width: 560px;
+}
+
+.executive-brief__signal .skeleton-row,
+.executive-brief__placeholder {
+  margin: 0;
+}
+
+.executive-brief--compact {
+  padding: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.executive-brief--compact .executive-brief__takeaway {
+  font-size: 15px;
+}
+
+.executive-brief--compact .executive-brief__signals {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+
+.executive-brief--compact .executive-brief__signal {
+  font-size: 13px;
+}
+
+@media (max-width: 980px) {
+  .executive-brief__signals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .executive-brief__signals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

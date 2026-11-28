@@ -252,7 +252,7 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
             core_context.reset_overrides_cache()
 
     def test_living_stories_group_unfolding_events(self):
-        from backend.src.core.feed import _attach_living_stories
+        from backend.src.core.feed import collapse_living_stories
 
         items = [
             {
@@ -289,7 +289,7 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
                 },
             },
         ]
-        grouped, merged = _attach_living_stories(items)
+        grouped, merged = collapse_living_stories(items)
         self.assertEqual(merged, 1)
         self.assertEqual(len(grouped), 2)
         self.assertIn("story", grouped[0])
@@ -361,13 +361,13 @@ class HistoricalPrecedentsAndOpenAPITests(unittest.TestCase):
                 },
             },
         ]
-        g_noisy, m_noisy = _attach_living_stories(noisy)
+        g_noisy, m_noisy = collapse_living_stories(noisy)
         self.assertEqual(m_noisy, 0)
         self.assertEqual(len(g_noisy), 6)
 
         older_decision = {**noisy[0], "event": {**noisy[0]["event"], "id": "prior_cbr",
                                                "published": "2026-09-11T10:30:00"}}
-        self.assertEqual(_attach_living_stories([noisy[0], older_decision])[1], 0)
+        self.assertEqual(collapse_living_stories([noisy[0], older_decision])[1], 0)
 
     def test_taxonomy_upgrades_domains_cyber_compliance_fuel_and_countries(self):
         from backend.src.core.events import classify

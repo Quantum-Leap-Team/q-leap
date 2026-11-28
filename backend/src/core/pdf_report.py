@@ -236,6 +236,38 @@ def brief_pdf(d: dict) -> bytes:
         S[k] = {"title": b.get("title"), "date": b.get("date"), "source": "Аналитика Альфа-Банка"}
     w = d.get("window") or {}
     ref = lambda x: cites((x.get("events") or []) + (x.get("bank") or []))  # noqa: E731
+    if executive := d.get("executive"):
+        story = [
+            Paragraph("Короткая сводка", st["title"]),
+            Paragraph(_p(f"{d.get('company_id', '')} · {str(d.get('period_label') or '')} · "
+                         f"{str(w.get('from', ''))[:10]} — {str(w.get('to', ''))[:10]}"), st["meta"]),
+            Paragraph(_p(executive["takeaway"]), st["body"]),
+        ]
+        if d.get("mode") == "deterministic":
+            story.append(Paragraph("Сводка составлена на правилах", st["small"]))
+        for card in executive["signals"]:
+            impact = IMPACT.get(card["impact"], IMPACT["watch"])
+            lines = [
+                Spacer(1, 4), _badges([(impact[0], impact[1], impact[2])]),
+                Spacer(1, 4), Paragraph(f"<b>{_p(card['headline'])}</b>", st["body"]),
+                Paragraph(f"{_p(card['explanation'])}{ref(card)}", st["body"]),
+            ]
+            if card.get("effective_date"):
+                lines.append(Paragraph(_p(f"Срок {_ru_day(card['effective_date'])}"), st["small"]))
+            if step := card.get("next_step"):
+                owner = OWNER.get(step.get("owner_role"), "Что поручить")
+                lines.append(Paragraph(f"<b>{_p(owner)}</b> {_p(step['text'])}", st["body"]))
+            story.append(KeepTogether(lines))
+            for bank_id in card.get("bank") or []:
+                report = (d.get("bank") or {}).get(bank_id)
+                if report:
+                    story.append(Paragraph(
+                        f"{_origin('bank')}{_p(report.get('quote'))}{cites([bank_id])}", st["small"],
+                    ))
+            for note in card.get("limitations") or []:
+                story.append(Paragraph(_p(note), st["small"]))
+        story += _sources_block(S, cites, st, "Источники сводки")
+        return _build(story, f"{d.get('company_id', '')} · {str(d.get('generated_at') or '')[:10]}")
     story = [Paragraph(_p(d.get("headline")), st["title"]),
              Paragraph(_p(f"Сводка за период: {str(d.get('period_label') or '').lower()} · {d.get('company_id', '')} · "
                           f"{str(w.get('from', ''))[:16].replace('T', ' ')} — {str(w.get('to', ''))[:16].replace('T', ' ')}"), st["meta"]),

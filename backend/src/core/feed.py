@@ -93,7 +93,7 @@ def _primary_factor(item: dict) -> Optional[str]:
     return fs[0]["factor"] if fs else None
 
 
-def _attach_living_stories(selected: list[dict], max_timeline: int = 5) -> tuple[list[dict], int]:
+def collapse_living_stories(selected: list[dict], max_timeline: int = 5) -> tuple[list[dict], int]:
     """Склеивает развивающиеся новости по одному сюжету в «Живой сюжет» с хронологией обновлений.
 
     Правила:
@@ -319,7 +319,7 @@ def company_feed(
     selected.sort(key=lambda item: not item.get("priority_risk"))
     stories_merged = 0
     if collapse_stories:
-        selected, stories_merged = _attach_living_stories(selected)
+        selected, stories_merged = collapse_living_stories(selected)
         selected.sort(key=relevance_order)
 
     # Этап 3: Listwise LLM-реранкер (топ-15 -> топ-5) при QLEAP_RERANKER=1 или явном use_reranker=True

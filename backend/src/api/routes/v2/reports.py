@@ -6,6 +6,7 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
+from ....agent.brief_signals import legacy_summary
 from ....agent.period_brief import build_period_brief, load_brief, weekly_brief
 from ....agent.report_history import collect_history
 from .deps import check_company, failed_request, role_for_view, in_thread, pdf_builder, pdf_response, visible_companies
@@ -34,17 +35,18 @@ async def get_brief(bid: str):
     if res is None:
         raise HTTPException(404, "Сводка не найдена")
     check_company(res["company_id"])
-    return res
+    return res if "executive" in res or res.get("status") == "draft" else {**res, "executive": legacy_summary(res)}
 
 
 @router.get("/briefs/{bid}/pdf")
 async def brief_pdf_file(bid: str):
-    brief_pdf = pdf_builder("brief_pdf")
     res = await in_thread(load_brief, bid)
     if res is None:
         raise HTTPException(404, "Сводка не найдена")
     check_company(res["company_id"])
-    return pdf_response(await in_thread(brief_pdf, res), f"Сводка_{res.get('company_id', '')}_{res.get('period', '')}.pdf")
+    if res.get("status") == "draft":
+        raise HTTPException(409, "Сводка ещё готовится")
+    return pdf_response(await in_thread(pdf_builder("brief_pdf"), res), f"Сводка_{res.get('company_id', '')}_{res.get('period', '')}.pdf")
 
 
 @router.get("/history")
