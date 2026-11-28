@@ -70,7 +70,7 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
     setReminded(false);
     reset();
   }, [reset]);
-  const { report, error, stageIdx, elapsedSec, isComposing } = useInsightReport(id, mode, resetInteractions, portfolio?.companyId);
+  const { report, error, stageIdx, elapsedSec, isComposing, retry } = useInsightReport(id, mode, resetInteractions, portfolio?.companyId);
   const feedback = useInsightFeedback(report, me);
 
   const targetCompanyId = report?.company_id || portfolio?.companyId || companyId;
@@ -181,6 +181,7 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
       <div className="state state--error" role="alert">
         <h3>Не удалось загрузить разбор</h3>
         <p>{error || "Отчёт не найден"}</p>
+        <button type="button" className="btn btn--primary" onClick={retry}>Повторить</button>
         {!portfolio && <a className="btn btn--ghost" href="#/radar">
           К ленте
         </a>}

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import type { InsightReport } from "../../types/api";
 import { useAppStore } from "../../store/useAppStore";
+import { loadInsightReport } from "./loadInsightReport";
 
 export const STAGES = [
   "Изучаю профиль компании и связи в графе контрагентов…",
@@ -34,6 +35,7 @@ export function useInsightReport(
   const [report, setReport] = useState<InsightReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [requestVersion, setRequestVersion] = useState(0);
   const current = report?.company_id === reportCompany
     && (mode === "event" ? report.event_id === id && report.role === role : report.id === id)
     ? report : null;
@@ -75,13 +77,8 @@ export function useInsightReport(
 
     const run = async () => {
       try {
-        const res = mode === "event"
-          ? await api<InsightReport>("/api/v2/insights", {
-              method: "POST",
-              signal: abort.signal,
-              body: { company_id: eventCompany, event_id: id, role: eventRole },
-            })
-          : await api<InsightReport>(`/api/v2/insights/${encodeURIComponent(id)}`, { signal: abort.signal });
+        const res = await loadInsightReport(id, abort.signal,
+          eventCompany && eventRole ? { companyId: eventCompany, role: eventRole } : undefined);
         if (abort.signal.aborted) return;
         if (mode === "event") {
           const selected = useAppStore.getState();
@@ -104,7 +101,7 @@ export function useInsightReport(
       stop();
       abort.abort();
     };
-  }, [id, mode, eventCompany, eventRole, scopedCompanyId, scope, navigate, resetInteractions]);
+  }, [id, mode, eventCompany, eventRole, scopedCompanyId, scope, navigate, resetInteractions, requestVersion]);
 
   const draftId = current?.status === "draft" ? current.id : undefined;
   useEffect(() => {
@@ -133,5 +130,11 @@ export function useInsightReport(
     };
   }, [draftId, reportCompany, scopedCompanyId, showToast]);
 
-  return { report: current, error, stageIdx, elapsedSec, isComposing };
+  const retry = () => {
+    setLoading(true);
+    setError("");
+    setRequestVersion((version) => version + 1);
+  };
+
+  return { report: current, error, stageIdx, elapsedSec, isComposing, retry };
 }

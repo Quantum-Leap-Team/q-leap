@@ -12,8 +12,8 @@ const inflation = { type: 'factor', factor: 'inflation', impact: 'risk', channel
 const october = { event: { title: 'Инфляция в октябре ускорилась до 6,87%' }, impact: 'risk', reasons: [inflation] };
 const november = { ...october, event: { title: 'Годовая инфляция в России ускорилась до 7,17%' } };
 assert.notEqual(newsHeadline(october), newsHeadline(november));
-assert.equal(newsHeadline(october), october.event.title);
-assert.equal(newsHeadline(november), november.event.title);
+assert.equal(newsHeadline(october), `${october.event.title} — давление на маржу и закупочные цены`);
+assert.equal(newsHeadline(november), `${november.event.title} — давление на маржу и закупочные цены`);
 
 const proposal = { event: { title: 'Внесён проект закона о маркировке &laquo;Обувь&raquo;' } };
 assert.equal(newsHeadline(proposal), 'Внесён проект закона о маркировке «Обувь»');
@@ -37,6 +37,6 @@ const grounded = {
 };
 assert.equal(newsHeadline(grounded), grounded.business_signal.headline);
 assert.equal(newsHeadline({ ...october, ai_headline: 'В октябре инфляция выросла до 6,87%' }),
-  'В октябре инфляция выросла до 6,87%');
+  'В октябре инфляция выросла до 6,87% — давление на маржу и закупочные цены');
 
 console.log('PASS: headlines keep the event, date and company evidence without generic duplicates');

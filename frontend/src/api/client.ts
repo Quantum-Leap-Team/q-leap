@@ -8,6 +8,12 @@ export interface ApiRequestOptions {
   keepalive?: boolean;
 }
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 async function request(
   path: string,
   opts: ApiRequestOptions = {}
@@ -47,7 +53,7 @@ async function request(
     } catch {
       // ignore json parse error
     }
-    throw new Error(detail);
+    throw new ApiError(detail, response.status);
   }
 
   return response;
