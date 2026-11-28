@@ -366,7 +366,7 @@ export const ChatBox: React.FC<{
                 {m.text}
               </div>
             ) : (
-              <ChatAnswerBlock key={i} entry={m} />
+              <ChatAnswerBlock key={i} entry={m} defaultExpanded={i === entries.length - 1} />
             )
           )}
 

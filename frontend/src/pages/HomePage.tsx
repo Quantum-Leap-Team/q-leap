@@ -2,11 +2,12 @@ import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Download, FileText, Radar } from "lucide-react";
+import { Download, FileText, Radar, Sparkles } from "lucide-react";
 import { api } from "../api/client";
 import type { FeedResponse } from "../types/api";
 import {
   BRIEF_LABEL,
+  businessInsightLine,
   fmtDate,
   PERIOD_GEN,
   plural,
@@ -32,6 +33,7 @@ export const HomePage: React.FC = () => {
   const setAutoBrief = useAppStore((s) => s.setAutoBrief);
   const checkNewRisks = useAppStore((s) => s.checkNewRisks);
   const applyHidden = useAppStore((s) => s.applyHidden);
+  const openChat = useAppStore((s) => s.openChat);
 
   const { data: feed, isLoading: feedLoading } = useQuery({
     queryKey: ["feed", companyId, role, demo, period],
@@ -71,7 +73,18 @@ export const HomePage: React.FC = () => {
   const items = applyHidden(
     feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE),
     companyId
-  );
+  ).sort((a, b) => {
+    const rankTier = (x: typeof a) => {
+      if (x.impact === "risk" && (x.priority_level === "high" || x.relevance >= 55)) return 4;
+      if (x.impact === "risk") return 3;
+      if (x.impact === "mixed") return 2;
+      if (x.impact === "opportunity") return 1;
+      return 0;
+    };
+    const tierDiff = rankTier(b) - rankTier(a);
+    if (tierDiff !== 0) return tierDiff;
+    return (b.relevance || 0) - (a.relevance || 0);
+  });
   const top = items[0];
 
   return (
@@ -80,6 +93,13 @@ export const HomePage: React.FC = () => {
         <a className="act" href="#/radar">
           <Radar size={16} aria-hidden="true" /> Бизнес-радар
         </a>
+        <button
+          className="act"
+          type="button"
+          onClick={() => openChat()}
+        >
+          <Sparkles size={16} aria-hidden="true" /> Уточнить у AI
+        </button>
         <button
           className="act"
           id="homeBrief"
@@ -158,11 +178,11 @@ export const HomePage: React.FC = () => {
             <h3>Бизнес-радар</h3>
             <p>
               {top
-                ? `Главное за ${PERIOD_GEN[period]}: ${short(
+                ? `Главный сигнал за ${PERIOD_GEN[period]}: ${short(
                     top.event.title,
                     90
                   )}`
-                : "AI отбирает новости, важные именно для вашей компании, и объясняет последствия."}
+                : "AI отбирает события под профиль компании и объясняет последствия для бизнеса."}
             </p>
           </div>
           <a className="btn btn--small" href="#/radar">
@@ -197,7 +217,11 @@ export const HomePage: React.FC = () => {
           {items.length > 0 ? (
             <ul className="w__list">
               {items.slice(0, 5).map((x) => (
-                <li key={x.event.id}>
+                <li key={x.event.id} className="w__ev-row">
+                  <div className="w__insight-line">
+                    <ImpactTag impact={x.impact} />
+                    <span>{short(businessInsightLine(x), 96)}</span>
+                  </div>
                   <a className="w__title" href={`#/event/${x.event.id}`}>
                     {unent(x.event.title)}
                   </a>
@@ -205,12 +229,22 @@ export const HomePage: React.FC = () => {
                     <span>
                       {x.event.is_synthetic
                         ? "Демо"
-                        : x.event.source_tag || ""},
-{fmtDate(x.event.published)}
+                        : x.event.source_tag || ""}
+                      , {fmtDate(x.event.published)}
                     </span>
-                    <span>
-                      <ImpactTag impact={x.impact} />
-                    </span>
+                    <button
+                      type="button"
+                      className="w__ai-link"
+                      onClick={() =>
+                        openChat(
+                          `Как новость «${short(unent(x.event.title), 90)}» касается нашей компании и что сделать в первую очередь?`,
+                          true
+                        )
+                      }
+                    >
+                      <Sparkles size={12} aria-hidden="true" />
+                      <span>Уточнить у AI</span>
+                    </button>
                   </div>
                 </li>
               ))}
@@ -231,9 +265,9 @@ export const HomePage: React.FC = () => {
         </section>
 
         <aside className="widgets">
+          <UpcomingDatesWidget />
           <RiskGauge risk={feed.risk} />
           <SectorBenchmarkWidget companyId={companyId} />
-          <UpcomingDatesWidget />
           <BankStoriesWidget ctx={ctx} />
         </aside>
       </div>

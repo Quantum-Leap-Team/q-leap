@@ -4,7 +4,7 @@ import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, FileText, Search } from "lucide-react";
+import { FileText, Search } from "lucide-react";
 import { api } from "../api/client";
 import type {
   EventCard,
@@ -17,7 +17,6 @@ import {
   fmtDate,
   IMPACT,
   PERIOD_GEN,
-  unent,
   WEAK_RELEVANCE,
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
@@ -82,7 +81,6 @@ export const RadarPage: React.FC = () => {
   const [refreshingNews, setRefreshingNews] = useState(false);
   const [includeWeak, setIncludeWeak] = useState(false);
   const [weakShown, setWeakShown] = useState(20);
-  const [revisionsOpen, setRevisionsOpen] = useState(false);
 
   const prefetchedKeys = useRef<Set<string>>(new Set());
   const splitRef = useRef<HTMLDivElement | null>(null);
@@ -152,20 +150,6 @@ export const RadarPage: React.FC = () => {
           companyId
         )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100`
       ),
-  });
-
-  const { data: forecastsData } = useQuery({
-    queryKey: ["forecasts-revisions", companyId],
-    enabled: Boolean(companyId),
-    queryFn: () =>
-      api<{
-        changed?: Array<{
-          topic: string;
-          title: string;
-          date?: string;
-          quote: string;
-        }>;
-      }>(`/api/v2/forecasts?company_id=${encodeURIComponent(companyId)}`),
   });
 
   const { data: ctx, isLoading: ctxLoading } = useCompanyContext(companyId, role);
@@ -246,7 +230,6 @@ export const RadarPage: React.FC = () => {
     feed.selection?.weak_total ?? feed.selection?.filtered_weak ?? 0;
   const weakReturned =
     feed.selection?.weak_returned ?? (includeWeak ? weakItems.length : 0);
-  const bankRevisions = forecastsData?.changed || [];
 
   const lead = all[0];
   const asOf = status?.news_as_of;
@@ -453,46 +436,6 @@ export const RadarPage: React.FC = () => {
 
       <div className="board" id="split" ref={splitRef}>
         <div id="feedBox">
-          {bankRevisions.length > 0 && (
-            <div className="radar-revs">
-              <button
-                type="button"
-                className="radar-revs__head"
-                aria-expanded={revisionsOpen}
-                onClick={() => setRevisionsOpen((v) => !v)}
-              >
-                <span className="radar-revs__badge">ЦМИ Альфа-Банка</span>
-                <span className="radar-revs__title">
-                  Банк пересмотрел прогнозы по темам вашей компании (
-                  {bankRevisions.length})
-                </span>
-                <ChevronDown
-                  size={15}
-                  className={`radar-revs__chev ${
-                    revisionsOpen ? "is-open" : ""
-                  }`}
-                  aria-hidden="true"
-                />
-              </button>
-              {revisionsOpen && (
-                <div className="radar-revs__list">
-                  {bankRevisions.map((rev, idx) => (
-                    <div key={idx} className="radar-revs__item">
-                      <div className="radar-revs__meta">
-                        <b>{rev.topic}</b>
-                        <span className="muted">
-                          {unent(rev.title)}
-                          {rev.date ? `, ${rev.date}` : ""}
-                        </span>
-                      </div>
-                      <p className="radar-revs__quote">«{unent(rev.quote)}»</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
           {filter === "saved" && !filteredItems.length ? (
             <div className="state">
               <h3>Избранное пусто</h3>

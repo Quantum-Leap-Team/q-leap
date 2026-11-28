@@ -98,6 +98,7 @@ export function useInsightReport(
   // Poll draft insight until ready
   useEffect(() => {
     if (!report || report.status !== "draft") return;
+    let cleanupVisibility: (() => void) | undefined;
     const timer = setTimeout(async () => {
       try {
         const d = await api<InsightReport>(
@@ -105,7 +106,24 @@ export function useInsightReport(
         );
         if (d.status !== "draft") {
           setReport(d);
-          showToast("Разбор готов");
+          if (document.hidden) {
+            const prevTitle = document.title;
+            document.title = "✓ Разбор готов — Бизнес-радар";
+            const onReturn = () => {
+              if (!document.hidden) {
+                document.title = prevTitle;
+                showToast("✓ Разбор готов — выводы и источники проверены");
+                document.removeEventListener("visibilitychange", onReturn);
+              }
+            };
+            document.addEventListener("visibilitychange", onReturn);
+            cleanupVisibility = () => {
+              document.title = prevTitle;
+              document.removeEventListener("visibilitychange", onReturn);
+            };
+          } else {
+            showToast("✓ Разбор готов — выводы и источники проверены");
+          }
         } else {
           setReport({ ...d });
         }
@@ -114,7 +132,10 @@ export function useInsightReport(
         setReport((prev) => (prev ? { ...prev } : prev));
       }
     }, 1800);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      cleanupVisibility?.();
+    };
   }, [report, showToast]);
 
   return { report, loading, error, stageIdx, elapsedSec, isComposing };

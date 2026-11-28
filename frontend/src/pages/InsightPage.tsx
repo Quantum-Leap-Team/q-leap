@@ -24,6 +24,7 @@ import {
   OriginTag,
 } from "../components/Widgets/Badges";
 import { InsightHeader } from "../features/insight/InsightHeader";
+import { InsightImpactChain } from "../features/insight/InsightImpactChain";
 import { InsightRecommendations } from "../features/insight/InsightRecommendations";
 import { InsightSources } from "../features/insight/InsightSources";
 import { InsightCounterparties } from "../features/insight/InsightCounterparties";
@@ -241,11 +242,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     );
   };
 
-  // Compact channel tags (replaces redundant full-width Impact Map table)
-  const channelPills = (insight.relevance?.reasons || [])
-    .filter((r) => r.label)
-    .slice(0, 4);
-
   const eventTasks = tasks.filter(
     (t) =>
       t.company_id === insight.company.id &&
@@ -313,6 +309,11 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
     })),
   ].sort((a, b) => Number(b.hit) - Number(a.hit));
 
+  const topAction = actionsNoProduct[0];
+  const topActionInTasks = topAction
+    ? eventTasks.some((task) => task.text === topAction.text && task.status !== "done")
+    : false;
+
   return (
     <div className="ins-page">
       {/* Чистая навигация назад */}
@@ -332,6 +333,10 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
         handleRemindCalendar={handleRemindCalendar}
         facts={facts}
         renderClaimList={renderClaimList}
+        topAction={topAction}
+        topActionInTasks={topActionInTasks}
+        addingTask={addingTask}
+        onAddTopAction={handleAddAction}
       />
 
       {/* Основная сетка: Документ + Правая панель контекста */}
@@ -343,19 +348,11 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
               <h2>Почему это касается вашего бизнеса</h2>
             </div>
 
-            {channelPills.length > 0 && (
-              <div className="ins-channels">
-                {channelPills.map((r, idx) => (
-                  <span key={idx} className="ins-channel-chip">
-                    <b>{r.label}</b>
-                    {r.event_signal &&
-                      r.event_signal !== "направление не определено" && (
-                        <span> — {r.event_signal}</span>
-                      )}
-                  </span>
-                ))}
-              </div>
-            )}
+            <InsightImpactChain
+              insight={insight}
+              companyName={companyName}
+              openDrawer={openDrawer}
+            />
 
             {renderClaimList(insight.why_it_matters || [], "ai")}
           </section>

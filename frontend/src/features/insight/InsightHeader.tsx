@@ -1,10 +1,21 @@
-import { CalendarPlus, Check, Download, ExternalLink, ShieldCheck } from "lucide-react";
+import {
+  CalendarPlus,
+  Check,
+  Crosshair,
+  Download,
+  ExternalLink,
+  Plus,
+  ShieldCheck,
+  Sparkles,
+  Zap,
+} from "lucide-react";
 import { PdfDownloadLink } from "../../components/Widgets/PdfDownloadLink";
-import { CONF, fmtDate, safeUrl, SEV, unent } from "../../utils/format";
+import { CONF, fmtDate, OWNER, safeUrl, SEV, short, unent } from "../../utils/format";
 import { ImpactTag } from "../../components/Widgets/Badges";
 import type {
   EventCard,
   EvidenceRecord,
+  InsightActionItem,
   InsightReport,
   InsightClaim,
 } from "../../types/api";
@@ -21,6 +32,10 @@ interface InsightHeaderProps {
     claims: InsightClaim[],
     fallbackOrigin: string
   ) => React.JSX.Element | null;
+  topAction?: InsightActionItem;
+  topActionInTasks?: boolean;
+  addingTask?: boolean;
+  onAddTopAction?: (action: InsightActionItem) => Promise<void>;
 }
 
 export function InsightHeader({
@@ -32,7 +47,41 @@ export function InsightHeader({
   handleRemindCalendar,
   facts,
   renderClaimList,
+  topAction,
+  topActionInTasks,
+  addingTask,
+  onAddTopAction,
 }: InsightHeaderProps) {
+  const whatChanged =
+    insight.what_happened?.summary ||
+    facts[0]?.text ||
+    event.summary ||
+    event.title;
+
+  const channelLabels = (insight.relevance?.reasons || [])
+    .map((r) => r.label)
+    .filter((x): x is string => Boolean(x))
+    .slice(0, 3);
+  const cpHits = insight.counterparty_impact || [];
+  const cpRoles = Array.from(
+    new Set(cpHits.map((c) => c.relation).filter((x): x is string => Boolean(x)))
+  );
+
+  const contourSummary = (() => {
+    const parts: string[] = [];
+    if (channelLabels.length > 0) {
+      parts.push(channelLabels.join(" · "));
+    }
+    if (cpHits.length > 0) {
+      const rolesStr = cpRoles.length ? ` (${cpRoles.join(", ")})` : "";
+      parts.push(`Затронуто связей: ${cpHits.length}${rolesStr}`);
+    }
+    if (!parts.length && insight.why_it_matters?.[0]?.text) {
+      parts.push(short(unent(insight.why_it_matters[0].text), 110));
+    }
+    return parts.join(" — ") || "Косвенное влияние через отраслевой профиль компании";
+  })();
+
   return (
     <header className="ins-doc-head">
       <div className="ins-doc-head__eyebrow">
@@ -100,9 +149,65 @@ export function InsightHeader({
         </span>
       </div>
 
-      {insight.what_happened?.summary && (
-        <p className="ins-doc-head__lead">{unent(insight.what_happened.summary)}</p>
-      )}
+      {/* Выжимка за 5 секунд (Dataminr Pulse style Executive Strip) */}
+      <div className="ins-exec-strip" aria-label="Суть отчёта за 5 секунд">
+        <div className="ins-exec-card">
+          <div className="ins-exec-card__label">
+            <Sparkles size={13} aria-hidden="true" />
+            <span>Что произошло</span>
+          </div>
+          <p className="ins-exec-card__text">{unent(whatChanged)}</p>
+        </div>
+
+        <div className="ins-exec-card">
+          <div className="ins-exec-card__label">
+            <Crosshair size={13} aria-hidden="true" />
+            <span>Где задело бизнес</span>
+          </div>
+          <p className="ins-exec-card__text">{contourSummary}</p>
+        </div>
+
+        <div className="ins-exec-card ins-exec-card--action">
+          <div className="ins-exec-card__label">
+            <Zap size={13} aria-hidden="true" />
+            <span>
+              Главный шаг сейчас
+              {topAction?.owner_role
+                ? ` · ${OWNER[topAction.owner_role] || topAction.owner_role}`
+                : ""}
+            </span>
+          </div>
+          {topAction ? (
+            <div className="ins-exec-card__action-body">
+              <p className="ins-exec-card__text">{short(unent(topAction.text), 135)}</p>
+              {onAddTopAction && (
+                <button
+                  type="button"
+                  className={`ins-exec-card__btn no-print ${topActionInTasks ? "is-done" : ""}`}
+                  disabled={topActionInTasks || addingTask}
+                  onClick={() => onAddTopAction(topAction)}
+                >
+                  {topActionInTasks ? (
+                    <>
+                      <Check size={13} aria-hidden="true" />
+                      <span>В задачах</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus size={13} aria-hidden="true" />
+                      <span>В задачи</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="ins-exec-card__text muted">
+              Срочных действий не требуется — держите ситуацию на контроле.
+            </p>
+          )}
+        </div>
+      </div>
 
       {/* Заметная панель действий внутри шапки документа */}
       <div className="ins-doc-head__toolbar no-print">

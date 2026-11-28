@@ -11,6 +11,7 @@ import {
   Clock,
   Download,
   RefreshCw,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -43,6 +44,7 @@ export const CalendarPage: React.FC = () => {
   const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
   const demo = useAppStore((s) => s.demo);
+  const openChat = useAppStore((s) => s.openChat);
   const showToast = useAppStore((s) => s.showToast);
 
   const [monthOffset, setMonthOffset] = useState(0);
@@ -337,22 +339,9 @@ export const CalendarPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Карточка интеграции с внешними календарями (мок + реальная выгрузка .ics) */}
-      <CalendarSyncCard
-        syncConfigOpen={syncConfigOpen}
-        setSyncConfigOpen={setSyncConfigOpen}
-        syncPrefs={syncPrefs}
-        toggleProvider={toggleProvider}
-        toggleLayer={toggleLayer}
-        updateSyncPrefs={updateSyncPrefs}
-        webcalUrl={webcalUrl}
-        handleCopyWebcal={handleCopyWebcal}
-        copiedFeed={copiedFeed}
-      />
-
       {c.items.length > 0 ? (
         <>
-          {/* Ближайшее событие (фокус руководителя) */}
+          {/* Ближайшее событие (фокус руководителя) — сразу наверху */}
           {nextUpcoming && (
             <div className={`cal-spotlight ${calCls(nextUpcoming)}`}>
               <div className="cal-spotlight__left">
@@ -367,20 +356,38 @@ export const CalendarPage: React.FC = () => {
                   {unent(nextUpcoming.title)}
                 </b>
               </div>
-              {calHref(nextUpcoming) && (
+              <div className="cal-spotlight__acts">
+                {calHref(nextUpcoming) && (
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    onClick={() => navigate(calHref(nextUpcoming))}
+                  >
+                    <span>
+                      {nextUpcoming.kind === "task"
+                        ? "К задачам"
+                        : "Открыть разбор"}
+                    </span>
+                    <ArrowUpRight size={14} aria-hidden="true" />
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn--ghost btn--small"
-                  onClick={() => navigate(calHref(nextUpcoming))}
+                  onClick={() =>
+                    openChat(
+                      `Что нужно подготовить компании к дате ${nextUpcoming.date} по событию «${short(
+                        unent(nextUpcoming.title),
+                        90
+                      )}»?`,
+                      true
+                    )
+                  }
                 >
-                  <span>
-                    {nextUpcoming.kind === "task"
-                      ? "К задачам"
-                      : "Открыть разбор"}
-                  </span>
-                  <ArrowUpRight size={14} aria-hidden="true" />
+                  <Sparkles size={14} aria-hidden="true" />
+                  <span>Уточнить у AI</span>
                 </button>
-              )}
+              </div>
             </div>
           )}
 
@@ -445,8 +452,14 @@ export const CalendarPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Двухмесячная сетка */}
+          {/* Двухмесячная сетка — сразу под фильтрами */}
           <section className="panel cal-card">
+            <div className="cal-hint-bar">
+              <span>
+                Нажмите на подсвеченную дату, чтобы раскрыть подробности.
+                Шаги из «Моих действий» и напоминания из разборов попадают сюда автоматически.
+              </span>
+            </div>
             <div className="cg-wrap">
               <CalendarMonth month={monthA} today={c.today} byDay={byDay} selectedDay={selectedDay} onSelectDay={selectDay} />
               <CalendarMonth month={monthB} today={c.today} byDay={byDay} selectedDay={selectedDay} onSelectDay={selectDay} />
@@ -548,6 +561,19 @@ export const CalendarPage: React.FC = () => {
           </p>
         </div>
       )}
+
+      {/* Интеграция с внешними календарями — внизу, чтобы не перекрывать сам календарь */}
+      <CalendarSyncCard
+        syncConfigOpen={syncConfigOpen}
+        setSyncConfigOpen={setSyncConfigOpen}
+        syncPrefs={syncPrefs}
+        toggleProvider={toggleProvider}
+        toggleLayer={toggleLayer}
+        updateSyncPrefs={updateSyncPrefs}
+        webcalUrl={webcalUrl}
+        handleCopyWebcal={handleCopyWebcal}
+        copiedFeed={copiedFeed}
+      />
     </div>
   );
 };

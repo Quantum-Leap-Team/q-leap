@@ -1,6 +1,6 @@
 import React from "react";
 import type { CalendarEventItem } from "../../types/api";
-import { CAL_KIND } from "../../utils/format";
+import { CAL_KIND, unent } from "../../utils/format";
 import { calCls, calYmd } from "./calendarDates";
 
 const CAL_WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -55,10 +55,20 @@ export function CalendarMonth({
       .join(" ");
 
     if (evs.length) {
+      const tooltip = evs
+        .map((e) => `${(CAL_KIND[e.kind] || [e.kind])[0]}: ${unent(e.title)}`)
+        .join("\n");
       days.push(
-        <button key={key} type="button" className={cls} onClick={() => onSelectDay(key)}>
+        <button
+          key={key}
+          type="button"
+          className={cls}
+          title={tooltip}
+          onClick={() => onSelectDay(key)}
+        >
           <div className="cal-cell__top">
             <b className="cal-cell__num">{d}</b>
+            <span className="cal-cell__dot" aria-hidden="true" />
             {evs.length > 1 && <span className="cal-cell__more">+{evs.length - 1}</span>}
           </div>
           <span className="cal-cell__tag">

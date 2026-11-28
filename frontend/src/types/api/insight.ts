@@ -65,6 +65,16 @@ export interface InsightTraceItem {
   counts?: Record<string, number>;
 }
 
+export interface CounterpartyImpactHit {
+  id: string;
+  relation?: string;
+  okved?: string;
+  section_name?: string;
+  share?: number;
+  direct_sector_hit?: boolean;
+  factors?: Array<{ factor: string; weight: number; polarity: number }>;
+}
+
 export interface InsightReport {
   id: string;
   status?: "draft" | "ready" | string;
@@ -113,7 +123,7 @@ export interface InsightReport {
     note?: string;
   };
   evidence: Record<string, EvidenceRecord>;
-  counterparty_impact?: Array<{ id: string }>;
+  counterparty_impact?: CounterpartyImpactHit[];
   trace: InsightTraceItem[];
   usage: {
     llm_calls: unknown[];

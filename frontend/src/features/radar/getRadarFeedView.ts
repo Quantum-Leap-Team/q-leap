@@ -69,7 +69,26 @@ export function getRadarFeedView({
     `${x.event.title} ${x.event.summary || ""} ${x.event.source_tag || ""} ${whyLine(x)}`
       .toLowerCase()
       .includes(q);
-  const filteredItems = q ? byCat.filter(matchesQuery) : byCat;
+  const searched = q ? byCat.filter(matchesQuery) : byCat;
+
+  // На общей вкладке строгий приоритет: важные риски → остальные риски → возможности → под наблюдением
+  const filteredItems =
+    filter === "all"
+      ? [...searched].sort((a, b) => {
+          const lowDiff = Number(Boolean(a._lowered)) - Number(Boolean(b._lowered));
+          if (lowDiff !== 0) return lowDiff;
+          const rankTier = (x: ScoredEventItem) => {
+            if (x.impact === "risk" && (x.priority_level === "high" || x.relevance >= 55)) return 4;
+            if (x.impact === "risk") return 3;
+            if (x.impact === "mixed") return 2;
+            if (x.impact === "opportunity") return 1;
+            return 0;
+          };
+          const tierDiff = rankTier(b) - rankTier(a);
+          if (tierDiff !== 0) return tierDiff;
+          return (b.relevance || 0) - (a.relevance || 0);
+        })
+      : searched;
 
   const shownItems = filteredItems.slice(0, shown);
   // Секция слабого фона применяет тот же поиск, что и основная лента

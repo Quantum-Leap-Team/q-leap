@@ -1,11 +1,17 @@
-import React from "react";
+import React, { useState } from "react";
 import type { AssistResponse } from "../../types/api";
 import { type ChatLogEntry } from "../../utils/chatStorage";
 import { safeUrl, short, unent } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
 
-export const ChatAnswerBlock: React.FC<{ entry: ChatLogEntry }> = ({ entry }) => {
+const COMPACT_LIMIT = 260;
+
+export const ChatAnswerBlock: React.FC<{
+  entry: ChatLogEntry;
+  defaultExpanded?: boolean;
+}> = ({ entry, defaultExpanded = false }) => {
   const openDrawer = useAppStore((s) => s.openDrawer);
+  const [expanded, setExpanded] = useState(defaultExpanded);
 
   if (entry.error) {
     return (
@@ -51,12 +57,17 @@ export const ChatAnswerBlock: React.FC<{ entry: ChatLogEntry }> = ({ entry }) =>
     });
   };
 
+  const fullText = unent(r.answer);
+  // Сворачиваем только старые длинные ответы в истории чата; последний свежий ответ всегда раскрыт чисто
+  const isLong = !defaultExpanded && fullText.length > COMPACT_LIMIT;
+  const visibleText = isLong && !expanded ? short(fullText, COMPACT_LIMIT) : fullText;
+
   // Split answer by [n] citation markers and newlines
-  const parts = unent(r.answer).split(/(\[\d+\])/g);
+  const parts = visibleText.split(/(\[\d+\])/g);
 
   return (
     <div className="chat__a">
-      <div style={{ whiteSpace: "pre-wrap" }}>
+      <div className="chat__a-body">
         {parts.map((part, idx) => {
           const m = part.match(/^\[(\d+)\]$/);
           if (m) {
@@ -87,6 +98,16 @@ export const ChatAnswerBlock: React.FC<{ entry: ChatLogEntry }> = ({ entry }) =>
           return <React.Fragment key={idx}>{part}</React.Fragment>;
         })}
       </div>
+
+      {isLong && (
+        <button
+          type="button"
+          className="chat__more-btn"
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? "Свернуть ответ" : "Показать полностью"}
+        </button>
+      )}
 
       {(r.sources || []).length > 0 && (
         <details className="chat__src">

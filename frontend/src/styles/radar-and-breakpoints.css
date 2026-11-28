@@ -273,6 +273,9 @@
 @media (max-width: 900px) {
   .ins-doc-head { padding: 18px; }
   .ins-doc-head__title { font-size: 20px; }
+  .ins-exec-strip { grid-template-columns: 1fr; }
+  .ins-chain { grid-template-columns: 1fr; }
+  .ins-chain__arrow { transform: rotate(90deg); padding: 2px 0; }
   .ins-main { padding: 4px 18px 18px; }
   .ins-conseq--two { grid-template-columns: 1fr; }
   .ins-side { position: static; }

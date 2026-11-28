@@ -1,14 +1,22 @@
-import { ChevronDown, Layers, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Layers, Sparkles, X } from "lucide-react";
+import { useState, type FormEvent, type MouseEvent } from "react";
 import { track } from "../../api/client";
 import type { ScoredEventItem } from "../../types/api";
-import { fmtDate, getTrustLevel, plural, short, unent, whyLine } from "../../utils/format";
+import {
+  businessInsightLine,
+  fmtDate,
+  getTrustLevel,
+  plural,
+  short,
+  unent,
+  whyLine,
+} from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
 import {
   AiHoverBadge,
   EffectiveDateTag,
   ImpactTag,
 } from "../../components/Widgets/Badges";
-import type { MouseEvent } from "react";
 
 interface RadarEventCardProps {
   item: ScoredEventItem;
@@ -30,7 +38,10 @@ export function RadarEventCard({
   const companyId = useAppStore((state) => state.companyId);
   const hideEvent = useAppStore((state) => state.hideEvent);
   const unhideEvent = useAppStore((state) => state.unhideEvent);
+  const openChat = useAppStore((state) => state.openChat);
   const showToast = useAppStore((state) => state.showToast);
+
+  const [aiQuestion, setAiQuestion] = useState("");
 
   const event = item.event;
   const cls = ["risk", "opportunity", "mixed"].includes(item.impact)
@@ -44,29 +55,47 @@ export function RadarEventCard({
       ).join(", ")}`
     : undefined;
 
+  // Выделяем скрытую / неочевидную связь (контрагенты, холдинг, ВЭД), которую сложно заметить вручную
+  const hiddenReason = (item.reasons || []).find((r) => {
+    const t = `${r.type || ""} ${r.channel_kind || ""} ${r.text || ""}`.toLowerCase();
+    return (
+      t.includes("контрагент") ||
+      t.includes("поставщик") ||
+      t.includes("покупател") ||
+      t.includes("групп") ||
+      t.includes("холдинг") ||
+      t.includes("фтс")
+    );
+  });
+
+  const handleAskAi = (e: FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const trimmed = aiQuestion.trim();
+    const prompt = trimmed
+      ? `По новости «${short(unent(event.title), 100)}»: ${trimmed}`
+      : `Объясни коротко, как новость «${short(unent(event.title), 100)}» повлияет на нашу компанию и что сделать в первую очередь?`;
+    openChat(prompt, true);
+    setAiQuestion("");
+  };
+
   return (
     <article
       className={`item item--${cls}${selected ? " is-selected" : ""}`}
       onClick={(click) => onSelect(click, event.id)}
     >
+      {/* Верхняя полоса: главный статус + дата вступления + AI-бейдж и скрытие */}
       <div className="item__top">
         <ImpactTag impact={item.impact} />
-        {isNew && <span className="new-dot">Новое</span>}
-        {!event.is_synthetic && (
-          <span title={alsoTitle}>
-            {trust && <span className="item__src-label">{trust.label}: </span>}
-            <span className="item__src-name">{event.source_tag || ""}</span>
-            {also ? ` +${also}` : ""}
-          </span>
-        )}
-        <span>{fmtDate(event.published)}</span>
         <EffectiveDateTag event={event} />
+        {isNew && <span className="new-dot">Новое</span>}
         {event.is_synthetic && (
           <span className="demo-tag" title="Синтетическое событие для демонстрации">
             Демо
           </span>
         )}
         <span className="item__right">
+          <span className="item__date-muted">{fmtDate(event.published)}</span>
           <AiHoverBadge
             whyText={whyLine(item)}
             modelImportance={item.model_importance}
@@ -98,6 +127,15 @@ export function RadarEventCard({
         </div>
       )}
 
+      {/* Карточка начинается с бизнес-инсайта: конкретное последствие для компании */}
+      <div className={`item__insight item__insight--${cls}`}>
+        <span className="item__insight-kicker">
+          {hiddenReason ? "Скрытая связь · " : "Для бизнеса · "}
+        </span>
+        <span>{businessInsightLine(item)}</span>
+      </div>
+
+      {/* Заголовок: конкретный закон / изменение */}
       <a className="item__title" href={`#/event/${event.id}`}>
         {unent(event.title)}
       </a>
@@ -167,11 +205,19 @@ export function RadarEventCard({
         })()}
 
       <div className="item__foot">
-        <div className="chips">
-          {(event.factors || []).slice(0, 3).map((f, idx) => (
+        {/* Второстепенные детали (источник, доверие, теги) убраны на второй уровень */}
+        <div className="item__secondary-meta">
+          {!event.is_synthetic && (
+            <span className="item__src-quiet" title={alsoTitle}>
+              {trust ? `${trust.label}: ` : ""}
+              {event.source_tag || ""}
+              {also ? ` +${also}` : ""}
+            </span>
+          )}
+          {(event.factors || []).slice(0, 2).map((f, idx) => (
             <span
               key={idx}
-              className="chip"
+              className="chip chip--quiet"
               title={f.by_model ? "Тема определена моделью" : undefined}
             >
               {f.label}
@@ -179,11 +225,36 @@ export function RadarEventCard({
           ))}
         </div>
         <div className="item__foot-btns">
-          <a className="btn btn--ghost btn--small" href={`#/event/${event.id}`}>
+          <a className="btn btn--small" href={`#/event/${event.id}`}>
             Разобрать
           </a>
         </div>
       </div>
+
+      {/* Точка входа в диалог «Уточнить у AI» сразу под новостью */}
+      <form
+        className="item__ai-ask"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={handleAskAi}
+      >
+        <Sparkles size={13} className="item__ai-ask-ico" aria-hidden="true" />
+        <input
+          type="text"
+          className="item__ai-ask-input"
+          value={aiQuestion}
+          onChange={(e) => setAiQuestion(e.target.value)}
+          placeholder="Уточнить у AI по этой новости…"
+          aria-label="Уточнить у AI по этой новости"
+        />
+        <button
+          type="submit"
+          className="item__ai-ask-btn"
+          title="Спросить у AI-ассистента"
+          aria-label="Спросить у AI"
+        >
+          <ArrowUp size={13} aria-hidden="true" />
+        </button>
+      </form>
     </article>
   );
 }
