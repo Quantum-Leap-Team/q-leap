@@ -32,18 +32,19 @@ export function HomePriorities({ items, period, onOpenCategory, onOpenCompany, c
   const riskCount = items.filter((item) => item.relevance >= WEAK_RELEVANCE && ["risk", "mixed"].includes(item.impact)).length;
   const opportunityCount = items.filter((item) => item.relevance >= WEAK_RELEVANCE && item.impact === "opportunity").length;
   const hiddenDates = new Set(loadHiddenMap()[companyId] || []);
-  const visibleDates = calendar?.items.filter((item) => !hiddenDates.has(calItemKey(item))) || [];
+  const visibleDates = calendar?.items.filter(
+    (item) => !hiddenDates.has(calItemKey(item)) && (item.kind === "norm" || item.kind === "cbr")
+  ) || [];
   const nearest = calendar && (selectCalendarFocus(visibleDates, calendar.today).next
     || visibleDates.find((item) => item.kind === "cbr" && item.date >= calendar.today));
-  const decisionLink = nearest ? calHref(nearest, "home") || "/calendar" : "/calendar";
+  const decisionLink = nearest?.kind === "cbr" ? calHref(nearest, "calendar") || "/calendar" : "/calendar";
   const decisionSignal = nearest?.event_id ? items.find((item) => item.event.id === nearest.event_id) : undefined;
   const rateImpact = rateMeetingImpact(company.profile_flags);
   const decisionTitle = nearest?.kind === "cbr" ? rateImpact.title : decisionSignal && nearest?.kind === "norm"
     ? newsHeadline(decisionSignal) : unent(nearest?.title || "");
   const decisionStep = nearest?.kind === "cbr" ? rateImpact.step
     : nearest?.kind === "norm" ? "Проверить применимость требования." : undefined;
-  const decisionLabel = nearest?.kind === "remind" ? "Ближайшее напоминание"
-    : nearest?.kind === "task" ? "Ближайшая задача" : "Ближайшее решение";
+  const decisionLabel = "Ближайшее событие";
 
   return (
     <section id="radar-priorities" className={styles.overview} aria-label="Риски и возможности компании">
