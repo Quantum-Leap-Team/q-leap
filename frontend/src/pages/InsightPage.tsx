@@ -366,6 +366,13 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
         </p>
       )}
 
+      {/* Позиция Альфа-Банка (ЦМИ) — поднята сразу под шапку и выделена визуально */}
+      <InsightBankAnalytics
+        insight={insight}
+        citationNumbers={citationNumbers}
+        prominent
+      />
+
       <div className="ins-details" key={insight.id}>
         <InsightDetail title="Почему это касается вашего бизнеса">
           <section className="ins-sec">
@@ -455,10 +462,6 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
             role={role}
             controls={calculatorInputs}
           />
-        </InsightDetail>
-
-        <InsightDetail title="Аналитика Альфа-Банка">
-          <InsightBankAnalytics insight={insight} citationNumbers={citationNumbers} />
         </InsightDetail>
 
         <InsightDetail title="Ссылки и цитаты">

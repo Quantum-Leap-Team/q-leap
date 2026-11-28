@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 
 from ..core.taxonomy import FACTORS
-from ..core.text_utils import is_readable_prose
+from ..core.text_utils import is_readable_prose, tidy_quote
 from .playbook import play, scenarios
 
 IMPACT_RU = {
@@ -243,21 +243,27 @@ def synthesize_deterministic(st: dict) -> dict:
         })
 
     bank_items = []
+    seen_bank_titles: set[str] = set()
     for k, v in E.items():
         if v["type"] != "bank_research":
             continue
-        quotes = [q for q in (v.get("view_quotes") or []) if is_readable_prose(q)]
+        title = str(v.get("title") or "")
+        if title and title in seen_bank_titles:
+            continue
+        quotes = [tidy_quote(q) for q in (v.get("view_quotes") or []) if is_readable_prose(q)]
         if not quotes:
             first = next(
-                (x for x in re.split(r"(?<=[.!?])\s+", v["text"]) if is_readable_prose(x) and len(x) > 40),
+                (tidy_quote(x) for x in re.split(r"(?<=[.!?])\s+", v["text"]) if is_readable_prose(x) and len(x) > 40),
                 None,
             )
             if not first:
                 continue
             quotes = [first[:300]]
+        if title:
+            seen_bank_titles.add(title)
         note = " (отчёт устарел — использовать с осторожностью)" if v.get("stale") else ""
         bank_items.append({"text": quotes[0] + note, "origin": "bank", "evidence": [k]})
-        if len(bank_items) >= 3:
+        if len(bank_items) >= 2:
             break
 
     actions, seen = [], set()

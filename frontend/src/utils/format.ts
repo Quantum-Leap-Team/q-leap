@@ -291,16 +291,82 @@ export function morningVerdict(
   };
 }
 
-export function newsHeadline(item: ScoredEventItem): string {
-  const contextual = unent(item.business_signal?.headline).trim() || unent(item.ai_headline).trim();
-  if (contextual) return contextual;
+const FACTOR_IMPACT_RISK: Record<string, string> = {
+  inflation: "давление на маржу и закупочные цены",
+  key_rate: "риск удорожания кредитов и новых траншей",
+  fx_rub: "риск пересчёта валютных контрактов и импорта",
+  fx_cny: "рост стоимости расчётов в юанях",
+  import_costs: "удорожание импорта и себестоимости",
+  export_access: "риск просадки экспортной выручки",
+  consumer_demand: "риск замедления спроса и продаж",
+  labor: "давление на ФОТ и найм персонала",
+  oil_gas: "влияние на топливную и сырьевую себестоимость",
+  metals: "удорожание сырья и оборудования",
+  agri: "влияние на закупочные цены сырья",
+  gold: "волатильность стоимости активов и залогов",
+  construction: "влияние на подрядчиков и сроки объектов",
+  budget: "пересмотр госзаказа и мер поддержки",
+  tax_burden: "рост налоговой нагрузки на компанию",
+  sanctions: "риск для расчётов и контрагентов",
+  bond_market: "удорожание рыночного фондирования",
+  fin_regulation: "новые требования банков и комплаенса",
+  logistics: "риск удорожания и задержек доставки",
+  economic_growth: "влияние на деловую активность и выручку",
+  pharma_regulation: "новые требования к закупкам и ценам",
+  tariffs: "рост постоянных издержек на тарифы",
+  energy_fuel: "рост расходов на топливо и энергию",
+  localization: "риск для импортных комплектующих",
+  fx_regulation: "риск задержек по валютным платежам",
+  competition: "усиление давления на маржу",
+  digital: "влияние на ИТ-бюджет и контур",
+  cyber_risk: "риск штрафов и защиты ИТ-контура",
+  compliance_legal: "риск проверок и новых требований к операциям",
+};
 
-  const title = unent(item.event.title).trim();
-  const reason = item.reasons?.find(
+const FACTOR_IMPACT_OPP: Record<string, string> = {
+  inflation: "снижение давления на закупочные издержки",
+  key_rate: "возможность удешевить фондирование или разместить остатки",
+  fx_rub: "благоприятный курс для выручки или импорта",
+  fx_cny: "возможность снизить издержки расчётов в юанях",
+  import_costs: "возможность удешевить импортные закупки",
+  export_access: "окно для расширения экспортных продаж",
+  consumer_demand: "окно возможностей для роста выручки",
+  labor: "проще закрывать вакансии и удерживать ФОТ",
+  construction: "рост спроса на проекты и подряды",
+  budget: "доступ к субсидиям и госпрограммам",
+  tax_burden: "возможность снизить налоговую нагрузку",
+  logistics: "возможность ускорить и удешевить доставку",
+  economic_growth: "благоприятный фон для расширения бизнеса",
+  localization: "возможность получить господдержку локализации",
+  digital: "возможность оптимизировать ИТ-расходы",
+};
+
+export function newsHeadline(item: ScoredEventItem): string {
+  const signalHeadline = unent(item.business_signal?.headline).trim();
+  if (signalHeadline) return signalHeadline;
+
+  const title = short(unent(item.ai_headline || item.event.title).trim(), 96);
+  const factorReason =
+    item.reasons?.find(
+      (r) => r.type === "factor" && r.factor && (r.impact === item.impact || r.impact === "risk" || r.impact === "opportunity")
+    ) || item.reasons?.find((r) => r.type === "factor" && r.factor);
+
+  const factor = factorReason?.factor;
+  if (factor) {
+    const impactPhrase =
+      item.impact === "opportunity"
+        ? FACTOR_IMPACT_OPP[factor]
+        : FACTOR_IMPACT_RISK[factor];
+    if (impactPhrase && !title.toLowerCase().includes(impactPhrase.slice(0, 18).toLowerCase())) {
+      return `${title} — ${impactPhrase}`;
+    }
+  }
+
+  const profileReason = item.reasons?.find(
     (r) => r.type === "factor" && r.channel_kind === "user_profile" &&
       (r.impact === "risk" || r.impact === "opportunity") && r.text?.trim()
   );
-  const basis = unent(reason?.text).replace(/^[^:]+:\s*/, "").trim();
+  const basis = unent(profileReason?.text).replace(/^[^:]+:\s*/, "").trim();
   return basis ? `${title} — ${basis}` : title;
 }
 
