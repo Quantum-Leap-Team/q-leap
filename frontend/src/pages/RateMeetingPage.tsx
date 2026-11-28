@@ -16,11 +16,12 @@ import { Link, useParams } from "react-router-dom";
 import { fetchCalendar, rateMeetingImpact } from "../api/calendar";
 import { useCompanyContext } from "../api/companyContext";
 import { useAddTask } from "../features/actions/useAddTask";
+import type { RateMeetingSection } from "../features/calendar/calendarDates";
 import { useAppStore } from "../store/useAppStore";
 import { daysTo, fmtDay, OWNER, plural, safeUrl, unent } from "../utils/format";
 import styles from "./RateMeetingPage.module.css";
 
-export function RateMeetingPage() {
+export function RateMeetingPage({ section }: { section: RateMeetingSection }) {
   const { date } = useParams<{ date: string }>();
   const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
@@ -68,8 +69,8 @@ export function RateMeetingPage() {
 
   return (
     <div className={styles.page}>
-      <Link className={styles.back} to="/home">
-        <ArrowLeft size={16} aria-hidden="true" /> Главное для меня
+      <Link className={styles.back} to={`/${section}`}>
+        <ArrowLeft size={16} aria-hidden="true" /> {section === "home" ? "На главную" : "К календарю"}
       </Link>
 
       <header className={styles.hero}>

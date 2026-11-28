@@ -11,6 +11,10 @@ function asModule(path, replace = (source) => source) {
 }
 
 const format = asModule("../src/utils/format.ts");
+const { calHref } = await import(asModule(
+  "../src/features/calendar/calendarDates.ts",
+  (source) => source.replace("../../utils/format", format),
+));
 const { homeSummarySignals, showSeparateHomeDecision } = await import(asModule(
   "../src/features/home/homeSummarySignals.ts",
   (source) => source.replace("../../utils/format", format),
@@ -62,5 +66,10 @@ assert.equal(showSeparateHomeDecision({ ...calendar, kind: "task" }, calendarArr
 assert.equal(showSeparateHomeDecision({ ...calendar, kind: "remind" }, calendarArrivedFirst), true);
 assert.equal(showSeparateHomeDecision({ ...calendar, applicability_confirmed: false }, calendarArrivedFirst), true);
 assert.equal(showSeparateHomeDecision(undefined, bothReady), true);
+
+const rateMeeting = { kind: "cbr", date: "2026-12-18" };
+assert.equal(calHref(rateMeeting, "home"), "/home/rate/2026-12-18");
+assert.equal(calHref(rateMeeting), "/calendar/rate/2026-12-18");
+assert.equal(calHref(calendar, "home"), "/event/payments-update");
 
 console.log("PASS: one story across calendar, weekly report and feed; confirmed date, action and separate tasks remain");

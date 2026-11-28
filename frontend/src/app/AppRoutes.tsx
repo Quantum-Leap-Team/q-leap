@@ -19,6 +19,7 @@ export function AppRoutes() {
       <Route element={<AppLayout />}>
         <Route index element={<Navigate to="/home" replace />} />
         <Route path="/home" element={<HomePage />} />
+        <Route path="/home/rate/:date" element={<RateMeetingPage section="home" />} />
         <Route path="/radar" element={<RadarPage />} />
         <Route path="/portfolio" element={<PortfolioPage />} />
         <Route path="/event/:id" element={<InsightPage mode="event" />} />
@@ -28,7 +29,7 @@ export function AppRoutes() {
         <Route path="/forecasts" element={<Navigate to="/radar" replace />} />
         <Route path="/actions" element={<ActionsPage />} />
         <Route path="/calendar" element={<CalendarPage />} />
-        <Route path="/calendar/rate/:date" element={<RateMeetingPage />} />
+        <Route path="/calendar/rate/:date" element={<RateMeetingPage section="calendar" />} />
         <Route path="/chat" element={<ChatPage />} />
         <Route path="/search" element={<Navigate to="/radar" replace />} />
         <Route path="/history" element={<HistoryPage />} />

@@ -88,7 +88,7 @@ export function HomePriorities({
     || visibleDates.find((item) => item.kind === "cbr" && item.date >= calendar.today));
   const { risks, opportunities, hasNearestInSummary } = homeSummarySignals(items, nearest, period === "week" ? weeklyBrief : undefined);
   const showDecision = showSeparateHomeDecision(nearest, { calendarLoading, feedLoading: loading, hasNearestInSummary });
-  const decisionLink = nearest ? calHref(nearest) || "/calendar" : "/calendar";
+  const decisionLink = nearest ? calHref(nearest, "home") || "/calendar" : "/calendar";
   const decisionSignal = nearest?.event_id ? items.find((item) => item.event.id === nearest.event_id) : undefined;
   const rateImpact = rateMeetingImpact(profileFlags);
   const decisionTitle = nearest?.kind === "cbr" ? rateImpact.title : decisionSignal && nearest?.kind === "norm"
