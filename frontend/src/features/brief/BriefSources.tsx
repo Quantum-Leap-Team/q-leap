@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import type { PeriodBriefResponse } from "../../types/api";
 import { fmtDate, safeUrl, unent } from "../../utils/format";
+import { bankQuoteAlreadyShown } from "./briefContent";
 
 export function BriefSources({ brief, events = [], bank = [], excerpts = false }: {
   brief: PeriodBriefResponse;
@@ -25,16 +26,18 @@ export function BriefSources({ brief, events = [], bank = [], excerpts = false }
           </li>;
         })}
       </ul>}
-      {reports.map(([ref, report]) => <BriefBankQuote key={ref} report={report} />)}
+      {reports.map(([ref, report]) => <BriefBankQuote key={ref} report={report} showQuote={!bankQuoteAlreadyShown(brief, ref)} />)}
     </>
   );
 }
 
-export function BriefBankQuote({ report }: { report: NonNullable<PeriodBriefResponse["bank"]>[string] }) {
+export function BriefBankQuote({ report, showQuote = true }: {
+  report: NonNullable<PeriodBriefResponse["bank"]>[string];
+  showQuote?: boolean;
+}) {
   return (
     <aside className="executive-brief__bank">
-      <b>Аналитика Альфа-Банка</b>
-      <p>{unent(report.quote)}</p>
+      {showQuote && <><b>Аналитика Альфа-Банка</b><p>{unent(report.quote)}</p></>}
       <small className="muted">
         {[unent(report.title), fmtDate(report.date), report.stale ? "Архивный прогноз" : ""].filter(Boolean).join(" · ")}
       </small>

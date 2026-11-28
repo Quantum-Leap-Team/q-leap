@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { RiskDisclosure } from "../../components/Widgets/RiskExplanation";
-import type { RiskExplanation, RiskGaugeData, ScoredEventItem } from "../../types/api";
-import { newsHeadline } from "../../utils/format";
+import type { BriefSignal, RiskExplanation, RiskGaugeData, ScoredEventItem } from "../../types/api";
+import { fmtDay, newsHeadline, OWNER, unent } from "../../utils/format";
 
-export function BusinessSignalCard({ companyId, company, item, risk, period, calendarPath }: {
+export function BusinessSignalCard({ companyId, company, item, risk, period, deadline, nextStep }: {
   companyId: string;
   company: string;
   item: ScoredEventItem;
   risk?: RiskGaugeData;
   period: string;
-  calendarPath?: string;
+  deadline?: string;
+  nextStep?: BriefSignal["next_step"];
 }) {
   const [open, setOpen] = useState(false);
   const explanation: RiskExplanation = item.risk_explanation ?? {
@@ -23,8 +24,11 @@ export function BusinessSignalCard({ companyId, company, item, risk, period, cal
   };
   return <RiskDisclosure inline event={item.event} companies={[{ id: companyId, label: company, ...explanation }]}
     risk={risk} period={period} open={open} onToggle={() => setOpen(!open)}
+    recommendation={nextStep && <>
+      <b>{OWNER[nextStep.owner_role || ""] || "Что поручить"}</b> {unent(nextStep.text)}
+    </>}
     reportLink={() => <>
       <Link to={`/event/${encodeURIComponent(item.event.id)}`}>Открыть разбор</Link>
-      {calendarPath && <> · <Link to={calendarPath}>Срок в календаре</Link></>}
+      {deadline && <> · <Link to="/calendar">Календарь, {fmtDay(deadline)}</Link></>}
     </>} />;
 }

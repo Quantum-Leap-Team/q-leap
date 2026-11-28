@@ -75,7 +75,6 @@ export const HomePage: React.FC = () => {
         items={items}
         period={period}
         company={company?.demo_label || c?.okved || "Выбранное юрлицо"}
-        risk={feed?.risk}
         hasCompany={Boolean(companyId)}
         profileFlags={c?.profile_flags}
         loading={feedLoading}

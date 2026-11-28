@@ -5,6 +5,7 @@ import { ImpactTag } from "./Badges";
 import { BriefDisclosure } from "../../features/brief/BriefDisclosure";
 import { FullBriefContent } from "../../features/brief/FullBriefContent";
 import { BriefBankQuote, BriefSources } from "../../features/brief/BriefSources";
+import { BRIEF_HIGHLIGHT_LIMIT, sameBriefText } from "../../features/brief/briefContent";
 import "../../features/brief/brief.css";
 
 interface PeriodBriefPanelProps {
@@ -21,8 +22,7 @@ export function PeriodBriefPanel({ period, company, brief, failed, retry }: Peri
   const headingId = useId();
   const ready = brief?.status !== "draft" ? brief?.executive : undefined;
   const title = period && BRIEF_LABEL[period] ? `Сводка за ${BRIEF_LABEL[period]}` : "Сводка";
-  const signalLimit = 3;
-  const signals = ready?.signals.slice(0, signalLimit) || [];
+  const signals = ready?.signals.slice(0, BRIEF_HIGHLIGHT_LIMIT) || [];
   const cards = brief && signals.length > 0 && <div className="executive-brief__signals">
     {signals.map((signal) => <SignalCard key={signal.id} signal={signal} brief={brief} />)}
   </div>;
@@ -53,7 +53,7 @@ export function PeriodBriefPanel({ period, company, brief, failed, retry }: Peri
           <p role="status" className="small muted">Готовим сводку</p>
           <div aria-hidden="true" className="executive-brief__placeholder skeleton-row" />
           <div className="executive-brief__signals" aria-hidden="true">
-            {Array.from({ length: signalLimit }, (_, index) => <div key={index} className="executive-brief__signal">
+            {Array.from({ length: BRIEF_HIGHLIGHT_LIMIT }, (_, index) => <div key={index} className="executive-brief__signal">
               <div className="skeleton-row skeleton-row--s" />
               <div className="skeleton-row" />
               <div className="skeleton-row skeleton-row--l" />
@@ -80,8 +80,10 @@ function SignalCard({ signal, brief }: {
         </span>}
       </div>
       <h2>{unent(signal.headline)}</h2>
-      {signal.explanation && <p>{unent(signal.explanation)}</p>}
-      {signal.next_step && !brief.actions?.length && <p className="executive-brief__step">
+      {signal.explanation && !sameBriefText(signal.explanation, brief.overview) && <p>{unent(signal.explanation)}</p>}
+      {signal.next_step && !brief.actions?.some((action) =>
+        action.owner_role === signal.next_step?.owner_role && sameBriefText(action.text, signal.next_step?.text),
+      ) && <p className="executive-brief__step">
         <b>{OWNER[signal.next_step.owner_role || ""] || "Что поручить"}</b> {unent(signal.next_step.text)}
       </p>}
       {promoted && !brief.bank_view?.length && <BriefBankQuote report={promoted} />}

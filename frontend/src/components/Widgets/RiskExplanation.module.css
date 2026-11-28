@@ -14,6 +14,9 @@
   line-height: 1.45;
 }
 
+.copy { min-width: 0; }
+.card .recommendation { margin: 4px 0 0; color: var(--ink-2); font-size: 13px; line-height: 1.4; }
+
 .badge :global(.impact) { text-transform: none; }
 
 .toggle {

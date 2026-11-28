@@ -4,6 +4,7 @@ import { OWNER, SEV, fmtDate, unent } from "../../utils/format";
 import { ImpactTag } from "../../components/Widgets/Badges";
 import { BriefSources } from "./BriefSources";
 import { BriefDisclosure } from "./BriefDisclosure";
+import { briefContent, sameBriefText } from "./briefContent";
 
 interface FullBriefContentProps {
   brief: PeriodBriefResponse;
@@ -12,12 +13,8 @@ interface FullBriefContentProps {
 
 export function FullBriefContent({ brief, signals }: FullBriefContentProps) {
   const headline = brief.headline || brief.executive?.takeaway;
-  const overview = brief.overview && brief.overview !== headline ? brief.overview : undefined;
-  const actions = brief.actions || [];
-  const bankView = brief.bank_view || [];
-  const risks = brief.risks || [];
-  const opportunities = brief.opportunities || [];
-  const topics = brief.themes || [];
+  const overview = sameBriefText(brief.overview, headline) ? undefined : brief.overview;
+  const { actions, bankView, risks, opportunities, topics } = briefContent(brief);
   const events = Object.keys(brief.events || {});
   const bank = Object.keys(brief.bank || {});
   const hasSide = actions.length > 0 || bankView.length > 0;
@@ -48,12 +45,12 @@ export function FullBriefContent({ brief, signals }: FullBriefContentProps) {
         {signals && <div className="executive-brief__highlights">{signals}</div>}
       </div>
       {(risks.length > 0 || opportunities.length > 0) && <div className="executive-brief__impacts">
-        <ImpactList title="Риски" claims={risks} brief={brief} />
-        <ImpactList title="Возможности" claims={opportunities} brief={brief} />
+        <ImpactList title="Дополнительные риски" impact="risk" claims={risks} brief={brief} />
+        <ImpactList title="Дополнительные возможности" impact="opportunity" claims={opportunities} brief={brief} />
       </div>}
       {(topics.length > 0 || Boolean(brief.caveats?.length) || events.length + bank.length > 0) &&
         <div className="executive-brief__sections">
-          {topics.length > 0 && <BriefDisclosure section label="Все сюжеты периода" count={topics.length}>
+          {topics.length > 0 && <BriefDisclosure section label="Подробности сюжетов" count={topics.length}>
             <ClaimList claims={topics} brief={brief} />
           </BriefDisclosure>}
           {Boolean(brief.caveats?.length) && <BriefDisclosure section label="Ограничения и допущения">
@@ -79,10 +76,10 @@ function ClaimRefs({ claim, brief }: { claim: BriefClaim; brief: PeriodBriefResp
   </BriefDisclosure>;
 }
 
-function ClaimList({ claims, brief }: { claims: BriefClaim[]; brief: PeriodBriefResponse }) {
+function ClaimList({ claims, brief, impact }: { claims: BriefClaim[]; brief: PeriodBriefResponse; impact?: string }) {
   return <ul className="executive-brief__list">
     {claims.map((claim, index) => <li key={index}>
-      {claim.impact && <ImpactTag impact={claim.impact} />}
+      {claim.impact && claim.impact !== impact && <ImpactTag impact={claim.impact} />}
       {claim.title && <strong>{unent(claim.title)}</strong>}
       <p>{unent(claim.text)}</p>
       {claim.severity && SEV[claim.severity] && <small className="muted">{SEV[claim.severity]}</small>}
@@ -91,13 +88,13 @@ function ClaimList({ claims, brief }: { claims: BriefClaim[]; brief: PeriodBrief
   </ul>;
 }
 
-function ImpactList({ title, claims, brief }: { title: string; claims: BriefClaim[]; brief: PeriodBriefResponse }) {
+function ImpactList({ title, impact, claims, brief }: { title: string; impact: string; claims: BriefClaim[]; brief: PeriodBriefResponse }) {
   if (claims.length === 0) return null;
   return <section className="executive-brief__group">
     <h2 className="executive-brief__subhead">{title}</h2>
-    <ClaimList claims={claims.slice(0, 2)} brief={brief} />
+    <ClaimList claims={claims.slice(0, 2)} brief={brief} impact={impact} />
     {claims.length > 2 && <BriefDisclosure label="Показать ещё" count={claims.length - 2}>
-      <ClaimList claims={claims.slice(2)} brief={brief} />
+      <ClaimList claims={claims.slice(2)} brief={brief} impact={impact} />
     </BriefDisclosure>}
   </section>;
 }

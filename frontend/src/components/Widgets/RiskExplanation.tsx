@@ -9,7 +9,7 @@ import styles from "./RiskExplanation.module.css";
 
 type RiskCompany = RiskExplanation & { id: string; label: string };
 
-export function RiskDisclosure({ event, companies, risk, period, indexCompany, open, onToggle, reportLink, inline }: {
+export function RiskDisclosure({ event, companies, risk, period, indexCompany, open, onToggle, reportLink, inline, recommendation }: {
   event: EventCard;
   companies: RiskCompany[];
   risk?: RiskGaugeData | null;
@@ -19,6 +19,7 @@ export function RiskDisclosure({ event, companies, risk, period, indexCompany, o
   onToggle: () => void;
   reportLink: (companyId: string) => ReactNode;
   inline?: boolean;
+  recommendation?: ReactNode;
 }) {
   const detailsId = useId();
   const lead = companies[0];
@@ -31,7 +32,10 @@ export function RiskDisclosure({ event, companies, risk, period, indexCompany, o
       <div className={styles.badge}>
         <ImpactTag impact="risk" label={lead?.severity === "high" ? "Высокий риск" : "Риск"} />
       </div>
-      <p className={styles.summary}>{unent(lead?.summary || event.title)}</p>
+      <div className={styles.copy}>
+        <p className={styles.summary}>{unent(lead?.summary || event.title)}</p>
+        {recommendation && <p className={styles.recommendation}>{recommendation}</p>}
+      </div>
       <button className={styles.toggle} type="button" aria-expanded={open} aria-controls={detailsId} onClick={onToggle}>
         Почему такая оценка <ChevronDown size={15} aria-hidden="true" />
       </button>

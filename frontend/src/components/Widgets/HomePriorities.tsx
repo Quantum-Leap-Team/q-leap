@@ -1,6 +1,6 @@
-import { ArrowRight, CalendarDays, ChevronRight, CircleAlert, TrendingUp } from "lucide-react";
+import { ArrowRight, CalendarDays, ChevronRight, TrendingUp } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import type { CalendarResponse, CompanyDetail, PeriodBriefResponse, RiskGaugeData, ScoredEventItem } from "../../types/api";
+import type { CalendarResponse, CompanyDetail, PeriodBriefResponse, ScoredEventItem } from "../../types/api";
 import { rateMeetingImpact } from "../../api/calendar";
 import { calHref, selectCalendarFocus } from "../../features/calendar/calendarDates";
 import { calItemKey, loadHiddenMap } from "../../features/calendar/hiddenCalendarItems";
@@ -15,7 +15,6 @@ interface Props {
   items: ScoredEventItem[];
   hasCompany: boolean;
   company: string;
-  risk?: RiskGaugeData;
   period: "day" | "week";
   profileFlags?: CompanyDetail["profile_flags"];
   loading: boolean;
@@ -75,7 +74,7 @@ function SignalRow({ row, featured = false }: { row: HomeSummarySignal; featured
 }
 
 export function HomePriorities({
-  items, hasCompany, company, risk, period, profileFlags,
+  items, hasCompany, company, period, profileFlags,
   loading, failed, retry, calendar, calendarLoading, calendarFailed, weeklyBrief, weeklyReportPath,
 }: Props) {
   const navigate = useNavigate();
@@ -140,24 +139,32 @@ export function HomePriorities({
                 </Link>}
               </div>
             </header>
-            <section className={styles.group}>
-              <h2><button type="button" onClick={() => openRadar("risk")}><CircleAlert className={styles.risk} size={17} aria-hidden="true" /> Риски <ArrowRight className={styles.groupArrow} size={15} aria-hidden="true" /></button></h2>
-              {loading ? <p className={styles.empty} role="status">Загружаем…</p> : failed ? <p className={styles.empty}>Риски не загрузились.</p> : risks.length ? (
-                <ul>{risks.map(({ item, deadline }, index) => (
-                  <li className={`${styles.signal} ${styles.riskSignal}${index === 0 ? ` ${styles.featured}` : ""}`}
-                    key={`${companyId}:${period}:${item.event.id}`}>
-                    <BusinessSignalCard companyId={companyId} company={company} risk={risk} period={period} item={item}
-                      calendarPath={deadline ? calHref(deadline) : undefined} />
-                  </li>
-                ))}</ul>
-              ) : <p className={styles.empty}>Нет рисков за выбранный период.</p>}
-            </section>
-            <section className={styles.group}>
-              <h2><button type="button" onClick={() => openRadar("opportunity")}><TrendingUp className={styles.opportunity} size={17} aria-hidden="true" /> Возможности <ArrowRight className={styles.groupArrow} size={15} aria-hidden="true" /></button></h2>
-              {loading ? <p className={styles.empty} role="status">Загружаем…</p> : failed ? <p className={styles.empty}>Возможности не загрузились.</p> : opportunities.length ? (
-                <ul>{opportunities.map((row) => <SignalRow key={row.item.event.id} row={row} featured={Boolean(row.deadline)} />)}</ul>
-              ) : <p className={styles.empty}>Нет возможностей за выбранный период.</p>}
-            </section>
+            {loading ? <p className={styles.inboxState} role="status">Загружаем сигналы…</p>
+              : failed ? <p className={styles.inboxState}>Сигналы не загрузились.</p> : <>
+                <section className={styles.group} aria-label="Риски">
+                  {risks.length ? (
+                    <ul>{risks.map(({ item, deadline, brief }, index) => (
+                      <li className={`${styles.signal} ${styles.riskSignal}${index === 0 ? ` ${styles.featured}` : ""}`}
+                        key={`${companyId}:${period}:${item.event.id}`}>
+                        <BusinessSignalCard companyId={companyId} company={company} period={period} item={item}
+                          deadline={deadline?.date} nextStep={brief?.next_step} />
+                      </li>
+                    ))}</ul>
+                  ) : <p className={styles.inboxState}>Нет рисков за выбранный период.</p>}
+                  <div className={styles.groupFooter}>
+                    <button className={styles.radarLink} type="button" aria-label="В Бизнес-радар, фильтр рисков"
+                      onClick={() => openRadar("risk")}>
+                      В Бизнес-радар <ArrowRight size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                </section>
+                <section className={styles.group}>
+                  <h2><button type="button" onClick={() => openRadar("opportunity")}><TrendingUp className={styles.opportunity} size={17} aria-hidden="true" /> Возможности <ArrowRight className={styles.groupArrow} size={15} aria-hidden="true" /></button></h2>
+                  {opportunities.length ? (
+                    <ul>{opportunities.map((row) => <SignalRow key={row.item.event.id} row={row} featured={Boolean(row.deadline)} />)}</ul>
+                  ) : <p className={styles.empty}>Нет возможностей за выбранный период.</p>}
+                </section>
+              </>}
             {failed && <button className="btn btn--small" type="button" onClick={retry}>Повторить загрузку</button>}
           </section>
         </>
