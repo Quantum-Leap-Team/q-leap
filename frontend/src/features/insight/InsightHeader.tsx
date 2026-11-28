@@ -1,6 +1,10 @@
+import { useState } from "react";
 import {
   Check,
+  Copy,
   Crosshair,
+  Mail,
+  MessageSquare,
   Plus,
   ShieldCheck,
   Sparkles,
@@ -25,8 +29,17 @@ interface InsightHeaderProps {
   topAction?: InsightActionItem;
   topActionTask?: TaskRecord;
   addingTask?: boolean;
-  onAddTopAction?: (action: InsightActionItem) => Promise<void>;
+  onAddTopAction?: (action: InsightActionItem, due?: string) => Promise<void>;
+  onDiscussManager?: (action: InsightActionItem) => void;
 }
+
+const OWNER_DATIVE: Record<string, string> = {
+  cfo: "Финансовому директору",
+  treasurer: "Казначейству",
+  ceo: "Генеральному директору",
+  accountant: "Бухгалтерии",
+  owner: "Собственнику",
+};
 
 const decisionDateFormat = new Intl.DateTimeFormat("ru-RU", {
   day: "numeric",
@@ -35,9 +48,30 @@ const decisionDateFormat = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "UTC",
 });
 
+const shortDueFormat = new Intl.DateTimeFormat("ru-RU", {
+  day: "numeric",
+  month: "long",
+  timeZone: "UTC",
+});
+
 function formatDecisionDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : decisionDateFormat.format(date);
+}
+
+function suggestDue(priority?: string): { iso: string; label: string } {
+  const now = new Date();
+  const daysAhead = priority === "high" ? 2 : priority === "low" ? 10 : 5;
+  const target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysAhead));
+  // Если выпало на выходной — переносим на ближайший рабочий день (понедельник)
+  const day = target.getUTCDay();
+  if (day === 6) target.setUTCDate(target.getUTCDate() + 2);
+  if (day === 0) target.setUTCDate(target.getUTCDate() + 1);
+  const iso = target.toISOString().slice(0, 10);
+  const label = target.getUTCDay() === 5 && daysAhead <= 5
+    ? "до пятницы"
+    : `до ${shortDueFormat.format(target)}`;
+  return { iso, label };
 }
 
 export function InsightHeader({
@@ -49,16 +83,41 @@ export function InsightHeader({
   topActionTask,
   addingTask,
   onAddTopAction,
+  onDiscussManager,
 }: InsightHeaderProps) {
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
   const effectiveDates = insightEffectiveDates(insight);
   const impact = insightImpactText(insight);
+  const suggestedDue = suggestDue(topAction?.priority);
   const taskDue = topActionTask?.due;
+  const dueLabel = taskDue ? `до ${formatDecisionDate(taskDue)}` : suggestedDue.label;
   const ownerRole = topAction?.owner_role;
   const owner = topActionTask?.owner || (ownerRole && (OWNER[ownerRole] || ownerRole));
+  const ownerDative = (ownerRole && OWNER_DATIVE[ownerRole]) || owner || "Коллеге";
   const condition = topAction && actionApplicability(topAction) === "conditional"
     ? unent(topAction.applicability?.condition || topAction.applicability_note)
     : "";
   const actionText = unent(topAction?.text);
+  const actionLower = actionText
+    ? actionText.charAt(0).toLowerCase() + actionText.slice(1).replace(/\.$/, "")
+    : "";
+  const colleagueDraft = topAction
+    ? `Коллеги, по событию «${unent(event.title)}» (${companyName}):\n` +
+      `Прошу ${actionLower} (${dueLabel}).\n` +
+      `Контекст: ${impact}`
+    : "";
+
+  const handleCopyDraft = async () => {
+    try {
+      await navigator.clipboard.writeText(colleagueDraft);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore clipboard fallback
+    }
+  };
 
   return (
     <header className="ins-doc-head">
@@ -150,40 +209,71 @@ export function InsightHeader({
         <div className="ins-exec-card ins-exec-card--action">
           <div className="ins-exec-card__label">
             <Zap size={13} aria-hidden="true" />
-            <span>Что сделать</span>
+            <span>Рекомендуемый следующий шаг</span>
           </div>
           {topAction ? (
             <div className="ins-exec-card__action-body">
-              <p className="ins-exec-card__text">{actionText}</p>
+              <p className="ins-exec-card__text">
+                <b>{ownerDative}</b> — {actionLower} <b>{dueLabel}</b>.
+              </p>
               {condition && !actionText.toLowerCase().includes(condition.toLowerCase()) && (
                 <p className="ins-exec-card__meta"><b>Условие</b> {condition}</p>
               )}
-              <div className="ins-exec-card__meta">
-                <p><b>Исполнитель</b> {owner || "не указан"}</p>
-                <p>
-                  <b>Срок задачи</b>{" "}
-                  {taskDue ? <time dateTime={taskDue}>{formatDecisionDate(taskDue)}</time> : "пока не задан"}
-                </p>
-              </div>
-              {onAddTopAction && (
+              <div className="ins-exec-card__actions no-print">
+                {onAddTopAction && (
+                  <button
+                    type="button"
+                    className={`ins-exec-card__btn ${topActionTask ? "is-done" : ""}`}
+                    disabled={Boolean(topActionTask) || addingTask}
+                    onClick={() => onAddTopAction(topAction, suggestedDue.iso)}
+                  >
+                    {topActionTask ? (
+                      <>
+                        <Check size={13} aria-hidden="true" />
+                        <span>В задачах</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus size={13} aria-hidden="true" />
+                        <span>Назначить задачу</span>
+                      </>
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
-                  className={`ins-exec-card__btn no-print ${topActionTask ? "is-done" : ""}`}
-                  disabled={Boolean(topActionTask) || addingTask}
-                  onClick={() => onAddTopAction(topAction)}
+                  className="ins-exec-card__btn ins-exec-card__btn--secondary"
+                  onClick={() => setDraftOpen((v) => !v)}
                 >
-                  {topActionTask ? (
-                    <>
-                      <Check size={13} aria-hidden="true" />
-                      <span>В задачах</span>
-                    </>
-                  ) : (
-                    <>
-                      <Plus size={13} aria-hidden="true" />
-                      <span>В задачи</span>
-                    </>
-                  )}
+                  <Mail size={13} aria-hidden="true" />
+                  <span>Черновик коллеге</span>
                 </button>
+                {onDiscussManager && (
+                  <button
+                    type="button"
+                    className="ins-exec-card__btn ins-exec-card__btn--secondary"
+                    onClick={() => onDiscussManager(topAction)}
+                  >
+                    <MessageSquare size={13} aria-hidden="true" />
+                    <span>Обсудить с менеджером</span>
+                  </button>
+                )}
+              </div>
+              {draftOpen && (
+                <div className="ins-exec-card__draft no-print">
+                  <div className="ins-exec-card__draft-head">
+                    <span>Черновик сообщения ({ownerDative.toLowerCase()})</span>
+                    <button
+                      type="button"
+                      className="ins-exec-card__draft-copy"
+                      onClick={handleCopyDraft}
+                    >
+                      {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                      {copied ? "Скопировано" : "Скопировать"}
+                    </button>
+                  </div>
+                  <p className="ins-exec-card__draft-body">{colleagueDraft}</p>
+                </div>
               )}
             </div>
           ) : (

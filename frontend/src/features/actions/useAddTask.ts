@@ -10,6 +10,7 @@ interface TaskDraft {
   text: string;
   owner: string;
   priority?: string;
+  due?: string;
   event_id: string;
   insight_id?: string;
 }

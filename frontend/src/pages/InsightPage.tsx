@@ -270,15 +270,32 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
     (x) => x.company_id === insight.company.id && x.event_id === insight.event_id
   );
 
-  const handleAddAction = (action: InsightActionItem) =>
+  const handleAddAction = (action: InsightActionItem, due?: string) =>
     addTask({
       company_id: insight.company.id,
       text: action.text,
       owner: (action.owner_role && OWNER[action.owner_role]) || action.owner_role || "",
       priority: action.priority,
+      due,
       event_id: insight.event_id,
       insight_id: insight.id,
     });
+
+  const handleDiscussManager = (action: InsightActionItem) => {
+    openDrawer({
+      kind: "bank_request",
+      title: "Обсудить с менеджером",
+      bankRequest: {
+        kind: "manager",
+        companyId: insight.company.id,
+        eventId: insight.event_id,
+        headline: insight.headline,
+        defaultMessage:
+          `Добрый день! По событию «${unent(event.title)}» хотим обсудить следующий шаг для ${companyName}: ` +
+          `${unent(action.text)}`,
+      },
+    });
+  };
 
   const handleRemindCalendar = async () => {
     if (reminded) return;
@@ -359,6 +376,7 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
         topActionTask={topActionTask}
         addingTask={addingTask}
         onAddTopAction={handleAddAction}
+        onDiscussManager={handleDiscussManager}
       />
 
       {insight.status === "draft" && (
