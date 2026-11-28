@@ -10,6 +10,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { askInsight, formatInsightAnswer } from "../../api/insightQuestions";
+import type { InsightReport } from "../../types/api";
 import { api, track } from "../../api/client";
 import type { AssistResponse } from "../../types/api";
 import {
@@ -55,6 +57,7 @@ const readCurrentEntries = (cid: string, tid: string | undefined) => {
 export const ChatBox: React.FC<{
   isPage?: boolean;
   threadId?: string;
+  insightId?: string;
   threadTitle?: string;
   threadFolderName?: string;
   threadCompanyId?: string;
@@ -66,6 +69,7 @@ export const ChatBox: React.FC<{
 }> = ({
   isPage = false,
   threadId,
+  insightId,
   threadTitle,
   threadFolderName,
   threadCompanyId,
@@ -110,6 +114,7 @@ export const ChatBox: React.FC<{
       if (!trimmed || busy) return;
       const cid = effectiveCompanyId;
       const tid = threadId;
+      const sentToken = useAppStore.getState().token;
       const gen = ++reqGenRef.current;
       const userMsg: ChatLogEntry = { role: "user", text: trimmed, t: isoNow() };
       const next = [...readCurrentEntries(cid, tid), userMsg];
@@ -123,7 +128,10 @@ export const ChatBox: React.FC<{
 
       let aiMsg: ChatLogEntry;
       try {
-        const r = await api<AssistResponse>("/api/v2/assist", {
+        const r = insightId ? formatInsightAnswer(
+          await api<InsightReport>(`/api/v2/insights/${encodeURIComponent(insightId)}`),
+          await askInsight(insightId, trimmed),
+        ) : await api<AssistResponse>("/api/v2/assist", {
           method: "POST",
           body: { company_id: cid || null, question: trimmed },
         });
@@ -131,14 +139,14 @@ export const ChatBox: React.FC<{
       } catch (e) {
         aiMsg = { role: "ai", error: (e as Error).message, t: isoNow() };
       }
-      if (reqGenRef.current !== gen) return;
+      if (reqGenRef.current !== gen || useAppStore.getState().token !== sentToken) return;
       const updated = [...readCurrentEntries(cid, tid), aiMsg];
       persistEntries(cid, tid, updated);
       setEntries(updated);
       setBusy(false);
       onLogUpdate?.();
     },
-    [busy, effectiveCompanyId, threadId, onLogUpdate]
+    [busy, effectiveCompanyId, threadId, onLogUpdate, insightId]
   );
 
   const handleDeleteOrClear = () => {

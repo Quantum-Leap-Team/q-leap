@@ -2,7 +2,7 @@ import { ChevronDown, Layers, X } from "lucide-react";
 import { track } from "../../api/client";
 import type { ScoredEventItem } from "../../types/api";
 import {
-  coreHeadline,
+  scoredEventHeadline,
   fmtDate,
   getTrustLevel,
   plural,
@@ -24,6 +24,8 @@ interface RadarEventCardProps {
   isNew: boolean;
   storyExpanded: boolean;
   onToggleStory: () => void;
+  onAsk: () => void;
+  askOpen: boolean;
   onSelect: (event: MouseEvent, eventId: string) => void;
 }
 
@@ -34,6 +36,8 @@ export function RadarEventCard({
   storyExpanded,
   onToggleStory,
   onSelect,
+  onAsk,
+  askOpen,
 }: RadarEventCardProps) {
   const companyId = useAppStore((state) => state.companyId);
   const hideEvent = useAppStore((state) => state.hideEvent);
@@ -59,6 +63,7 @@ export function RadarEventCard({
     >
       <div className="item__top">
         <ImpactTag impact={item.impact} />
+        {item.priority_risk && <strong className="item__priority">Приоритетный риск</strong>}
         {isNew && <span className="new-dot">Новое</span>}
         {!event.is_synthetic && (
           <span title={alsoTitle}>
@@ -107,16 +112,12 @@ export function RadarEventCard({
       )}
 
       <a className="item__title" href={`#/event/${event.id}`}>
-        {item.ai_headline
-          ? unent(item.ai_headline)
-          : (() => {
-              const h = coreHeadline(item);
-              const extra = [h.insight, h.eff].filter(Boolean).join(" · ");
-              return extra ? (
-                <span className="item__title-sub"> → {extra}</span>
-              ) : null;
-            })()}
+        {scoredEventHeadline(item)}
       </a>
+      <button type="button" className="preview__more item__ask"
+        aria-expanded={askOpen} onClick={(e) => { e.stopPropagation(); onAsk(); }}>
+        Уточнить у AI
+      </button>
 
       {item.story &&
         (() => {

@@ -2,7 +2,7 @@ import { getRadarFeedView } from "../features/radar/getRadarFeedView";
 import { usePeriodBrief } from "../features/radar/usePeriodBrief";
 import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Search } from "lucide-react";
 import { api } from "../api/client";
@@ -30,10 +30,13 @@ import { RadarFilters } from "../features/radar/RadarFilters";
 import { RadarWeakFeed } from "../features/radar/RadarWeakFeed";
 import { RadarPreview } from "../features/radar/RadarPreview";
 import { RadarEventCard } from "../features/radar/RadarEventCard";
+import { RadarAskForm } from "../features/radar/RadarAskForm";
 import { RadarSetup } from "../features/radar/RadarSetup";
 
 export const RadarPage: React.FC = () => {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const requestedEvent = params.get("ask");
   const queryClient = useQueryClient();
 
   const companyId = useAppStore((s) => s.companyId);
@@ -68,6 +71,7 @@ export const RadarPage: React.FC = () => {
   const showToast = useAppStore((s) => s.showToast);
   const setQuickScore = useAppStore((s) => s.setQuickScore);
 
+  const [askEventId, setAskEventId] = useState<string | null>(requestedEvent);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [openFilterMenu, setOpenFilterMenu] = useState<
     "category" | "period" | null
@@ -81,6 +85,16 @@ export const RadarPage: React.FC = () => {
   const [refreshingNews, setRefreshingNews] = useState(false);
   const [includeWeak, setIncludeWeak] = useState(false);
   const [weakShown, setWeakShown] = useState(20);
+
+  useEffect(() => {
+    if (!requestedEvent) return;
+    setAskEventId(requestedEvent);
+    setPreviewEventId(requestedEvent);
+    setFilter("all");
+    setSearch("");
+    setShown(80);
+    setParams({}, { replace: true });
+  }, [requestedEvent, setFilter, setSearch, setShown, setParams, setPreviewEventId]);
 
   const prefetchedKeys = useRef<Set<string>>(new Set());
   const splitRef = useRef<HTMLDivElement | null>(null);
@@ -493,8 +507,8 @@ export const RadarPage: React.FC = () => {
                 {shownItems.map((item) => {
                   const eventId = item.event.id;
                   return (
+                    <div key={eventId} className="radar-feed-entry">
                     <RadarEventCard
-                      key={eventId}
                       item={item}
                       selected={previewEventId === eventId}
                       isNew={isNew(item)}
@@ -504,7 +518,13 @@ export const RadarPage: React.FC = () => {
                         [eventId]: !previous[eventId],
                       }))}
                       onSelect={handleCardClick}
+                      onAsk={() => setAskEventId(askEventId === eventId ? null : eventId)}
+                      askOpen={askEventId === eventId}
                     />
+                    {askEventId === eventId && (
+                      <RadarAskForm key={`${companyId}:${role}:${eventId}`} item={item} focus />
+                    )}
+                    </div>
                   );
                 })}
               </div>

@@ -183,6 +183,6 @@ export const createRadarStore: StateCreator<AppState, [], [], RadarStore> = (set
         keep.push(x);
       }
     }
-    return keep.concat(low);
+    return [...keep, ...low].sort((a, b) => Number(Boolean(b.priority_risk)) - Number(Boolean(a.priority_risk)));
   },
 });

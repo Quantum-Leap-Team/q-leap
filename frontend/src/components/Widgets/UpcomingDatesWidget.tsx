@@ -1,41 +1,26 @@
 import { fetchCalendar } from "../../api/calendar";
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { CalendarEventItem } from "../../types/api";
-import { CAL_KIND, daysTo, fmtDay, plural, short } from "../../utils/format";
+import { CAL_KIND, fmtDay, unent } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
 
-// ---------------------------------------------------------------- "Ближайшие даты" Widget
+import { calHref, calWhen, selectCalendarFocus } from "../../features/calendar/calendarDates";
+import { calItemKey, loadHiddenMap } from "../../features/calendar/hiddenCalendarItems";
 export const UpcomingDatesWidget: React.FC = () => {
   const companyId = useAppStore((s) => s.companyId);
   const demo = useAppStore((s) => s.demo);
 
   const { data } = useQuery({
-    queryKey: ["calendar-widget", companyId, demo],
+    queryKey: ["calendar", companyId, demo],
     enabled: Boolean(companyId),
-    queryFn: () => fetchCalendar(companyId, 90, demo),
+    queryFn: () => fetchCalendar(companyId, 120, demo),
   });
 
   if (!data) return null;
-  const xs = data.items.filter((x) => x.date >= data.today || x.late).slice(0, 5);
-  if (!xs.length) return null;
-
-  const calWhen = (iso: string) => {
-    const n = daysTo(iso);
-    return n === 0
-      ? "сегодня"
-      : n > 0
-        ? `через ${n} ${plural(n, "день", "дня", "дней")}`
-        : `${-n} ${plural(-n, "день", "дня", "дней")} назад`;
-  };
-  const calHref = (x: CalendarEventItem) =>
-    x.kind === "task"
-      ? "#/actions"
-      : x.event_id
-        ? `#/event/${x.event_id}`
-        : x.kind === "remind"
-          ? "#/calendar"
-          : "";
+  const hidden = new Set(loadHiddenMap()[companyId] || []);
+  const { next: item } = selectCalendarFocus(data.items.filter((x) => !hidden.has(calItemKey(x))), data.today);
+  if (!item) return null;
+  const href = calHref(item) || "/calendar";
 
   return (
     <section className="w cal">
@@ -46,30 +31,15 @@ export const UpcomingDatesWidget: React.FC = () => {
         </a>
       </div>
       <ul className="w__list">
-        {xs.map((x, idx) => {
-          const href = calHref(x);
-          const pillLabel = (CAL_KIND[x.kind] || [x.kind])[0];
-          return (
-            <li key={`${x.date}-${idx}`}>
-              <div className={`cal__row cal--${x.kind}${x.late ? " cal--late" : ""}`}>
-                <span className="cal__date">
-                  {fmtDay(x.date)}
-                  <small className={x.late ? "bad" : ""}>
-                    {x.late ? "срок прошёл" : calWhen(x.date)}
-                  </small>
-                </span>
-                <span>
-                  <span className="cal-pill">{pillLabel}</span>{" "}
-                  {href ? (
-                    <a href={href}>{short(x.title, 90)}</a>
-                  ) : (
-                    <b>{short(x.title, 90)}</b>
-                  )}
-                </span>
-              </div>
-            </li>
-          );
-        })}
+        <li>
+          <div className={`cal__row cal--${item.kind}`}>
+            <span className="cal__date">{fmtDay(item.date)}<small>{calWhen(item.date)}</small></span>
+            <span>
+              <span className="cal-pill">{CAL_KIND[item.kind]?.[0]}</span>{" "}
+              <a href={`#${href}`}>{unent(item.title)}</a>
+            </span>
+          </div>
+        </li>
       </ul>
     </section>
   );

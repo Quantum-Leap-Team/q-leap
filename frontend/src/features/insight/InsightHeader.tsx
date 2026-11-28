@@ -57,7 +57,7 @@ export function InsightHeader({
         )}
       </div>
 
-      <h1 className="ins-doc-head__title">{unent(insight.headline)}</h1>
+      <h1 className="ins-doc-head__title">{unent(insight.business_signal?.headline || insight.headline)}</h1>
 
       <div className="ins-kpis-row">
         <ImpactTag impact={insight.impact} />

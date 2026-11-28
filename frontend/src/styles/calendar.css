@@ -641,3 +641,15 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+
+.cal-spotlight__left p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.cal-overdue {
+  margin: 0 0 16px;
+  color: var(--bad);
+}
+.cal-overdue summary {
+  cursor: pointer;
+}

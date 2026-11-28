@@ -74,8 +74,7 @@ def apply_headlines(
     """
     if not items or not headlines_enabled():
         return items, False
-    head = items[:pool_size]
-    tail = items[pool_size:]
+    head = [item for item in items[:pool_size] if not item.get("business_signal")]
     company_id = str(ctx["company"].get("id") or "")
 
     cached: dict[str, str] = {}

@@ -65,6 +65,7 @@ export interface CompanyDetail {
   size_band?: string;
   revenue: number | null;
   revenue_fmt: string;
+  is_large_business?: boolean;
   effective_revenue?: number;
   effective_revenue_basis?: "company" | "group" | "none" | string;
   fts_countries: string[];
@@ -73,6 +74,7 @@ export interface CompanyDetail {
   has_user_overrides?: boolean;
   profile_flags?: Record<string, unknown>;
   group: {
+    revenue?: number | null;
     size: number;
     revenue_fmt: string;
     members: CompanyGroupMember[];

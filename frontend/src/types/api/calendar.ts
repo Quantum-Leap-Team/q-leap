@@ -7,6 +7,10 @@ export interface CalendarEventItem {
   task_id?: number;
   reminder_id?: number;
   late?: boolean;
+  applicability_confirmed?: boolean;
+  company_relevant?: boolean;
+  company_reason?: string;
+  relevance?: number;
   demo?: boolean;
 }
 

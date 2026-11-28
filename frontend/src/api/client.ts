@@ -32,7 +32,7 @@ async function request(
   });
 
   if (!response.ok) {
-    if (response.status === 401 && path !== "/api/v2/login") {
+    if (response.status === 401 && path !== "/api/v2/login" && useAppStore.getState().token === token) {
       useAppStore.getState().logout();
     }
     let detail = `Ошибка ${response.status}`;

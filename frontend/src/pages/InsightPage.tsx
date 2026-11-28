@@ -343,6 +343,9 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
               <h2>Почему это касается вашего бизнеса</h2>
             </div>
 
+            {insight.business_signal && (
+              <p className="ins-caveat">{unent(insight.business_signal.basis)}</p>
+            )}
             {channelPills.length > 0 && (
               <div className="ins-channels">
                 {channelPills.map((r, idx) => (
@@ -499,7 +502,6 @@ export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
           {/* Полноценный встроенный чат по событию + переход в раздел «Чаты» */}
           <InsightQuestions
             insight={insight}
-            companyName={companyName}
             citationNumbers={citationNumbers}
             registerCites={registerCites}
             questions={questions}

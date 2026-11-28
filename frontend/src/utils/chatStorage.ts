@@ -1,3 +1,4 @@
+import { useAppStore } from "../store/useAppStore";
 import type { AssistResponse } from "../types/api";
 import { isoNow, short } from "./format";
 
@@ -16,7 +17,14 @@ export interface ChatFolder {
   createdAt: string;
 }
 
+export interface InsightChatContext {
+  eventId: string;
+  role: string;
+  insightId: string;
+}
+
 export interface ChatThread {
+  context?: InsightChatContext;
   id: string;
   companyId: string;
   folderId?: string;
@@ -27,12 +35,15 @@ export interface ChatThread {
   entries: ChatLogEntry[];
 }
 
-const THREADS_KEY = "qleap.chat.threads";
-const FOLDERS_KEY = "qleap.chat.folders";
+// Unowned legacy keys remain intact. A company's ID cannot prove chat ownership.
+function accountStorageKey(key: string, account = useAppStore.getState().me?.user.id) {
+  if (!account) throw new Error("Для истории чатов требуется вход");
+  return `qleap.chat.account.${encodeURIComponent(account)}.${key}`;
+}
 
 export function loadChatFolders(): ChatFolder[] {
   try {
-    const raw = localStorage.getItem(FOLDERS_KEY);
+    const raw = localStorage.getItem(accountStorageKey("folders"));
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -42,7 +53,7 @@ export function loadChatFolders(): ChatFolder[] {
 
 function saveChatFolders(folders: ChatFolder[]): void {
   try {
-    localStorage.setItem(FOLDERS_KEY, JSON.stringify(folders.slice(0, 40)));
+    localStorage.setItem(accountStorageKey("folders"), JSON.stringify(folders.slice(0, 40)));
   } catch {
     // ignore
   }
@@ -81,9 +92,9 @@ export function deleteChatFolder(folderId: string): {
   return { folders, threads };
 }
 
-export function loadChatThreads(): ChatThread[] {
+export function loadChatThreads(account?: string): ChatThread[] {
   try {
-    const raw = localStorage.getItem(THREADS_KEY);
+    const raw = localStorage.getItem(accountStorageKey("threads", account));
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -91,9 +102,9 @@ export function loadChatThreads(): ChatThread[] {
   }
 }
 
-export function saveChatThreads(threads: ChatThread[]): void {
+export function saveChatThreads(threads: ChatThread[], account?: string): void {
   try {
-    localStorage.setItem(THREADS_KEY, JSON.stringify(threads.slice(0, 60)));
+    localStorage.setItem(accountStorageKey("threads", account), JSON.stringify(threads.slice(0, 60)));
   } catch {
     // ignore
   }
@@ -147,7 +158,7 @@ export function updateChatThreadCompany(
 ): ChatThread[] {
   const threads = loadChatThreads();
   const idx = threads.findIndex((t) => t.id === threadId);
-  if (idx >= 0) {
+  if (idx >= 0 && !threads[idx].context) {
     threads[idx] = {
       ...threads[idx],
       companyId,
@@ -213,7 +224,7 @@ export function saveChatThreadEntries(
     });
   }
   saveChatThreads(threads);
-  if (companyId) {
+  if (companyId && !threads.find((thread) => thread.id === threadId)?.context) {
     saveCompanyChatLog(companyId, trimmed);
   }
 }
@@ -223,15 +234,15 @@ export function deleteChatThread(threadId: string): ChatThread[] {
   const target = threads.find((t) => t.id === threadId);
   const remaining = threads.filter((t) => t.id !== threadId);
   saveChatThreads(remaining);
-  if (target && target.companyId) {
+  if (target?.companyId && !target.context) {
     const nextForCompany = remaining.find(
-      (t) => t.companyId === target.companyId
+      (t) => t.companyId === target.companyId && !t.context
     );
     if (nextForCompany) {
       saveCompanyChatLog(target.companyId, nextForCompany.entries);
     } else {
       try {
-        localStorage.removeItem(`qleap.chat.${target.companyId}`);
+        localStorage.removeItem(accountStorageKey(`company.${target.companyId}`));
       } catch {
         // ignore
       }
@@ -242,7 +253,7 @@ export function deleteChatThread(threadId: string): ChatThread[] {
 
 export function loadCompanyChatLog(companyId: string): ChatLogEntry[] {
   try {
-    const raw = localStorage.getItem(`qleap.chat.${companyId}`);
+    const raw = localStorage.getItem(accountStorageKey(`company.${companyId}`));
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
@@ -255,14 +266,41 @@ export function saveCompanyChatLog(
 ): void {
   try {
     if (entries.length === 0) {
-      localStorage.removeItem(`qleap.chat.${companyId}`);
+      localStorage.removeItem(accountStorageKey(`company.${companyId}`));
     } else {
       localStorage.setItem(
-        `qleap.chat.${companyId}`,
+        accountStorageKey(`company.${companyId}`),
         JSON.stringify(entries.slice(-40))
       );
     }
   } catch {
     // ignore
   }
+}
+
+export function saveInsightChat(
+  account: string,
+  companyId: string,
+  context: InsightChatContext,
+  title: string,
+  entries: ChatLogEntry[] = [],
+): string {
+  const id = `ins_thread_${companyId}_${context.eventId}_${context.role}`;
+  const threads = loadChatThreads(account);
+  const existing = threads.find((thread) => thread.id === id);
+  if (!existing || entries.length) {
+    const now = isoNow();
+    saveChatThreads([{
+      id,
+      companyId,
+      title: existing?.title || short(title, 72),
+      customTitle: true,
+      folderId: existing?.folderId,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+      context,
+      entries: [...(existing?.entries || []), ...entries],
+    }, ...threads.filter((thread) => thread.id !== id)], account);
+  }
+  return id;
 }

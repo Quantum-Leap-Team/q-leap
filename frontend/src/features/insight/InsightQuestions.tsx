@@ -2,20 +2,14 @@ import React from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowUp, ArrowUpRight, MessageSquare } from "lucide-react";
 import type { InsightReport } from "../../types/api";
-import { fmtDate, isoNow, short, unent } from "../../utils/format";
+import { unent } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
-import {
-  type ChatLogEntry,
-  type ChatThread,
-  loadChatThreads,
-  saveChatThreads,
-} from "../../utils/chatStorage";
+import { saveInsightChat } from "../../utils/chatStorage";
 import { InlineCitations, OriginTag } from "../../components/Widgets/Badges";
 import type { useInsightQuestions } from "./useInsightQuestions";
 
 interface InsightQuestionsProps {
   insight: InsightReport;
-  companyName: string;
   citationNumbers: Record<string, number>;
   registerCites: (ids?: string[]) => void;
   questions: ReturnType<typeof useInsightQuestions>;
@@ -23,97 +17,23 @@ interface InsightQuestionsProps {
 
 export function InsightQuestions({
   insight,
-  companyName,
   citationNumbers,
   registerCites,
   questions,
 }: InsightQuestionsProps) {
   const navigate = useNavigate();
   const closeChat = useAppStore((state) => state.closeChat);
-  const event = insight.event;
+  const account = useAppStore((state) => state.me?.user.id);
   const { qaItems, qaInput, qaBusy, setQaInput, ask } = questions;
   const handleAskInline = (presetQuestion?: string) =>
-    ask(insight.id, registerCites, presetQuestion);
+    ask(insight, registerCites, presetQuestion);
 
   const handleOpenInChats = () => {
-    const now = isoNow();
-    const threadId = `ins_thread_${insight.id}`;
-    const existingThreads = loadChatThreads();
-    const existing = existingThreads.find((t) => t.id === threadId);
-
-    const contextAnswer = [
-      `Разбор события: «${unent(insight.headline || event.title)}» (${companyName}).`,
-      insight.what_happened?.summary ? unent(insight.what_happened.summary) : "",
-      insight.why_it_matters?.[0]?.text
-        ? `Значение для бизнеса: ${unent(insight.why_it_matters[0].text)}`
-        : "",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-
-    const baseEntries: ChatLogEntry[] = [
-      {
-        role: "ai",
-        r: {
-          answer: contextAnswer,
-          sources: event.link
-            ? [
-                {
-                  n: 1,
-                  title: unent(event.title),
-                  quote: short(unent(insight.what_happened?.summary || ""), 180),
-                  source: event.source_tag || "СМИ",
-                  date: event.published ? fmtDate(event.published) : "",
-                  event_id: event.id,
-                  link: event.link,
-                },
-              ]
-            : [],
-        },
-        t: existing?.createdAt || now,
-      },
-    ];
-
-    for (const qa of qaItems) {
-      if (qa.loading) continue;
-      baseEntries.push({
-        role: "user",
-        text: qa.question,
-        t: qa.t,
-      });
-      if (qa.answer) {
-        baseEntries.push({
-          role: "ai",
-          r: { answer: unent(qa.answer), sources: [] },
-          t: qa.t,
-        });
-      } else if (qa.error) {
-        baseEntries.push({
-          role: "ai",
-          error: qa.error,
-          t: qa.t,
-        });
-      }
-    }
-
-    const nextThread: ChatThread = {
-      id: threadId,
-      companyId: insight.company.id,
-      folderId: existing?.folderId || "",
-      title: `Разбор: ${short(unent(insight.headline || event.title), 44)}`,
-      customTitle: true,
-      createdAt: existing?.createdAt || now,
-      updatedAt: now,
-      entries:
-        existing && existing.entries.length > baseEntries.length
-          ? existing.entries
-          : baseEntries,
-    };
-
-    const rest = existingThreads.filter((t) => t.id !== threadId);
-    saveChatThreads([nextThread, ...rest]);
+    if (!account) return;
+    const id = saveInsightChat(account, insight.company_id,
+      { eventId: insight.event_id, role: insight.role, insightId: insight.id }, unent(insight.event.title));
     closeChat();
-    navigate("/chat");
+    navigate(`/chat?thread=${encodeURIComponent(id)}`);
   };
 
   return (
@@ -181,7 +101,7 @@ export function InsightQuestions({
                     <InlineCitations
                       ids={entry.evidence}
                       claimText={entry.answer || ""}
-                      evidenceMap={insight.evidence}
+                      evidenceMap={entry.answerSources ? { ...insight.evidence, ...entry.answerSources } : insight.evidence}
                       citeNumberMap={citationNumbers}
                     />
                   </div>

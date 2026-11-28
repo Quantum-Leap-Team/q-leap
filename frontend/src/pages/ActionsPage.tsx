@@ -1,5 +1,6 @@
 import { fetchTasksAndRequests } from "../api/tasks";
 import React, { useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { TaskRecord } from "../types/api";
@@ -21,32 +22,55 @@ const REQ_CLS: Record<string, string> = {
 
 export const ActionsPage: React.FC = () => {
   const queryClient = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const requestedTask = params.get("task");
+  const scope = useAppStore((s) => s.scope);
   const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
-  const tasks = useAppStore((s) => s.tasks);
-  const requests = useAppStore((s) => s.requests);
   const setTasksAndRequests = useAppStore((s) => s.setTasksAndRequests);
   const actCompany = useAppStore((s) => s.actCompany);
   const setActCompany = useAppStore((s) => s.setActCompany);
   const openDrawer = useAppStore((s) => s.openDrawer);
   const showToast = useAppStore((s) => s.showToast);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["tasks-requests"],
-    queryFn: async () => {
-      const { tasks, requests } = await fetchTasksAndRequests();
-      setTasksAndRequests(tasks, requests);
-      return { tasks, requests };
-    },
+  const query = useQuery({
+    queryKey: ["tasks-requests", me?.user.id, scope],
+    queryFn: fetchTasksAndRequests,
   });
+  const tasks = query.data?.tasks;
+  const requests = query.data?.requests;
+  const companyLabels = new Map((me?.companies || []).map((company) => [company.id, company.demo_label || company.id]));
+  if (scope === "all") {
+    for (const id of [companyId, ...(query.data?.tasks || []).map((task) => task.company_id),
+      ...(query.data?.requests || []).map((request) => request.company_id)]) {
+      if (id && !companyLabels.has(id)) companyLabels.set(id, id);
+    }
+  }
+  const focusTask = query.data?.tasks.find((task) => String(task.id) === requestedTask);
+  const selectedCompany = focusTask?.company_id || (companyLabels.has(actCompany) ? actCompany : "");
 
   useEffect(() => {
-    if (actCompany && tasks.length && !tasks.some((x) => x.company_id === actCompany)) {
-      setActCompany("");
-    }
-  }, [actCompany, tasks, setActCompany]);
+    if (query.data) setTasksAndRequests(query.data.tasks, query.data.requests);
+  }, [query.data, setTasksAndRequests]);
+  useEffect(() => {
+    if (!focusTask) return;
+    document.getElementById(`task-${focusTask.id}`)?.scrollIntoView({ block: "center" });
+  }, [focusTask, tasks]);
 
-  if (isLoading && !data) {
+  const selectCompany = (id: string) => {
+    setActCompany(id);
+    if (requestedTask) setParams({}, { replace: true });
+  };
+
+  if (query.isError) {
+    return (
+      <div className="state" role="alert">
+        Не удалось загрузить действия.
+        <button type="button" className="btn" onClick={() => void query.refetch()}>Повторить</button>
+      </div>
+    );
+  }
+  if (!tasks || !requests) {
     return (
       <div>
         <div className="skeleton-row" />
@@ -57,7 +81,10 @@ export const ActionsPage: React.FC = () => {
   }
 
   const refreshAll = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["tasks-requests"] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["tasks-requests"] }),
+      queryClient.invalidateQueries({ queryKey: ["calendar"] }),
+    ]);
   };
 
   const patchTask = async (id: number, body: Record<string, unknown>) => {
@@ -96,15 +123,12 @@ export const ActionsPage: React.FC = () => {
   };
 
   const mineSet = new Set((me?.companies || []).map((c) => c.id));
-  const distinctTaskCompanies = Array.from(
-    new Set(tasks.map((x) => x.company_id))
-  );
-  const multi = distinctTaskCompanies.length > 1;
+  const multi = companyLabels.size > 1;
   const xs = tasks.filter(
-    (x) => !actCompany || x.company_id === actCompany
+    (x) => !selectedCompany || x.company_id === selectedCompany
   );
   const reqs = requests.filter(
-    (x) => !actCompany || x.company_id === actCompany
+    (x) => !selectedCompany || x.company_id === selectedCompany
   );
   const owners = Array.from(
     new Set([
@@ -141,24 +165,25 @@ export const ActionsPage: React.FC = () => {
         >
           <button
             type="button"
-            className={`seg__btn ${actCompany ? "" : "is-on"}`}
-            onClick={() => setActCompany("")}
+            className={`seg__btn ${selectedCompany ? "" : "is-on"}`}
+            onClick={() => selectCompany("")}
           >
-            Все компании
+            {scope === "all" ? "Все компании" : "Все мои компании"}
           </button>
-          {distinctTaskCompanies.map((c) => (
+          {Array.from(companyLabels, ([id, label]) => (
             <button
-              key={c}
+              key={id}
               type="button"
-              className={`seg__btn ${actCompany === c ? "is-on" : ""}`}
-              onClick={() => setActCompany(c)}
+              className={`seg__btn ${selectedCompany === id ? "is-on" : ""}`}
+              onClick={() => selectCompany(id)}
             >
-              {c}
+              {label}
             </button>
           ))}
         </div>
       )}
 
+      {requestedTask && !focusTask && <p role="status">Задача недоступна или удалена.</p>}
       {xs.length > 0 ? (
         <div className="kanban">
           {ACT_COLS.map(([colKey, colLabel]) => {
@@ -200,6 +225,8 @@ export const ActionsPage: React.FC = () => {
                     return (
                       <article
                         key={x.id}
+                        id={`task-${x.id}`}
+                        data-focused={focusTask?.id === x.id || undefined}
                         className={`kcard${
                           late ? " kcard--late" : soon ? " kcard--soon" : ""
                         }`}
@@ -273,7 +300,7 @@ export const ActionsPage: React.FC = () => {
 
                         {(multi || !mineSet.has(x.company_id)) && (
                           <div className="small muted">
-                            Компания {x.company_id}
+                            Компания {companyLabels.get(x.company_id) || x.company_id}
                           </div>
                         )}
 

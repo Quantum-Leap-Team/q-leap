@@ -65,7 +65,18 @@ export interface LivingStory {
   updates: StoryUpdate[];
 }
 
+export interface BusinessSignal {
+  headline: string;
+  process: string;
+  basis: string;
+  applicability: "confirmed" | "conditional";
+  effective_date?: string | null;
+  impact: string;
+}
+
 export interface ScoredEventItem {
+  business_signal?: BusinessSignal;
+  priority_risk?: boolean;
   event: EventCard;
   relevance: number;
   impact: "risk" | "opportunity" | "mixed" | "watch" | "uncertain" | string;

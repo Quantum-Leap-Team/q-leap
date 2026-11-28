@@ -99,13 +99,6 @@
   color: var(--red);
 }
 
-/* Бизнес-инсайт в заголовке: «... → рост издержек «Грузоперевозки» (с 1 января 2027)» */
-.item__title .item__title-sub {
-  color: var(--ink-3);
-  font-weight: 500;
-  font-size: 13px;
-}
-
 .item__why {
   margin-top: 6px;
   color: var(--ink-2);

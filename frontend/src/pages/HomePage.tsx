@@ -10,8 +10,8 @@ import {
   fmtDate,
   PERIOD_GEN,
   plural,
+  scoredEventHeadline,
   short,
-  unent,
   WEAK_RELEVANCE,
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
@@ -20,6 +20,7 @@ import { RiskGauge } from "../components/Widgets/RiskGauge";
 import { BankStoriesWidget } from "../components/Widgets/BankStoriesWidget";
 import { SectorBenchmarkWidget } from "../components/Widgets/SectorBenchmarkWidget";
 import { TodoAttentionCard } from "../components/Widgets/TodoAttentionCard";
+import { BusinessSignalCard } from "../features/radar/BusinessSignalCard";
 import { UpcomingDatesWidget } from "../components/Widgets/UpcomingDatesWidget";
 
 export const HomePage: React.FC = () => {
@@ -32,19 +33,23 @@ export const HomePage: React.FC = () => {
   const setAutoBrief = useAppStore((s) => s.setAutoBrief);
   const checkNewRisks = useAppStore((s) => s.checkNewRisks);
   const applyHidden = useAppStore((s) => s.applyHidden);
+  const hiddenRevision = useAppStore((s) => s.hiddenRevision);
 
-  const { data: feed, isLoading: feedLoading } = useQuery({
-    queryKey: ["feed", companyId, role, demo, period],
+  const feedQuery = useQuery({
+    queryKey: ["feed", companyId, role, demo, period, false],
     enabled: Boolean(companyId),
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}`
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=false&weak_limit=100`, { signal }
       ),
   });
 
-  const { data: ctx, isLoading: ctxLoading } = useCompanyContext(companyId, role);
+  const contextQuery = useCompanyContext(companyId, role);
+  const { data: ctx } = contextQuery;
+  const { data: feed } = feedQuery;
+  const companyName = useAppStore((s) => s.me?.companies.find((c) => c.id === companyId)?.demo_label);
 
   useEffect(() => {
     if (feed) {
@@ -52,7 +57,15 @@ export const HomePage: React.FC = () => {
     }
   }, [feed, checkNewRisks]);
 
-  if (feedLoading || ctxLoading || !feed || !ctx) {
+  if (contextQuery.isError && !ctx) {
+    return (
+      <div className="state" role="alert">
+        Не удалось загрузить компанию.
+        <button type="button" className="btn" onClick={() => void contextQuery.refetch()}>Повторить</button>
+      </div>
+    );
+  }
+  if (feedQuery.isLoading || !ctx) {
     return (
       <div>
         <div className="skeleton-row skeleton-row--s" />
@@ -65,14 +78,13 @@ export const HomePage: React.FC = () => {
 
   const c = ctx.company;
   const p = ctx.payments;
-  // Та же лента, что на радаре: слабые события отфильтрованы, скрытия
-  // пользователя применены — счётчики карточки «Требует внимания»
-  // совпадают с табами фильтров на радаре (хаб-задача #10).
+  void hiddenRevision;
   const items = applyHidden(
-    feed.items.filter((x) => x.relevance >= WEAK_RELEVANCE),
+    (feed?.items || []).filter((x) => x.relevance >= WEAK_RELEVANCE),
     companyId
   );
-  const top = items[0];
+  const top = items.find((item) => item.business_signal);
+  const otherEvents = c.is_large_business ? items.filter((item) => item !== top) : items;
 
   return (
     <div>
@@ -150,26 +162,19 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
 
-        <TodoAttentionCard items={items} asLinks />
-
-        <div className="hero__card promo">
-          <span className="badge-new promo__tag">Новое</span>
-          <div>
-            <h3>Бизнес-радар</h3>
-            <p>
-              {top
-                ? `Главное за ${PERIOD_GEN[period]}: ${short(
-                    top.event.title,
-                    90
-                  )}`
-                : "AI отбирает новости, важные именно для вашей компании, и объясняет последствия."}
-            </p>
-          </div>
-          <a className="btn btn--small" href="#/radar">
-            Открыть радар
-          </a>
-        </div>
+        {c.is_large_business ? (
+          <BusinessSignalCard
+            company={companyName || c.id}
+            item={feedQuery.isError ? undefined : top}
+            failed={feedQuery.isError}
+            retry={() => void feedQuery.refetch()}
+          />
+        ) : (c.revenue == null || c.group.revenue == null) && (
+          <p className="small muted">Сегмент компании не определён</p>
+        )}
       </section>
+
+      <TodoAttentionCard items={items} asLinks />
 
       <div className="tabs">
         <div className="tabs__list">
@@ -194,12 +199,12 @@ export const HomePage: React.FC = () => {
               ›
             </a>
           </div>
-          {items.length > 0 ? (
+          {otherEvents.length > 0 ? (
             <ul className="w__list">
-              {items.slice(0, 5).map((x) => (
+              {otherEvents.slice(0, 5).map((x) => (
                 <li key={x.event.id}>
                   <a className="w__title" href={`#/event/${x.event.id}`}>
-                    {unent(x.event.title)}
+                    {scoredEventHeadline(x)}
                   </a>
                   <div className="w__meta">
                     <span>
@@ -217,7 +222,7 @@ export const HomePage: React.FC = () => {
             </ul>
           ) : (
             <div className="state">
-              <h3>За {PERIOD_GEN[period]} значимых событий нет</h3>
+              <h3>{top ? "Других значимых событий нет" : `За ${PERIOD_GEN[period]} значимых событий нет`}</h3>
               <p>Расширьте период, чтобы увидеть более ранние события.</p>
               <button
                 className="btn"
@@ -231,7 +236,7 @@ export const HomePage: React.FC = () => {
         </section>
 
         <aside className="widgets">
-          <RiskGauge risk={feed.risk} />
+          {feed && <RiskGauge risk={feed.risk} />}
           <SectorBenchmarkWidget companyId={companyId} />
           <UpcomingDatesWidget />
           <BankStoriesWidget ctx={ctx} />

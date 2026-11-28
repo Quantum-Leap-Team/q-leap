@@ -16,7 +16,7 @@ import {
   updateChatThreadCompany,
 } from "../../utils/chatStorage";
 
-export function useChatWorkspace() {
+export function useChatWorkspace(requestedThread: string | null) {
   const me = useAppStore((s) => s.me);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -68,10 +68,11 @@ export function useChatWorkspace() {
   useEffect(() => {
     const { threads: t } = refreshAll();
     setActiveThreadId((prev) => {
+      if (requestedThread && t.some((x) => x.id === requestedThread)) return requestedThread;
       if (prev && t.some((x) => x.id === prev)) return prev;
       return t[0]?.id || "";
     });
-  }, []);
+  }, [requestedThread]);
 
   useEffect(() => {
     if (editingThreadId && threadEditRef.current) {
@@ -128,7 +129,7 @@ export function useChatWorkspace() {
       const comp = t.companyId ? companyMap[t.companyId] : undefined;
       const hay = `${t.title || ""} ${t.companyId || ""} ${
         comp?.demo_label || ""
-      } ${t.entries.map((e) => e.text || "").join(" ")}`.toLowerCase();
+      } ${t.entries.map((e) => e.text || e.r?.answer || "").join(" ")}`.toLowerCase();
       return hay.includes(q);
     });
   }, [threads, q, companyMap]);

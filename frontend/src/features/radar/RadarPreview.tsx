@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MODEL_LEVEL, fmtDate, safeUrl, short, unent, whyLine } from "../../utils/format";
+import { MODEL_LEVEL, fmtDate, safeUrl, scoredEventHeadline, short, unent, whyLine } from "../../utils/format";
 import { ImpactTag } from "../../components/Widgets/Badges";
 import type { ScoredEventItem } from "../../types/api";
 
@@ -33,7 +33,7 @@ export function RadarPreview({
           ×
         </button>
       </div>
-      <h3 className="preview__title">{unent(previewItem.event.title)}</h3>
+      <h3 className="preview__title">{scoredEventHeadline(previewItem)}</h3>
       <div className="small muted">
         {previewItem.event.is_synthetic
           ? "Демо-событие"
@@ -68,7 +68,7 @@ export function RadarPreview({
 
       <div className="preview__block">
         <div className="preview__label">Почему это про вас</div>
-        <p>{whyLine(previewItem)}</p>
+        <p>{unent(previewItem.business_signal?.basis || whyLine(previewItem))}</p>
       </div>
 
       {previewItem.event.triage && !previewItem.event.triage.business_relevant && (
