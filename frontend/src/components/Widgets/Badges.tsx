@@ -28,10 +28,10 @@ const IMPACT_STATUS_COLOR: Record<
   uncertain: "grey",
 };
 
-export const ImpactTag: React.FC<{ impact?: string }> = ({
+export const ImpactTag: React.FC<{ impact?: string; label?: string }> = ({
   impact = "watch",
+  label = IMPACT[impact] || "Под наблюдением",
 }) => {
-  const label = IMPACT[impact] || "Под наблюдением";
   const color = IMPACT_STATUS_COLOR[impact] || "grey";
   return (
     <Status

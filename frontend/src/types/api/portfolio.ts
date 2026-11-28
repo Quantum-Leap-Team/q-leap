@@ -1,4 +1,4 @@
-import type { EventCard, RiskGaugeData } from "./events";
+import type { EventCard, RiskExplanation, RiskGaugeData } from "./events";
 
 export interface PortfolioCompanyStat {
   id: string;
@@ -39,6 +39,11 @@ export interface PortfolioSignal {
   next_step: string;
 }
 
+export interface PortfolioPrioritySignal extends PortfolioSignal {
+  item: PortfolioEventItem;
+  risk_companies: Array<RiskExplanation & { id: string; label: string }>;
+}
+
 export interface PortfolioDirection {
   section: string | null;
   label: string;
@@ -52,7 +57,7 @@ export interface PortfolioResponse {
   period: string;
   status: "ready" | "no_data";
   risk_count: number;
-  priority_signals: Array<PortfolioSignal & { item: PortfolioEventItem }>;
+  priority_signals: PortfolioPrioritySignal[];
   directions: PortfolioDirection[];
   total: number;
   multi: number;

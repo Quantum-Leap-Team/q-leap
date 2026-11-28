@@ -238,7 +238,7 @@ export const RadarPage: React.FC = () => {
     feed.selection?.weak_total ?? feed.selection?.filtered_weak ?? 0;
   const weakReturned =
     feed.selection?.weak_returned ?? (includeWeak ? weakItems.length : 0);
-  const lead = all[0];
+  const lead = all.find((item) => !item._lowered && item.risk_explanation?.severity === "high") ?? all[0];
   const asOf = status?.news_as_of;
   const lastAt = status?.news_refresh?.last_at;
   const hiddenCount = Object.keys(getHidden(companyId).events).length;
@@ -368,6 +368,7 @@ export const RadarPage: React.FC = () => {
         c={c}
         period={period}
         all={all}
+        risk={feed.risk}
         lead={lead}
         splitRef={splitRef}
       />

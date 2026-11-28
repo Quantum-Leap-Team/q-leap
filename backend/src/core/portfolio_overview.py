@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from .business_signals import PROCESSES, business_signal, regulatory_dates
+from .business_signals import PROCESSES, business_signal, regulatory_dates, risk_explanation
 from .taxonomy import FACTORS
 
 RISK_IMPACTS = frozenset({"risk", "mixed"})
@@ -39,7 +39,8 @@ def company_signal(ctx: dict, item: dict, today: date, effect: str) -> dict:
     factors = [r for r in item["reasons"] if r.get("type") == "factor"]
     reason = next((r for r in factors if r.get("impact") in effects), factors[0] if factors else {})
     factor = reason.get("factor")
-    signal = business_signal(ctx, {**item, "impact": effect, "reasons": [reason] if reason else []}, today)
+    focused_item = {**item, "impact": effect, "reasons": [reason] if reason else []}
+    signal = business_signal(ctx, focused_item, today)
     if signal and signal["impact"] != effect:
         signal = None
     signal = signal or {}
@@ -59,6 +60,7 @@ def company_signal(ctx: dict, item: dict, today: date, effect: str) -> dict:
         "effective_date": upcoming,
         "next_step": CHECKS.get(factor) or DOMAIN_CHECKS.get(taxonomy.get("domain"))
         or "Профильной команде проверить, какие договоры или операции затрагивает событие.",
+        **({"risk_explanation": risk_explanation(focused_item, signal, today)} if effect == "risk" else {}),
     }
 
 
@@ -70,9 +72,11 @@ def portfolio_overview(
 
     def order(entry: tuple[dict, dict], effect: str) -> tuple:
         item, hit = entry
-        deadline = details[hit["id"], item["event"]["id"], effect]["effective_date"]
+        signal = details[hit["id"], item["event"]["id"], effect]
+        deadline = signal["effective_date"]
         urgent = effect == "risk" and deadline is not None and deadline <= urgent_until
-        return not urgent, deadline if urgent else "", -hit["relevance"], -item["strong"], item["event"]["id"]
+        serious = (signal.get("risk_explanation") or {}).get("severity") == "high"
+        return not urgent, deadline if urgent else "", not serious, -hit["relevance"], -item["strong"], item["event"]["id"]
 
     def candidates(effect: str, allowed: set[str]) -> list[tuple[dict, dict]]:
         accepted = RISK_IMPACTS if effect == "risk" else OPPORTUNITY_IMPACTS
@@ -98,6 +102,22 @@ def portfolio_overview(
             **signal,
         }
 
+    def priority_card(entry: tuple[dict, dict]) -> dict:
+        item, lead = entry
+        event_id = item["event"]["id"]
+        affected = [
+            {"id": hit["id"], "label": hit["label"], **details[hit["id"], event_id, "risk"]["risk_explanation"]}
+            for hit in item["companies"] if (hit["id"], event_id, "risk") in details
+        ]
+        # A serious open question should remain visible even if another company
+        # has an earlier deadline or a confirmed exposure to the same event.
+        affected.sort(key=lambda hit: (
+            hit["severity"] != "high",
+            hit["severity"] == "high" and hit["applicability"] == "confirmed",
+            hit["id"] != lead["id"],
+        ))
+        return {**brief(entry, "risk"), "item": item, "risk_companies": affected}
+
     directions = {}
     for company in companies:
         section = company["section"]
@@ -119,7 +139,7 @@ def portfolio_overview(
     top_risks = candidates("risk", {company["id"] for company in companies})[:3]
     return {
         "status": "ready" if has_data else "no_data",
-        "priority_signals": [{**brief(entry, "risk"), "item": entry[0]} for entry in top_risks],
+        "priority_signals": [priority_card(entry) for entry in top_risks],
         "directions": sorted(directions.values(), key=lambda group: (
             group["status"] != "signals", group["section"] is None, group["label"],
         )),

@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 
 from backend.src.agent import headline
 from backend.src.core import bank_view, feed
-from backend.src.core.business_signals import business_signal, regulatory_dates
+from backend.src.core.business_signals import business_signal, regulatory_dates, risk_explanation
 from backend.src.core.ranking import score_event
 
 
@@ -52,6 +52,47 @@ class BusinessSignalTests(unittest.TestCase):
             "title": "Внесён законопроект, требования могут вступить в силу",
             "effective_dates": ["2026-12-05"],
         }), [])
+
+    def test_severe_bank_payment_disruption_requires_a_company_channel_and_a_consequence(self):
+        event = {"title": "Китайские банки ужесточили проверку платежей", "countries": ["Китай"]}
+        for detail, severity in (
+            ("Импортёры столкнулись с задержками расчётов до 15 рабочих дней.", "high"),
+            ("Импортёры сообщили о задержке критичных платежей.", "high"),
+            ("Импортёры сообщили о задержке платежей на два дня.", "risk"),
+            ("Импортёры не столкнулись с задержкой критичных платежей.", "risk"),
+        ):
+            with self.subTest(detail=detail):
+                item = {"event": {**event, "summary": detail}, "impact": "risk", "relevance": 99}
+                assessment = risk_explanation(item, business_signal(context(), item, TODAY), TODAY)
+                self.assertEqual(assessment["severity"], severity)
+                self.assertEqual(assessment["applicability"], "conditional")
+                if severity == "high":
+                    self.assertIn("проходят ли ближайшие платежи через эти банки", assessment["summary"])
+                    self.assertEqual(assessment["severity_basis"], detail)
+                    self.assertIn("Китай", assessment["applicability_basis"])
+                unmatched = business_signal(context("Казахстан"), item, TODAY)
+                self.assertEqual(risk_explanation(item, unmatched, TODAY)["severity"], "risk")
+
+    def test_confirmed_deadline_is_not_high_severity_by_itself(self):
+        item = {"event": NOTICE, "impact": "risk", "relevance": 99}
+        assessment = risk_explanation(item, business_signal(context(), item, TODAY), TODAY)
+        self.assertEqual(assessment["severity"], "risk")
+        self.assertEqual(assessment["applicability"], "confirmed")
+        self.assertTrue(assessment["summary"].startswith("Через 7 дней "))
+        self.assertIsNone(assessment["check"])
+
+    def test_reported_supply_disruption_is_high_when_company_exposure_is_confirmed(self):
+        ctx = context()
+        ctx["exposures"] = [{"factor": "logistics", "channels": [
+            {"kind": "product", "evidence": ["FTS_COUNTRY_NAME"], "polarity": -1, "text": "Есть поставки из Китая"},
+        ]}]
+        item = {"event": {"title": "На границе с Китаем остановка поставок", "countries": ["Китай"],
+                          "factors": [{"factor": "logistics", "direction": 1}]},
+                "impact": "risk", "reasons": [{"factor": "logistics", "impact": "risk"}]}
+        assessment = risk_explanation(item, business_signal(ctx, item, TODAY), TODAY)
+        self.assertEqual(assessment["severity"], "high")
+        self.assertEqual(assessment["applicability"], "confirmed")
+        self.assertIsNone(assessment["check"])
 
     def test_foreign_rate_cannot_be_personalized_as_russian_borrowing_risk(self):
         ctx = context()

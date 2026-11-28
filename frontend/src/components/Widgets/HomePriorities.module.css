@@ -28,6 +28,7 @@
 .opportunity { color: var(--green); }
 .group ul { list-style: none; margin: 0; padding: 0; }
 .signal { border-top: 1px solid var(--line); }
+.riskSignal { padding: 10px 16px; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 9px 16px; color: var(--ink); text-decoration: none; }
 .row:hover { background: var(--fill); }
 .featured { background: color-mix(in srgb, var(--blue-tint) 25%, var(--surface)); box-shadow: inset 3px 0 var(--blue); }
@@ -45,7 +46,7 @@
 @media (max-width: 570px) {
   .decision { align-items: flex-start; flex-direction: column; padding: 13px; gap: 10px; }
   .decisionAction { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-  .row, .group h2 button { padding-inline: 11px; }
+  .row, .riskSignal, .group h2 button { padding-inline: 11px; }
   .rowEnd { gap: 3px; }
   .rowEnd svg { width: 12px; }
 }

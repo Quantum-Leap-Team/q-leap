@@ -164,6 +164,8 @@ def _load_raw() -> list[dict]:
                     continue
                 item = {"title": x["title"], "summary": x.get("summary", ""), "source": "demo",
                         "source_tag": "Демо-событие", "link": "", "published": x.get("published"), "kind": "demo"}
+                if x.get("recent"):
+                    item["published"] = latest or today.isoformat()
                 # Only curated demo fixtures can supply a verified scope. RSS and
                 # user-entered text are classified through the normal path.
                 if notice := x.get("verified_notice"):

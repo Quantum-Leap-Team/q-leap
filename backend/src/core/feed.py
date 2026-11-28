@@ -10,7 +10,7 @@ import time
 from collections import Counter, OrderedDict
 from typing import Optional
 
-from .business_signals import business_signal, priority_risk_order
+from .business_signals import business_signal, priority_risk_order, risk_explanation
 from .context import build_context
 from .dedup import WINDOW_H, facts_conflict
 from .events import parse_date
@@ -29,7 +29,7 @@ STRONG_RELEVANCE = 45  # «касается компании»: в счётчи�
 
 FEED_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "kind", "is_synthetic", "category",
                      "factors", "sectors", "importance", "numbers", "also_reported_by", "effective_dates", "triage")
-PORTFOLIO_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "is_synthetic", "factors")
+PORTFOLIO_EVENT_FIELDS = ("id", "title", "summary", "source_tag", "link", "published", "is_synthetic", "factors", "also_reported_by")
 
 
 _STORY_STOPWORDS = frozenset({
@@ -374,6 +374,10 @@ def company_feed(
 
     src = Counter(x["event"].get("source_tag") or "—" for x in selected)
     top = selected[:limit]
+    today = utc_now().date()
+    for item in top:
+        if item["impact"] in RISK_IMPACTS:
+            item["risk_explanation"] = risk_explanation(item, item.get("business_signal"), today)
     weak_top = weak_selected[:weak_limit]
     impacts = Counter(x["impact"] for x in top[:10] if x["relevance"] >= STRONG_RELEVANCE)
     reranked_by_id = {x["event"]["id"]: x for x in (*selected, *weak_selected) if "reranker_grade" in x}

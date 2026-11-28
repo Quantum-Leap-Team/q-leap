@@ -41,6 +41,7 @@ function PortfolioContent({ userId }: { userId: string }) {
   const overview = usePortfolio(effectivePeriod);
   const matrix = usePortfolioMatrix(effectivePeriod, matrixState.open && Boolean(overview.data));
   const data = overview.data;
+  const indexCompany = data?.companies.find((company) => company.risk.index === data.risk?.index)?.label;
 
   useLayoutEffect(() => {
     if (!returnView || restoredEntry.current === location.key) return;
@@ -138,7 +139,7 @@ function PortfolioContent({ userId }: { userId: string }) {
           </div>
           {data.priority_signals.length > 0 ? <div className="portfolio-signals">
             {data.priority_signals.map((signal) => <PortfolioSignalCard key={signal.event_id} signal={signal}
-              companies={data.companies} open={openSignalId === signal.event_id}
+              risk={data.risk} period={effectivePeriod} indexCompany={indexCompany} open={openSignalId === signal.event_id}
               onToggle={() => setOpenSignalId(openSignalId === signal.event_id ? null : signal.event_id)}
               onOpenReport={openReport} />)}
           </div> : <p className="panel portfolio-overview__notice">
@@ -201,7 +202,7 @@ function PortfolioContent({ userId }: { userId: string }) {
               })}
               {!items.length && <div className="state"><h3>Событий нет</h3><p>Выберите другой период или фильтр.</p></div>}
             </div>
-            {data.risk && <aside className="widgets"><RiskGauge risk={data.risk} /></aside>}
+            {data.risk && <aside className="widgets"><RiskGauge risk={data.risk} period={effectivePeriod} indexCompany={indexCompany} /></aside>}
           </div>
         </section>
       </>}

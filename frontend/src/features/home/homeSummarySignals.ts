@@ -28,7 +28,7 @@ export interface HomeSummarySignal {
 export function homeSummarySignals(items: ScoredEventItem[], nearest?: CalendarEventItem, brief?: PeriodBriefResponse) {
   const relevant = items.filter((item) =>
     item.relevance >= WEAK_RELEVANCE && ["risk", "mixed", "opportunity"].includes(item.impact),
-  );
+  ).sort((a, b) => Number(b.risk_explanation?.severity === "high") - Number(a.risk_explanation?.severity === "high"));
   const deadlineId = nearest?.kind === "norm" && nearest.applicability_confirmed ? nearest.event_id : undefined;
   const deadlineItem = deadlineId ? relevant.find((item) => eventIds(item).includes(deadlineId)) : undefined;
   const prioritized = deadlineItem ? [deadlineItem, ...relevant.filter((item) => item !== deadlineItem)] : relevant;

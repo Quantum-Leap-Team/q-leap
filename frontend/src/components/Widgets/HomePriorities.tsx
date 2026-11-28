@@ -1,9 +1,10 @@
 import { ArrowRight, CalendarDays, ChevronRight, CircleAlert, TrendingUp } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import type { CalendarResponse, CompanyDetail, PeriodBriefResponse, ScoredEventItem } from "../../types/api";
+import type { CalendarResponse, CompanyDetail, PeriodBriefResponse, RiskGaugeData, ScoredEventItem } from "../../types/api";
 import { rateMeetingImpact } from "../../api/calendar";
 import { calHref, selectCalendarFocus } from "../../features/calendar/calendarDates";
 import { calItemKey, loadHiddenMap } from "../../features/calendar/hiddenCalendarItems";
+import { BusinessSignalCard } from "../../features/radar/BusinessSignalCard";
 import { useAppStore } from "../../store/useAppStore";
 import { fmtDay, newsHeadline, OWNER, unent } from "../../utils/format";
 import { homeSummarySignals } from "../../features/home/homeSummarySignals";
@@ -13,6 +14,8 @@ import styles from "./HomePriorities.module.css";
 interface Props {
   items: ScoredEventItem[];
   hasCompany: boolean;
+  company: string;
+  risk?: RiskGaugeData;
   period: "day" | "week";
   profileFlags?: CompanyDetail["profile_flags"];
   loading: boolean;
@@ -71,7 +74,10 @@ function SignalRow({ row, featured = false }: { row: HomeSummarySignal; featured
   );
 }
 
-export function HomePriorities({ items, hasCompany, period, profileFlags, loading, failed, retry, calendar, calendarLoading, calendarFailed, weeklyBrief, weeklyReportPath }: Props) {
+export function HomePriorities({
+  items, hasCompany, company, risk, period, profileFlags,
+  loading, failed, retry, calendar, calendarLoading, calendarFailed, weeklyBrief, weeklyReportPath,
+}: Props) {
   const navigate = useNavigate();
   const companyId = useAppStore((s) => s.companyId);
   const setPeriod = useAppStore((s) => s.setPeriod);
@@ -136,7 +142,13 @@ export function HomePriorities({ items, hasCompany, period, profileFlags, loadin
             <section className={styles.group}>
               <h2><button type="button" onClick={() => openRadar("risk")}><CircleAlert className={styles.risk} size={17} aria-hidden="true" /> Риски <ArrowRight className={styles.groupArrow} size={15} aria-hidden="true" /></button></h2>
               {loading ? <p className={styles.empty} role="status">Загружаем…</p> : failed ? <p className={styles.empty}>Риски не загрузились.</p> : risks.length ? (
-                <ul>{risks.map((row, index) => <SignalRow key={row.item.event.id} row={row} featured={index === 0} />)}</ul>
+                <ul>{risks.map(({ item, deadline }, index) => (
+                  <li className={`${styles.signal} ${styles.riskSignal}${index === 0 ? ` ${styles.featured}` : ""}`}
+                    key={`${companyId}:${period}:${item.event.id}`}>
+                    <BusinessSignalCard companyId={companyId} company={company} risk={risk} period={period} item={item}
+                      calendarPath={deadline ? calHref(deadline) : undefined} />
+                  </li>
+                ))}</ul>
               ) : <p className={styles.empty}>Нет рисков за выбранный период.</p>}
             </section>
             <section className={styles.group}>

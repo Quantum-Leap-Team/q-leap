@@ -17,6 +17,7 @@ export const HomePage: React.FC = () => {
   const role = useAppStore((s) => s.role);
   const period = useAppStore((s) => s.period === "day" ? "day" : "week");
   const demo = useAppStore((s) => s.demo);
+  const company = useAppStore((s) => s.me?.companies.find((entry) => entry.id === companyId));
   const checkNewRisks = useAppStore((s) => s.checkNewRisks);
   const applyHidden = useAppStore((s) => s.applyHidden);
   const hiddenRevision = useAppStore((s) => s.hiddenRevision);
@@ -73,6 +74,8 @@ export const HomePage: React.FC = () => {
       <HomePriorities
         items={items}
         period={period}
+        company={company?.demo_label || c?.okved || "Выбранное юрлицо"}
+        risk={feed?.risk}
         hasCompany={Boolean(companyId)}
         profileFlags={c?.profile_flags}
         loading={feedLoading}

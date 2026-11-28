@@ -47,7 +47,6 @@
 
 .portfolio-section__heading,
 .portfolio-links,
-.portfolio-signal__meta,
 .portfolio-directions__signals {
   display: flex;
   align-items: baseline;
@@ -69,26 +68,11 @@
 
 .portfolio-signal {
   min-width: 0;
-  display: grid;
-  gap: var(--sp-2);
   padding: var(--sp-3);
-  border-top: 2px solid var(--red);
 }
 
 .portfolio-signals > .portfolio-signal {
   margin-top: 0;
-}
-
-.portfolio-signal__meta {
-  align-items: center;
-  color: var(--ink-2);
-  font-size: 12px;
-}
-
-.portfolio-signal__basis,
-.portfolio-signal__check {
-  font-size: 13px;
-  line-height: 1.45;
 }
 
 .portfolio-link {
@@ -112,31 +96,23 @@
   font-size: 12px;
 }
 
-.portfolio-signal__details,
 .portfolio-matrix__details {
   padding-top: var(--sp-3);
   border-top: 1px solid var(--line);
 }
 
-.portfolio-signal__details p,
 .portfolio-matrix__details p {
   margin: var(--sp-2) 0;
 }
 
-.portfolio-signal__details ul,
 .portfolio-directions {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.portfolio-signal__details li + li,
 .portfolio-directions li + li {
   border-top: 1px solid var(--line);
-}
-
-.portfolio-signal__details li {
-  padding: var(--sp-2) 0;
 }
 
 .portfolio-directions li {
