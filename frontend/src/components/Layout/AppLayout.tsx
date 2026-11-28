@@ -22,6 +22,8 @@ export const AppLayout: React.FC = () => {
   const pendingInsights = useAppStore((s) => s.pendingInsights);
   const radarHighCount = useAppStore((s) => s.radarHighCount);
   const openDrawer = useAppStore((s) => s.openDrawer);
+  const closeDrawer = useAppStore((s) => s.closeDrawer);
+  const drawer = useAppStore((s) => s.drawer);
   const startTour = useAppStore((s) => s.startTour);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -106,11 +108,13 @@ export const AppLayout: React.FC = () => {
             type="button"
             aria-label="Уведомления"
             onClick={() =>
-              openDrawer({
-                kind: "notifications",
-                title: "Уведомления",
-                eyebrow: "Альфа-Бизнес",
-              })
+              drawer?.kind === "notifications"
+                ? closeDrawer()
+                : openDrawer({
+                    kind: "notifications",
+                    title: "Уведомления",
+                    eyebrow: "Альфа-Бизнес",
+                  })
             }
           >
             <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">

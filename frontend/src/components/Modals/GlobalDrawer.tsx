@@ -1,4 +1,4 @@
-import { NotificationsDrawer } from "./drawers/NotificationsDrawer";
+import { NotificationsPopover } from "./drawers/NotificationsDrawer";
 import { CompanyInfoDrawer } from "./drawers/CompanyInfoDrawer";
 import { UserDrawer } from "./drawers/UserDrawer";
 import { StoryDrawer } from "./drawers/StoryDrawer";
@@ -53,6 +53,12 @@ export const GlobalDrawer: React.FC = () => {
   }, [drawer, closeDrawer]);
 
   if (!drawer) return null;
+
+  // Уведомления — компактный тёмный поповер внизу справа: без модального
+  // фона, чтобы ленту можно было листать при открытом поповере
+  if (drawer.kind === "notifications") {
+    return <NotificationsPopover />;
+  }
 
   const renderBankRequest = () => {
     const br = drawer.bankRequest;
@@ -188,7 +194,6 @@ export const GlobalDrawer: React.FC = () => {
           {drawer.kind === "story" && <StoryDrawer drawer={drawer} />}
           {drawer.kind === "user" && <UserDrawer />}
           {drawer.kind === "company_info" && <CompanyInfoDrawer drawer={drawer} />}
-          {drawer.kind === "notifications" && <NotificationsDrawer />}
           {drawer.kind === "bank_request" && renderBankRequest()}
           {drawer.kind === "scenario" && <ScenarioDrawerContent />}
           {drawer.kind === "profile_refine" && (

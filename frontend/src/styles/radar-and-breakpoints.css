@@ -307,7 +307,7 @@
 }
 
 @media print {
-  .side, .topbar, .mobile-nav, .mobile-sheet, .fab, .no-print, .ask, .fb, .toast, .drawer, .btn, .filters, .back, .product .btn { display: none !important; }
+  .side, .topbar, .mobile-nav, .mobile-sheet, .fab, .no-print, .ask, .fb, .toast, .drawer, .notes-pop, .btn, .filters, .back, .product .btn { display: none !important; }
   body { background: #fff; }
   .layout, .ins-grid { display: block; }
   .q, .panel, .brief, .ins-hero, .theme { break-inside: avoid; border: 1px solid #E0E0E0; }
