@@ -340,7 +340,6 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
                 companyName={companyName}
                 openDrawer={openDrawer}
               />
-              {renderClaimList(insight.why_it_matters || [], "ai")}
               <InsightCounterparties
                 allCounterparties={allCounterparties}
                 openDrawer={openDrawer}

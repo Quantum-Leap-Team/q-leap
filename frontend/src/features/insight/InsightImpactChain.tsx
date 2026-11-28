@@ -9,6 +9,25 @@ interface InsightImpactChainProps {
   openDrawer: (drawer: DrawerState) => void;
 }
 
+function compactEffectText(raw?: string | null): string {
+  let text = unent(raw || "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  // Убираем длинные вводные префиксы детерминированного синтезатора
+  text = text.replace(
+    /^(?:при неблагоприятном развитии по затронутому контуру|косвенный отраслевой эффект(?:\s*\([^)]*\))?|косвенный эффект через отрасль(?:\s*\([^)]*\))?)\s*:\s*/i,
+    ""
+  );
+  // Убираем вводные скобки, если текст длинный
+  if (text.length > 95) {
+    text = text.replace(/\s*\([^)]{8,60}\)/g, "");
+  }
+  text = text.replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  text = text.charAt(0).toUpperCase() + text.slice(1);
+  const firstSent = text.split(/(?<=[.!?])\s+/)[0] || text;
+  return short(firstSent, 105);
+}
+
 export function InsightImpactChain({
   insight,
   companyName,
@@ -27,14 +46,8 @@ export function InsightImpactChain({
   const primaryReasons = reasons.slice(0, 3);
   const topCpHits = cpHits.slice(0, 3);
 
-  const primaryEffect =
-    risks[0]?.mechanism ||
-    risks[0]?.text ||
-    opps[0]?.mechanism ||
-    opps[0]?.text ||
-    insight.why_it_matters?.[0]?.text ||
-    "Требуется оценка влияния на показатели компании";
-
+  const riskText = compactEffectText(risks[0]?.text);
+  const oppText = compactEffectText(opps[0]?.text);
   const isRisk = insight.impact === "risk" || (insight.impact === "mixed" && risks.length > 0);
   const isOpp = insight.impact === "opportunity";
 
@@ -46,13 +59,14 @@ export function InsightImpactChain({
 
   const EffectIcon = isRisk ? TrendingDown : isOpp ? TrendingUp : Eye;
 
-  const effectLabel = isRisk
-    ? "Риск для бизнеса"
-    : isOpp
-      ? "Возможность"
-      : insight.impact === "mixed"
-        ? "Смешанный эффект"
-        : "Под наблюдением";
+  const effectLabel =
+    riskText && oppText
+      ? "Эффект для баланса"
+      : isRisk
+        ? "Риск для баланса"
+        : isOpp
+          ? "Возможность"
+          : "Эффект для бизнеса";
 
   return (
     <div className="ins-chain" aria-label="Цепочка влияния события на бизнес">
@@ -68,7 +82,8 @@ export function InsightImpactChain({
               <span key={idx} className="ins-chain__pill">
                 <b>{r.label}</b>
                 {r.event_signal &&
-                  r.event_signal !== "направление не определено" && (
+                  r.event_signal !== "направление не определено" &&
+                  !/stage\s*1|llm/i.test(r.event_signal) && (
                     <span className="muted"> · {r.event_signal}</span>
                   )}
               </span>
@@ -160,18 +175,37 @@ export function InsightImpactChain({
         <ArrowRight size={16} />
       </div>
 
-      {/* Узел 3: Итоговый эффект */}
+      {/* Узел 3: Эффект для баланса (красная — риск, зелёная — возможность) */}
       <div className={`ins-chain__node ins-chain__node--effect ${effectToneClass}`}>
         <div className="ins-chain__eyebrow">
           <EffectIcon size={13} aria-hidden="true" />
           <span>3. {effectLabel}</span>
         </div>
-        <div className="ins-chain__text">{short(unent(primaryEffect), 115)}</div>
-        {insight.horizon && (
-          <div className="ins-chain__sub">
-            Горизонт: {String(insight.horizon).replace(/\s*\(.*\)\s*$/, "")}
-          </div>
-        )}
+        <div className="ins-chain__scens">
+          {riskText && (
+            <div className="ins-chain__scen ins-chain__scen--risk">
+              <div className="ins-chain__scen-head">
+                <TrendingDown size={13} aria-hidden="true" />
+                <b>Риск</b>
+              </div>
+              <p>{short(riskText, 140)}</p>
+            </div>
+          )}
+          {oppText && (
+            <div className="ins-chain__scen ins-chain__scen--opp">
+              <div className="ins-chain__scen-head">
+                <TrendingUp size={13} aria-hidden="true" />
+                <b>Возможность</b>
+              </div>
+              <p>{short(oppText, 140)}</p>
+            </div>
+          )}
+          {!riskText && !oppText && (
+            <div className="ins-chain__scen">
+              <p>{short(unent(insight.why_it_matters?.[0]?.text || "Требуется оценка влияния на показатели компании"), 140)}</p>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
