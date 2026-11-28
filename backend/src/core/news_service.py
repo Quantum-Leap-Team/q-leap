@@ -173,6 +173,7 @@ def _load_raw() -> list[dict]:
                     item["verified_notice"] = {
                         "country": notice["country"],
                         "process": notice["process"],
+                        "effect": notice.get("effect"),
                         "effective_date": due.isoformat(),
                     }
                 items.append(item)

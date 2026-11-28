@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { PeriodBriefResponse } from "../types/api";
 import { useAppStore } from "../store/useAppStore";
@@ -9,16 +9,16 @@ import { PdfDownloadLink } from "../components/Widgets/PdfDownloadLink";
 
 export const BriefPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const queryClient = useQueryClient();
   const companyId = useAppStore((s) => s.companyId);
   const setCompanyId = useAppStore((s) => s.setCompanyId);
 
-  const { data: brief, isLoading } = useQuery({
+  const { data: brief, isLoading } = useQuery<PeriodBriefResponse>({
     queryKey: ["brief", id],
     enabled: Boolean(id),
-    queryFn: () =>
+    refetchInterval: ({ state }) => state.data?.status === "draft" ? 2500 : false,
+    queryFn: ({ signal }) =>
       api<PeriodBriefResponse>(
-        `/api/v2/briefs/${encodeURIComponent(id || "")}`
+        `/api/v2/briefs/${encodeURIComponent(id || "")}`, { signal }
       ),
   });
 
@@ -27,14 +27,6 @@ export const BriefPage: React.FC = () => {
       setCompanyId(brief.company_id);
     }
   }, [brief, companyId, setCompanyId]);
-
-  useEffect(() => {
-    if (!brief || brief.status !== "draft") return;
-    const timer = setTimeout(() => {
-      queryClient.invalidateQueries({ queryKey: ["brief", id] });
-    }, 3500);
-    return () => clearTimeout(timer);
-  }, [brief, id, queryClient]);
 
   if (isLoading || !brief) {
     return (

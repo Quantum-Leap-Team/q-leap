@@ -1101,6 +1101,21 @@ td.bad { color: var(--red); font-weight: 600; }
   box-shadow: var(--shadow-card);
 }
 
+.weekly-brief {
+  margin-bottom: var(--sp-4);
+}
+
+.weekly-brief__topics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--sp-3) var(--sp-5);
+  margin-top: var(--sp-2);
+}
+
+.weekly-brief__topics .w__meta {
+  margin-bottom: 5px;
+}
+
 .w__head {
   display: flex;
   justify-content: space-between;

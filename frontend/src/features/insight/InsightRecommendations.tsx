@@ -92,7 +92,7 @@ export function InsightRecommendations({
           })}
         </div>
       ) : (
-        <p className="muted small">Специальных действий не требуется.</p>
+        <p className="muted small">Рекомендации пока не сформированы.</p>
       )}
 
       {products.length > 0 ? (

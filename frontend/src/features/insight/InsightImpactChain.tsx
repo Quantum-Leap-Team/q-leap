@@ -140,7 +140,7 @@ export function InsightImpactChain({
             })}
             {cpHits.length > 3 && (
               <span className="ins-chain__more">
-                + ещё {cpHits.length - 3} в боковой панели
+                + ещё {cpHits.length - 3} в блоке «Контрагенты и группа»
               </span>
             )}
           </div>

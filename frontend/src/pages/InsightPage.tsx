@@ -7,15 +7,16 @@ import { InsightQuestions } from "../features/insight/InsightQuestions";
 import { useInsightFeedback } from "../features/insight/useInsightFeedback";
 import { useInsightQuestions } from "../features/insight/useInsightQuestions";
 import { STAGES, useInsightReport } from "../features/insight/useInsightReport";
+import { CalendarPlus, Check, Download, ExternalLink } from "lucide-react";
 import { useCallback } from "react";
 import { useCompanyContext } from "../api/companyContext";
 import { useAddTask } from "../features/actions/useAddTask";
 import React, { useState } from "react";
-import { useLocation, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { InsightActionItem, InsightClaim } from "../types/api";
-import { dedupeFacts, OWNER, short, unent, whyLine } from "../utils/format";
+import { dedupeFacts, OWNER, safeUrl, short, unent, whyLine } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import {
   AiDisclaimer,
@@ -23,6 +24,10 @@ import {
   InlineCitations,
   OriginTag,
 } from "../components/Widgets/Badges";
+import { PdfDownloadLink } from "../components/Widgets/PdfDownloadLink";
+import { InsightBankAnalytics } from "../features/insight/InsightBankAnalytics";
+import { InsightDetail } from "../features/insight/InsightDetail";
+import { insightDisplayTitle, selectInsightAction } from "../features/insight/insightDecision";
 import { InsightHeader } from "../features/insight/InsightHeader";
 import { InsightImpactChain } from "../features/insight/InsightImpactChain";
 import { InsightRecommendations } from "../features/insight/InsightRecommendations";
@@ -30,18 +35,9 @@ import { InsightSources } from "../features/insight/InsightSources";
 import { InsightCounterparties } from "../features/insight/InsightCounterparties";
 import { InsightRelatedEvents } from "../features/insight/InsightRelatedEvents";
 
-import { PortfolioInsightNav } from "../features/insight/PortfolioInsightNav";
-import type { PortfolioInsightContext } from "../features/portfolio/portfolioNavigation";
-
-export function InsightPage({ mode }: { mode: "event" | "insight" }) {
-  const { id } = useParams<{ id: string }>();
-  const { state } = useLocation();
-  const context = (state as { portfolioInsight?: PortfolioInsightContext } | null)?.portfolioInsight;
-  const portfolio = mode === "event" && context?.eventId === id ? context : undefined;
-  return <InsightContent key={`${mode}:${id}:${portfolio?.companyId ?? ""}`} mode={mode} portfolio={portfolio} />;
-}
-
-const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: PortfolioInsightContext }> = ({ mode, portfolio }) => {
+export const InsightPage: React.FC<{ mode: "event" | "insight" }> = ({
+  mode,
+}) => {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const { addTask, addingTask } = useAddTask();
@@ -64,10 +60,10 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
     setReminded(false);
     reset();
   }, [reset]);
-  const { report, error, stageIdx, elapsedSec, isComposing } = useInsightReport(id, mode, resetInteractions, portfolio?.companyId);
+  const { report, error, stageIdx, elapsedSec, isComposing } = useInsightReport(id, mode, resetInteractions);
   const feedback = useInsightFeedback(report, me);
 
-  const targetCompanyId = report?.company_id || portfolio?.companyId || companyId;
+  const targetCompanyId = report?.company_id || companyId;
 
   const { data: companyContext } = useCompanyContext(targetCompanyId, role);
 
@@ -75,29 +71,29 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
 
   if (isComposing) {
     const q = id ? quickScores[id] : undefined;
-    const titleText = report?.headline || report?.event?.title || q?.event?.title;
+    const titleText = report?.business_signal?.headline || report?.headline || report?.event?.title || q?.event?.title;
     const sourceText = report?.event?.source_tag || q?.event?.source_tag || "Источник СМИ";
     const impactVal = report?.impact || q?.impact;
     const progressPct = Math.min(94, Math.round(((stageIdx + 1) / STAGES.length) * 90));
     return (
       <div className="ins-page" aria-busy="true">
-        {portfolio ? <PortfolioInsightNav context={portfolio} /> : <div className="ins-topbar no-print">
+        <div className="ins-topbar no-print">
           <a className="back" href="#/radar">
             ← Бизнес-радар
           </a>
-        </div>}
+        </div>
 
         {titleText && (
           <header className="ins-doc-head">
             <div className="ins-doc-head__eyebrow">
               <span>{sourceText}</span>
             </div>
-            <h1 className="ins-doc-head__title">{unent(titleText)}</h1>
             {impactVal && (
               <div className="ins-kpis-row">
                 <ImpactTag impact={impactVal} />
               </div>
             )}
+            <h1 className="ins-doc-head__title">{insightDisplayTitle(titleText, impactVal)}</h1>
             {q && (
               <p className="item__why" style={{ marginTop: 10 }}>
                 {whyLine(q)}
@@ -170,16 +166,13 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
 
   if (error || !report) {
     return (
-      <>
-      {portfolio && <PortfolioInsightNav context={portfolio} />}
       <div className="state state--error" role="alert">
         <h3>Не удалось загрузить разбор</h3>
         <p>{error || "Отчёт не найден"}</p>
-        {!portfolio && <a className="btn btn--ghost" href="#/radar">
+        <a className="btn btn--ghost" href="#/radar">
           К ленте
-        </a>}
+        </a>
       </div>
-      </>
     );
   }
 
@@ -301,7 +294,6 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
     }
   };
 
-  // Counterparties list for clean sidebar display
   const cpHits = new Set((insight.counterparty_impact || []).map((h) => h.id));
   const allCounterparties = [
     ...(companyContext?.counterparties?.suppliers || []).slice(0, 4).map((n) => ({
@@ -321,19 +313,28 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
     })),
   ].sort((a, b) => Number(b.hit) - Number(a.hit));
 
-  const topAction = actionsNoProduct[0];
-  const topActionInTasks = topAction
-    ? eventTasks.some((task) => task.text === topAction.text && task.status !== "done")
-    : false;
+  const topAction = selectInsightAction(actionsNoProduct, insight.role || role);
+  const topActionTask = topAction
+    ? eventTasks.find((task) => task.text === topAction.text && task.status !== "done")
+    : undefined;
 
   return (
     <div className="ins-page">
       {/* Чистая навигация назад */}
-      {portfolio ? <PortfolioInsightNav context={portfolio} /> : <div className="ins-topbar no-print">
+      <div className="ins-topbar no-print">
         <a className="back" href="#/radar">
           ← Бизнес-радар
         </a>
-      </div>}
+        <button
+          type="button"
+          className={`ins-doc-btn ${reminded ? "is-done" : ""}`}
+          onClick={handleRemindCalendar}
+          disabled={reminded}
+        >
+          {reminded ? <Check size={16} aria-hidden="true" /> : <CalendarPlus size={16} aria-hidden="true" />}
+          {reminded ? "Добавлено в календарь" : "Напомнить в календаре"}
+        </button>
+      </div>
 
       {/* Шапка документа (Executive Summary) */}
       <InsightHeader
@@ -341,25 +342,22 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
         insight={insight}
         event={event}
         usedEvidence={usedEvidence}
-        reminded={reminded}
-        handleRemindCalendar={handleRemindCalendar}
-        facts={facts}
-        renderClaimList={renderClaimList}
         topAction={topAction}
-        topActionInTasks={topActionInTasks}
+        topActionTask={topActionTask}
         addingTask={addingTask}
         onAddTopAction={handleAddAction}
       />
 
-      {/* Основная сетка: Документ + Правая панель контекста */}
-      <div className="ins-grid">
-        <div className="ins-main">
-          {/* Блок 1: Связь с вашим бизнесом */}
+      <div className="ins-details" key={insight.id}>
+        <InsightDetail title="Почему это касается вашего бизнеса">
           <section className="ins-sec">
             <div className="ins-sec__head">
-              <h2>Почему это касается вашего бизнеса</h2>
+              <h2>Факты и цепочка влияния</h2>
             </div>
 
+            {insight.business_signal?.basis && (
+              <p className="ins-caveat">{unent(insight.business_signal.basis)}</p>
+            )}
             <InsightImpactChain
               insight={insight}
               companyName={companyName}
@@ -369,7 +367,14 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
             {renderClaimList(insight.why_it_matters || [], "ai")}
           </section>
 
-          {/* Блок 2: Последствия и сценарии */}
+          <InsightCounterparties
+            allCounterparties={allCounterparties}
+            openDrawer={openDrawer}
+            insight={insight}
+          />
+        </InsightDetail>
+
+        <InsightDetail title="Риски и возможности">
           {(risks.length > 0 ||
             opportunities.length > 0 ||
             (insight.scenarios || []).length > 0) && (
@@ -426,70 +431,59 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
             </section>
           )}
 
-          {/* Блок 3: Позиция Альфа-Банка */}
-          {((insight.bank_view?.items || []).length > 0 ||
-            insight.bank_view?.note ||
-            (insight.historical_precedents || []).length > 0) && (
-            <section className="ins-sec ins-sec--bank">
-              <div className="ins-sec__head">
-                <h2>Оценка аналитиков Альфа-Банка</h2>
-                <span className="ins-sec__badge">ЦМИ Альфа-Банка</span>
-              </div>
+          <InsightCalculator
+            insight={insight}
+            companyContext={companyContext}
+            role={role}
+            controls={calculatorInputs}
+          />
+        </InsightDetail>
 
-              {(insight.bank_view?.items || []).map((b, idx) => {
-                const src = (b.evidence || [])
-                  .map((eid) => insight.evidence?.[eid])
-                  .find((e) => e && e.type === "bank_research");
-                return (
-                  <blockquote key={idx} className="bank-quote">
-                    <div>
-                      {unent(b.text)}
-                      <InlineCitations
-                        ids={b.evidence}
-                        claimText={b.text}
-                        evidenceMap={insight.evidence}
-                        citeNumberMap={citationNumbers}
-                      />
-                    </div>
-                    <footer className="bank-quote__src">
-                      {src
-                        ? `${unent(src.title)}, ${src.date}${
-                            src.stale ? " (архивный выпуск)" : ""
-                          }`
-                        : "Центр макроэкономического анализа Альфа-Банка"}
-                    </footer>
-                  </blockquote>
-                );
-              })}
+        <InsightDetail title="Аналитика Альфа-Банка">
+          <InsightBankAnalytics insight={insight} citationNumbers={citationNumbers} />
+        </InsightDetail>
 
-              {insight.bank_view?.note && (
-                <div className="ins-caveat">{unent(insight.bank_view.note)}</div>
-              )}
-
-              {(insight.historical_precedents || []).length > 0 && (
-                <div className="ins-prec">
-                  <div className="ins-prec__title">
-                    Исторический ориентир из архива ЦМИ
-                  </div>
-                  <div className="ins-prec__list">
-                    {(insight.historical_precedents || []).map((hp) => (
-                      <div key={hp.id} className="ins-prec__item">
-                        <div className="ins-prec__top">
-                          <b>{unent(hp.title)}</b>
-                          {hp.date && (
-                            <span className="small muted">{hp.date}</span>
-                          )}
-                        </div>
-                        <p>{unent(hp.excerpt)}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </section>
+        <InsightDetail title="Ссылки и цитаты">
+          {event.link && (
+            <a className="link" href={safeUrl(event.link)} target="_blank" rel="noopener noreferrer">
+              Открыть первоисточник <ExternalLink size={12} aria-hidden="true" />
+            </a>
           )}
+          {usedEvidence.length === 0 && !event.link && <p>Источники пока не указаны.</p>}
+          <InsightSources
+            usedEvidence={usedEvidence}
+            citationNumbers={citationNumbers}
+            insight={insight}
+            openDrawer={openDrawer}
+          />
+        </InsightDetail>
 
-          {/* Блок 4: Рекомендуемые шаги и решение банка */}
+        <InsightDetail title="Полный отчёт и PDF">
+          <div className="ins-doc-head__toolbar no-print">
+            <PdfDownloadLink
+              className="btn ins-doc-btn ins-doc-btn--primary"
+              id="reportBtn"
+              href={`/api/v2/insights/${encodeURIComponent(insight.id)}/pdf`}
+            >
+              <Download size={16} aria-hidden="true" />
+              Скачать отчёт PDF
+            </PdfDownloadLink>
+          </div>
+
+          <section className="ins-sec">
+            <div className="ins-sec__head"><h2>Что произошло</h2></div>
+            <p>{unent(insight.what_happened?.summary || event.summary || event.title)}</p>
+            {renderClaimList(facts, "fact")}
+            {(insight.what_happened?.unknowns || []).length > 0 && (
+              <div className="ins-caveat">
+                <b>Требует уточнения</b>
+                <ul>
+                  {insight.what_happened.unknowns.map((item, index) => <li key={index}>{unent(item)}</li>)}
+                </ul>
+              </div>
+            )}
+          </section>
+
           <InsightRecommendations
             actionsNoProduct={actionsNoProduct}
             addingTask={addingTask}
@@ -502,94 +496,18 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
             eventReqs={eventReqs}
           />
 
-          {/* Заметный блок оценки полезности после прочтения разбора */}
-          <InsightFeedback companyName={companyName} feedback={feedback} />
-
-          {/* Полноценный встроенный чат по событию + переход в раздел «Чаты» */}
-          <InsightQuestions
-            insight={insight}
-            companyName={companyName}
-            citationNumbers={citationNumbers}
-            registerCites={registerCites}
-            questions={questions}
-          />
-
-          {/* Тихий подвал: дисклеймер + технический паспорт проверки для жюри */}
-          <footer className="ins-foot">
-            <AiDisclaimer compact />
-            <details className="ins-audit-fold no-print">
-              <summary>
-                Паспорт проверки и трасса AI-агента (
-                {insight.mode === "llm" ? "AI + критик" : "детерминированные правила"})
-              </summary>
-              <div className="ins-audit-fold__body">
-                {(insight.confidence?.reasons || []).length > 0 && (
-                  <p className="small muted" style={{ marginBottom: 8 }}>
-                    Основание оценки надёжности:{" "}
-                    {(insight.confidence?.reasons || []).map(unent).join("; ")}.
-                  </p>
-                )}
-                <ol className="timeline">
-                  {(insight.trace || []).map((t, idx) => {
-                    if (t.type === "tool") {
-                      return (
-                        <li key={idx} className="t-tool">
-                          Инструмент <b>{t.tool}</b>
-                          {t.status !== "ok" ? ` — ${t.status}` : ""}, {t.ms} мс
-                        </li>
-                      );
-                    }
-                    const warn =
-                      t.level === "warn" ||
-                      (t.issues && t.issues.length > 0) ||
-                      t.step === "adapt";
-                    return (
-                      <li key={idx} className={warn ? "t-warn" : "t-step"}>
-                        <div className="timeline__title">{t.title}</div>
-                        {t.issues && t.issues.length > 0 && (
-                          <div className="timeline__det">
-                            {t.issues.map((iss, j) => (
-                              <div key={j}>{iss.message}</div>
-                            ))}
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ol>
-                <div className="small muted" style={{ marginTop: 8 }}>
-                  Вызовов LLM: {insight.usage?.llm_calls?.length || 0}, время расчёта:{" "}
-                  {insight.usage?.elapsed_sec || 0} с.
-                </div>
-              </div>
-            </details>
-          </footer>
-        </div>
-
-        {/* Правая контекстная колонка (Perplexity / AlphaSense style) */}
-        <aside className="ins-side">
-          {/* 1. Источники разбора на уровне глаз */}
-          {<InsightSources
-            usedEvidence={usedEvidence}
-            citationNumbers={citationNumbers}
-            insight={insight}
-            openDrawer={openDrawer}
-          />}
-
-          {/* 2. Компактный калькулятор эффекта в ₽ («Что если») */}
-          <InsightCalculator insight={insight} companyContext={companyContext} role={role} controls={calculatorInputs} />
-
-          {/* 3. Связи и контрагенты — только если реально есть в данных */}
-          {<InsightCounterparties
-            allCounterparties={allCounterparties}
-            openDrawer={openDrawer}
-            insight={insight}
-          />}
-
-          {/* 4. Связанные события */}
-          {<InsightRelatedEvents insight={insight} factors={factors} />}
-        </aside>
+          <InsightRelatedEvents insight={insight} factors={factors} />
+        </InsightDetail>
       </div>
+      <InsightFeedback companyName={companyName} feedback={feedback} />
+      <InsightQuestions
+        insight={insight}
+        companyName={companyName}
+        citationNumbers={citationNumbers}
+        registerCites={registerCites}
+        questions={questions}
+      />
+      <AiDisclaimer compact />
     </div>
   );
 };

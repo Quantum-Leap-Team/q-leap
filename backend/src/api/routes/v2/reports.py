@@ -6,7 +6,7 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
-from ....agent.period_brief import build_period_brief, load_brief
+from ....agent.period_brief import build_period_brief, load_brief, weekly_brief
 from ....agent.report_history import collect_history
 from .deps import check_company, failed_request, role_for_view, in_thread, pdf_builder, pdf_response, visible_companies
 from ..schemas import BriefIn
@@ -20,6 +20,8 @@ async def period_brief(body: BriefIn):
     check_company(body.company_id)
     role = role_for_view(body.role)
     try:
+        if body.period == "week" and not body.sync:
+            return await in_thread(weekly_brief, body.company_id, role, body.demo, refresh=body.refresh)
         return await in_thread(build_period_brief, body.company_id, role, body.period,
                                   include_demo=body.demo, refresh=body.refresh, two_phase=not body.sync)
     except Exception as exc:

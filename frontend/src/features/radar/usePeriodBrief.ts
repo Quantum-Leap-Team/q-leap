@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { PeriodBriefResponse } from "../../types/api";
 import { PERIOD_GEN, short } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
-import { useCallback } from "react";
 import type { RadarPeriod } from "../../store/radarStore";
 
 export function usePeriodBrief(
@@ -12,8 +12,7 @@ export function usePeriodBrief(
   period: RadarPeriod,
   demo: boolean
 ) {
-  const autoBrief = useAppStore((state) => state.autoBrief);
-  const setAutoBrief = useAppStore((state) => state.setAutoBrief);
+  const queryClient = useQueryClient();
   const cachedBrief = useAppStore((state) => state.cachedBrief);
   const setCachedBrief = useAppStore((state) => state.setCachedBrief);
   const showToast = useAppStore((state) => state.showToast);
@@ -21,7 +20,7 @@ export function usePeriodBrief(
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState("");
 
-  const briefKey = `${companyId}:${period}:${demo}`;
+  const briefKey = `${companyId}:${role}:${period}:${demo}`;
   const activeBrief = cachedBrief && cachedBrief.key === briefKey ? cachedBrief.data : null;
 
   // Poll draft period brief in background
@@ -63,21 +62,17 @@ export function usePeriodBrief(
           },
         });
         setCachedBrief({ key: briefKey, data });
+        if (period === "week") {
+          queryClient.setQueryData(["weekly-brief", companyId, role, demo], data);
+        }
       } catch (e) {
         setBriefError((e as Error).message);
       } finally {
         setBriefLoading(false);
       }
     },
-    [companyId, role, period, demo, briefKey, setCachedBrief]
+    [companyId, role, period, demo, briefKey, setCachedBrief, queryClient]
   );
-
-  useEffect(() => {
-    if (autoBrief && companyId) {
-      setAutoBrief(false);
-      runBrief(false);
-    }
-  }, [autoBrief, companyId, setAutoBrief, runBrief]);
 
   return { activeBrief, briefLoading, briefError, runBrief };
 }
