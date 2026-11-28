@@ -22,8 +22,9 @@ export function PortfolioPage() {
 function PortfolioContent({ userId }: { userId: string }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const path = location.pathname === "/radar" ? "/radar" : "/portfolio";
   const candidate = (location.state as { portfolioReturn?: PortfolioView } | null)?.portfolioReturn;
-  const returnView = candidate?.userId === userId ? candidate : undefined;
+  const returnView = candidate?.userId === userId && (candidate.path ?? "/portfolio") === path ? candidate : undefined;
   const restoredEntry = useRef<string | null>(null);
   const matrixHeading = useRef<HTMLHeadingElement>(null);
   const matrixScroll = useRef<HTMLDivElement>(null);
@@ -33,7 +34,7 @@ function PortfolioContent({ userId }: { userId: string }) {
   const setPeriod = useAppStore((s) => s.setPeriod);
   const filter = useAppStore((s) => s.pfFilter);
   const setFilter = useAppStore((s) => s.setPfFilter);
-  const setCompanyId = useAppStore((s) => s.setCompanyId);
+  const selectCompany = useAppStore((s) => s.selectCompany);
   const [openSignalId, setOpenSignalId] = useState(returnView?.openSignalId ?? null);
   const [matrixState, setMatrixState] = useState(returnView?.matrix ?? DEFAULT_MATRIX);
   const selectedPeriod = returnView && restoredEntry.current !== location.key ? returnView.period : period;
@@ -74,13 +75,13 @@ function PortfolioContent({ userId }: { userId: string }) {
         relevance: 0, impact: "" },
     ];
     const view: PortfolioView = {
-      userId, period, filter, openSignalId, scrollY: window.scrollY,
+      path, userId, period, filter, openSignalId, scrollY: window.scrollY,
       matrix: { ...matrixState, scrollLeft: matrixScroll.current?.scrollLeft ?? 0 },
     };
     const portfolioInsight: PortfolioInsightContext = {
       eventId, companyId, eventTitle: signal?.event.title || title, companies: hits, returnView: view,
     };
-    navigate("/portfolio", { replace: true, state: { portfolioReturn: view } });
+    navigate(path, { replace: true, state: { portfolioReturn: view } });
     navigate(`/event/${encodeURIComponent(eventId)}`, { state: { portfolioInsight } });
     window.scrollTo({ top: 0, behavior: "instant" });
   };
@@ -158,7 +159,7 @@ function PortfolioContent({ userId }: { userId: string }) {
             </div>}
             {matrix.data && <PortfolioRiskMatrix matrix={matrix.data} state={matrixState} scrollRef={matrixScroll}
               onChange={setMatrixState} openReport={openReport} goCompany={(companyId) => {
-                setCompanyId(companyId);
+                selectCompany(companyId);
                 navigate("/radar");
               }} />}
           </>}

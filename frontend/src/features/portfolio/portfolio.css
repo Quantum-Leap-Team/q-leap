@@ -75,6 +75,9 @@
   margin-top: 0;
 }
 
+.portfolio-signal__companies { margin-top: var(--sp-2); }
+.portfolio-signal__companies .hit { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+
 .portfolio-link {
   display: inline-block;
   background: none;

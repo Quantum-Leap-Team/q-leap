@@ -58,6 +58,7 @@ export interface PortfolioResponse {
   status: "ready" | "no_data";
   risk_count: number;
   priority_signals: PortfolioPrioritySignal[];
+  company_risks?: Record<string, { event_id: string; headline: string }>;
   directions: PortfolioDirection[];
   total: number;
   multi: number;

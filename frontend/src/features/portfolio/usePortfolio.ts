@@ -15,7 +15,9 @@ export function usePortfolio(period: string) {
   const { key, params, enabled } = usePortfolioContext(period);
   return useQuery({
     queryKey: ["portfolio", ...key],
-    queryFn: ({ signal }) => api<PortfolioResponse>(`/api/v2/portfolio?${params}&limit=60`, { signal }),
+    queryFn: ({ signal }) => api<PortfolioResponse>(`/api/v2/portfolio?${params}&limit=60`, {
+      signal, headers: { "X-Qleap-Scope": "mine" },
+    }),
     enabled,
   });
 }

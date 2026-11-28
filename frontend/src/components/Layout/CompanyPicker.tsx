@@ -22,11 +22,19 @@ export function CompanyPicker() {
   const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
   const setCompanyId = useAppStore((s) => s.setCompanyId);
+  const selectCompany = useAppStore((s) => s.selectCompany);
+  const setActCompany = useAppStore((s) => s.setActCompany);
+  const homeMode = useAppStore((s) => s.homeMode);
+  const setHomeMode = useAppStore((s) => s.setHomeMode);
   const period = useAppStore((s) => s.period);
   const scope = useAppStore((s) => s.scope);
   const setScope = useAppStore((s) => s.setScope);
 
-  const { data: pf } = usePortfolio(period === "hour" ? "day" : period);
+  const { pathname } = location;
+  const myCompanies = me?.companies ?? [];
+  const isPortfolioPage = pathname === "/portfolio";
+  const showHolding = isPortfolioPage || (homeMode === "holding" && (pathname === "/home" || pathname === "/radar"));
+  const { data: pf } = usePortfolio(pathname === "/home" ? (period === "day" ? "day" : "week") : (period === "hour" ? "day" : period));
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [compSearch, setCompSearch] = useState("");
@@ -135,12 +143,12 @@ export function CompanyPicker() {
     };
   }, []);
 
-  const myIds = new Set((me?.companies || []).map((c) => c.id));
+  const myIds = new Set(myCompanies.map((c) => c.id));
   const statById = (id: string) => pf?.companies?.find((c) => c.id === id);
   const fmtRisks = (n: number) =>
     n ? `${n} ${plural(n, "риск", "риска", "рисков")}` : "рисков нет";
 
-  const curKnown = knownCompanies[companyId];
+  const curKnown = myCompanies.find((company) => company.id === companyId) ?? knownCompanies[companyId];
   const curStat = companyId ? statById(companyId) : undefined;
   const curLabel = curKnown?.demo_label || curKnown?.okved || "";
   const curDisplayName = curLabel ? short(curLabel, 32) : companyId;
@@ -160,7 +168,29 @@ export function CompanyPicker() {
       .slice(0, 1)
       .toUpperCase() || "U";
 
-  const isPortfolioPage = location.pathname === "/portfolio";
+  const chooseCompany = (id: string) => {
+    if (pathname === "/home" || pathname === "/radar" || isPortfolioPage) {
+      selectCompany(id);
+    } else {
+      setCompanyId(id);
+      if (pathname === "/actions") {
+        setActCompany(null);
+        const query = new URLSearchParams(location.search);
+        if (query.has("task")) {
+          query.delete("task");
+          navigate({ pathname, search: query.toString() }, { replace: true });
+        }
+      }
+    }
+    setPickerOpen(false);
+    if (isPortfolioPage) navigate("/home");
+  };
+
+  const chooseHolding = () => {
+    setHomeMode("holding");
+    setPickerOpen(false);
+    if (pathname !== "/home" && pathname !== "/radar") navigate("/home");
+  };
 
   const fmtCompanyMeta = (x: UserCompanyBrief) =>
     `${short(x.demo_label || x.okved || "?", 60)}, ${
@@ -182,17 +212,17 @@ export function CompanyPicker() {
         aria-expanded={pickerOpen}
         onClick={() => setPickerOpen(!pickerOpen)}
       >
-        {isPortfolioPage ? (
+        {showHolding ? (
           <>
             <span className="company__ava company__ava--all" aria-hidden="true">
               <LayoutGrid size={14} />
             </span>
             <span className="company__txt">
               <span className="company__name" id="companyCur">
-                Все компании
+                Весь холдинг
               </span>
               <span className="company__sub" id="companyRole">
-                Холдинг ({me?.companies?.length || 0})
+                {myCompanies.length} {plural(myCompanies.length, "юрлицо", "юрлица", "юрлиц")}
               </span>
             </span>
           </>
@@ -270,75 +300,63 @@ export function CompanyPicker() {
               }
             }}
           >
-            {scope !== "all" ? (
-              <>
-                <a
-                  className={`company-item company-item--all ${
-                    isPortfolioPage ? "company-item--active" : ""
-                  }`}
-                  href="#/portfolio"
-                  onClick={() => setPickerOpen(false)}
-                >
-                  <LayoutGrid size={15} aria-hidden="true" /> Все мои компании (холдинг,{" "}
-                  {me?.companies?.length || 0})
-                </a>
-                {(me?.companies || []).map((x) => {
+            {myCompanies.length > 1 && (
+              <button type="button" role="option" aria-selected={showHolding}
+                className={`company-item company-item--all ${showHolding ? "company-item--active" : ""}`}
+                onClick={chooseHolding}>
+                <LayoutGrid size={15} aria-hidden="true" /> Весь холдинг ({myCompanies.length})
+              </button>
+            )}
+            {myCompanies.map((x) => {
                   const st = statById(x.id);
                   return (
-                    <div
+                    <button
                       key={x.id}
+                      type="button"
                       className={`company-item ${
-                        x.id === companyId && !isPortfolioPage ? "company-item--active" : ""
+                        x.id === companyId && !showHolding ? "company-item--active" : ""
                       }`}
                       role="option"
-                      tabIndex={0}
-                      onClick={() => {
-                        setCompanyId(x.id);
-                        setPickerOpen(false);
-                        if (isPortfolioPage) navigate("/radar");
-                      }}
+                      aria-selected={x.id === companyId && !showHolding}
+                      onClick={() => chooseCompany(x.id)}
                     >
-                      <div className="company-item__top">
+                      <span className="company-item__top">
                         <span className="company-item__id">
-                          {st && <span className={`dot dot--${st.risk.level}`} />}
+                          {st && <span className={`dot dot--${st.risk.level}`} title={RISK_LVL[st.risk.level]?.[0]} />}
                           {short(x.demo_label || x.okved || x.id, 38)}
                         </span>
                         {st && (
                           <span
                             className={`company-item__risk ${st.risks ? "" : "is-zero"}`}
                           >
-                            {fmtRisks(st.risks)}
+                            {RISK_LVL[st.risk.level]?.[0]} · {fmtRisks(st.risks)}
                           </span>
                         )}
-                      </div>
-                      <div className="company-item__meta">
+                      </span>
+                      <span className="company-item__meta">
                         {x.id}, {fmtCompanyMeta(x)}
-                      </div>
-                    </div>
+                      </span>
+                    </button>
                   );
                 })}
-              </>
-            ) : (
+            {scope === "all" && (
               <>
-                {demoItems.map((x) => (
-                  <div
+                {demoItems.filter((company) => !myIds.has(company.id)).map((x) => (
+                  <button
                     key={x.id}
+                    type="button"
                     className={`company-item ${
-                      x.id === companyId ? "company-item--active" : ""
+                      x.id === companyId && !showHolding ? "company-item--active" : ""
                     }`}
                     role="option"
-                    tabIndex={0}
-                    onClick={() => {
-                      setCompanyId(x.id);
-                      setPickerOpen(false);
-                      if (isPortfolioPage) navigate("/radar");
-                    }}
+                    aria-selected={x.id === companyId && !showHolding}
+                    onClick={() => chooseCompany(x.id)}
                   >
-                    <div className="company-item__id">
-                      {x.id} {!myIds.has(x.id) && <span className="demo-tag">Демо</span>}
-                    </div>
-                    <div className="company-item__meta">{fmtCompanyMeta(x)}</div>
-                  </div>
+                    <span className="company-item__id">
+                      {x.id} <span className="demo-tag">Демо</span>
+                    </span>
+                    <span className="company-item__meta">{fmtCompanyMeta(x)}</span>
+                  </button>
                 ))}
                 <div className="company-item__meta company-list__foot">
                   {demoItems.length

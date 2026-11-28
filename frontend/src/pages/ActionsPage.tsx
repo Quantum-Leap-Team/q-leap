@@ -47,7 +47,8 @@ export const ActionsPage: React.FC = () => {
     }
   }
   const focusTask = query.data?.tasks.find((task) => String(task.id) === requestedTask);
-  const selectedCompany = focusTask?.company_id || (companyLabels.has(actCompany) ? actCompany : "");
+  const selectedCompany = focusTask?.company_id ?? (actCompany !== null && (actCompany === "" || companyLabels.has(actCompany))
+    ? actCompany : companyId);
 
   useEffect(() => {
     if (query.data) setTasksAndRequests(query.data.tasks, query.data.requests);

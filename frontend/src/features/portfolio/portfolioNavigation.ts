@@ -17,6 +17,7 @@ export interface PortfolioMatrixState {
 }
 
 export interface PortfolioView {
+  path?: "/portfolio" | "/radar";
   userId: string;
   period: RadarPeriod;
   filter: "all" | "multi" | "risk";
@@ -25,10 +26,18 @@ export interface PortfolioView {
   scrollY: number;
 }
 
+export interface HoldingHomeView {
+  path: "/home";
+  userId: string;
+  period: "day" | "week";
+  openSignalId: string | null;
+  scrollY: number;
+}
+
 export interface PortfolioInsightContext {
   eventId: string;
   eventTitle: string;
   companyId: string;
   companies: PortfolioEventItem["companies"];
-  returnView: PortfolioView;
+  returnView: PortfolioView | HoldingHomeView;
 }

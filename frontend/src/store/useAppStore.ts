@@ -8,6 +8,7 @@ import {
 } from "./appState";
 import { createRadarStore } from "./radarStore";
 import { loadJSON, saveJSON } from "./storage";
+import { restoreCompanyId, restoreHomeMode } from "./homeMode";
 
 export { DEFAULT_DELIVERY_PREFS } from "./appState";
 export type { DeliveryPrefs, DrawerState, NotificationNote, ToastState } from "./appState";
@@ -66,13 +67,14 @@ export const useAppStore = create<AppState>((set, get, store) => ({
   status: null,
   theme: initialTheme,
 
-  companyId: localStorage.getItem("qleap.company") || "",
+  companyId: "",
+  homeMode: "company",
 
   ...createRadarStore(set, get, store),
 
   tasks: [],
   requests: [],
-  actCompany: "",
+  actCompany: null,
   histCompany: "",
   histQ: "",
   histKind: "all",
@@ -115,22 +117,15 @@ export const useAppStore = create<AppState>((set, get, store) => ({
       set({ me: null });
       return;
     }
-    const saved = localStorage.getItem("qleap.company");
-    const mySet = new Set(me.companies.map((c) => c.id));
-    const scope = get().scope;
-    const nextCompanyId =
-      saved && (scope === "all" || mySet.has(saved))
-        ? saved
-        : me.companies[0]?.id || "";
+    const ids = me.companies.map((company) => company.id);
+    const legacyCompany = localStorage.getItem("qleap.company") || "";
+    const companyKey = `qleap.company.${me.user.id}`;
+    const savedCompany = loadJSON(companyKey, ids.includes(legacyCompany) ? legacyCompany : "");
+    const companyId = restoreCompanyId(ids, savedCompany, get().scope === "all");
+    const homeMode = restoreHomeMode(ids, loadJSON(`qleap.home-mode.${me.user.id}`, null));
     const nextRole = localStorage.getItem("qleap.role") || me.role || "cfo";
-    if (nextCompanyId) {
-      try {
-        localStorage.setItem("qleap.company", nextCompanyId);
-      } catch {
-        // ignore
-      }
-    }
-    set({ me, companyId: nextCompanyId, role: nextRole });
+    if (companyId) saveJSON(companyKey, companyId);
+    set({ me, companyId, homeMode, role: nextRole });
   },
 
   setRole: (role) => {
@@ -152,18 +147,8 @@ export const useAppStore = create<AppState>((set, get, store) => ({
       // ignore
     }
     const { me, companyId } = get();
-    let nextCompany = companyId;
-    if (scope !== "all" && me) {
-      const myIds = new Set(me.companies.map((c) => c.id));
-      if (!myIds.has(companyId) && me.companies[0]) {
-        nextCompany = me.companies[0].id;
-        try {
-          localStorage.setItem("qleap.company", nextCompany);
-        } catch {
-          // ignore
-        }
-      }
-    }
+    const nextCompany = me ? restoreCompanyId(me.companies.map((company) => company.id), companyId, scope === "all") : companyId;
+    if (me && nextCompany !== companyId) saveJSON(`qleap.company.${me.user.id}`, nextCompany);
     set({ scope, companyId: nextCompany });
   },
 
@@ -194,12 +179,21 @@ export const useAppStore = create<AppState>((set, get, store) => ({
   },
 
   setCompanyId: (companyId) => {
-    try {
-      localStorage.setItem("qleap.company", companyId);
-    } catch {
-      // ignore
-    }
+    const userId = get().me?.user.id;
+    if (userId) saveJSON(`qleap.company.${userId}`, companyId);
     set({ companyId, previewEventId: null, shown: 20 });
+  },
+  selectCompany: (companyId) => {
+    get().setCompanyId(companyId);
+    get().setHomeMode("company");
+    set({ actCompany: null });
+  },
+  setHomeMode: (mode) => {
+    const me = get().me;
+    if (!me) return;
+    const homeMode = restoreHomeMode(me.companies.map((company) => company.id), mode);
+    saveJSON(`qleap.home-mode.${me.user.id}`, homeMode);
+    set({ homeMode });
   },
 
   setTasksAndRequests: (tasks, requests) => set({ tasks, requests }),
@@ -335,6 +329,6 @@ export const useAppStore = create<AppState>((set, get, store) => ({
         // ignore
       }
     });
-    set({ token: null, me: null });
+    set({ token: null, me: null, companyId: "", homeMode: "company", actCompany: null, tasks: [], requests: [] });
   },
 }));

@@ -1,4 +1,4 @@
-import { api } from "./client";
+import { api, type ApiRequestOptions } from "./client";
 import type { CalendarResponse, CompanyDetail } from "../types/api";
 
 export function rateMeetingImpact(flags?: CompanyDetail["profile_flags"]) {
@@ -16,8 +16,8 @@ export function rateMeetingImpact(flags?: CompanyDetail["profile_flags"]) {
   };
 }
 
-export function fetchCalendar(companyId: string, days: number, demo: boolean) {
+export function fetchCalendar(companyId: string, days: number, demo: boolean, options?: ApiRequestOptions) {
   return api<CalendarResponse>(
-    `/api/v2/calendar?company_id=${encodeURIComponent(companyId)}&days=${days}&demo=${demo}`
+    `/api/v2/calendar?company_id=${encodeURIComponent(companyId)}&days=${days}&demo=${demo}`, options,
   );
 }

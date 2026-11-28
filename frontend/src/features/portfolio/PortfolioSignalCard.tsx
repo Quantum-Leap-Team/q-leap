@@ -13,10 +13,12 @@ interface PortfolioSignalCardProps {
   open: boolean;
   onToggle: () => void;
   onOpenReport: OpenReport;
+  showCompanyChips?: boolean;
 }
 
-export function PortfolioSignalCard({ signal, risk, period, indexCompany, open, onToggle, onOpenReport }: PortfolioSignalCardProps) {
+export function PortfolioSignalCard({ signal, risk, period, indexCompany, open, onToggle, onOpenReport, showCompanyChips }: PortfolioSignalCardProps) {
   const { item, event_id: eventId } = signal;
+  const affected = signal.risk_companies?.length ? signal.risk_companies : item.companies.slice(0, item.strong);
   return (
     <article className="panel portfolio-signal">
       <RiskDisclosure event={item.event} companies={signal.risk_companies ?? []} risk={risk}
@@ -25,6 +27,11 @@ export function PortfolioSignalCard({ signal, risk, period, indexCompany, open, 
           onClick={(e) => { e.preventDefault(); onOpenReport(companyId, eventId, item.event.title); }}>
           Открыть разбор для юрлица
         </Link>} />
+      {showCompanyChips && affected.length > 0 && <div className="hits portfolio-signal__companies" role="group" aria-label="Разборы по юрлицам">
+        {affected.map((company) => <button className="hit" type="button" key={company.id}
+          aria-label={`Открыть разбор для ${company.label}`}
+          onClick={() => onOpenReport(company.id, eventId, item.event.title)}>{company.label}</button>)}
+      </div>}
     </article>
   );
 }

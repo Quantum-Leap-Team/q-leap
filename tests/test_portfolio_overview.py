@@ -84,6 +84,9 @@ class PortfolioOverviewTests(unittest.TestCase):
         self.assertEqual(first_signal["item"]["strong"], 2)
         self.assertEqual([c["id"] for c in first_signal["risk_companies"]], ["trade"])
         self.assertEqual(first_signal["risk_companies"][0]["applicability"], "conditional")
+        self.assertEqual(result["company_risks"], {
+            "trade": {"event_id": "proposal", "headline": "Предлагается новый валютный контроль"},
+        })
         directions = {group["section"]: group for group in result["directions"]}
         self.assertEqual(directions["G"]["risk"]["event_id"], directions["F"]["opportunity"]["event_id"])
         self.assertEqual(directions["D"]["status"], "no_signals")

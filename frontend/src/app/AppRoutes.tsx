@@ -12,6 +12,12 @@ import { ChatPage } from "../pages/ChatPage";
 import { HistoryPage } from "../pages/HistoryPage";
 import { SourcesPage } from "../pages/SourcesPage";
 import { QualityPage } from "../pages/QualityPage";
+import { useAppStore } from "../store/useAppStore";
+
+function RadarRoute() {
+  const homeMode = useAppStore((state) => state.homeMode);
+  return homeMode === "holding" ? <PortfolioPage /> : <RadarPage />;
+}
 
 export function AppRoutes() {
   return (
@@ -20,7 +26,7 @@ export function AppRoutes() {
         <Route index element={<Navigate to="/home" replace />} />
         <Route path="/home" element={<HomePage />} />
         <Route path="/home/rate/:date" element={<RateMeetingPage section="home" />} />
-        <Route path="/radar" element={<RadarPage />} />
+        <Route path="/radar" element={<RadarRoute />} />
         <Route path="/portfolio" element={<PortfolioPage />} />
         <Route path="/event/:id" element={<InsightPage mode="event" />} />
         <Route path="/insight/:id" element={<InsightPage mode="insight" />} />

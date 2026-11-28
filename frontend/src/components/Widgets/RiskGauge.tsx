@@ -3,11 +3,16 @@ import type { RiskGaugeData } from "../../types/api";
 import { PERIOD_GEN, plural, RISK_LVL } from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
 
-export const RiskGauge: React.FC<{ risk?: RiskGaugeData | null; period?: string; indexCompany?: string }> = ({ risk, period, indexCompany }) => {
+export const RiskGauge: React.FC<{ risk?: RiskGaugeData | null; period?: string; indexCompany?: string; compact?: boolean }> = ({ risk, period, indexCompany, compact }) => {
   const activePeriod = useAppStore((s) => s.period);
   if (!risk) return null;
 
   const [label, color] = RISK_LVL[risk.level] || RISK_LVL.low;
+  if (compact) return <div className="risk-gauge-compact">
+    <span>Индекс риска{indexCompany && " группы"}</span>
+    <div><strong>{risk.index}</strong> из 100</div>
+    {indexCompany && <small title={indexCompany}>Максимум по юрлицам</small>}
+  </div>;
   const percentile = risk.calibrated ? risk.percentile : null;
   const arc = "M24 118 A96 96 0 0 1 216 118";
 

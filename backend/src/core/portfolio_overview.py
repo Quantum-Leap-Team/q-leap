@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 
 from .business_signals import PROCESSES, business_signal, regulatory_dates, risk_explanation
+from .risk import ATTENTION
 from .taxonomy import FACTORS
 
 RISK_IMPACTS = frozenset({"risk", "mixed"})
@@ -137,9 +138,21 @@ def portfolio_overview(
         )
 
     top_risks = candidates("risk", {company["id"] for company in companies})[:3]
+    by_company = {}
+    for item in items:
+        for hit in item["companies"]:
+            cid = hit["id"]
+            if hit["relevance"] < max(ATTENTION, threshold) or hit["impact"] not in RISK_IMPACTS:
+                continue
+            entry = (item, hit)
+            current = by_company.get(cid)
+            if current is None or order(entry, "risk") < order(current, "risk"):
+                by_company[cid] = entry
     return {
         "status": "ready" if has_data else "no_data",
         "priority_signals": [priority_card(entry) for entry in top_risks],
+        "company_risks": {cid: {"event_id": item["event"]["id"], "headline": item["event"]["title"]}
+                          for cid, (item, _) in by_company.items()},
         "directions": sorted(directions.values(), key=lambda group: (
             group["status"] != "signals", group["section"] is None, group["label"],
         )),

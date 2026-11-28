@@ -1,7 +1,7 @@
 import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Download, Radar, Sparkles } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { fetchCalendar } from "../api/calendar";
 import { briefReportPath, briefStartPath, usePeriodBrief } from "../features/brief/usePeriodBrief";
 import { HomePriorities } from "../components/Widgets/HomePriorities";
@@ -11,8 +11,15 @@ import { daysTo, fmtDay, plural, short, unent } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
 import { BankStoriesWidget } from "../components/Widgets/BankStoriesWidget";
+import { HoldingHome } from "../features/home/HoldingHome";
+import { HomeQuickActions } from "../features/home/HomeQuickActions";
 
-export const HomePage: React.FC = () => {
+export function HomePage() {
+  const homeMode = useAppStore((state) => state.homeMode);
+  return homeMode === "holding" ? <HoldingHome /> : <CompanyHome />;
+}
+
+function CompanyHome() {
   const companyId = useAppStore((s) => s.companyId);
   const role = useAppStore((s) => s.role);
   const period = useAppStore((s) => s.period === "day" ? "day" : "week");
@@ -21,7 +28,8 @@ export const HomePage: React.FC = () => {
   const checkNewRisks = useAppStore((s) => s.checkNewRisks);
   const applyHidden = useAppStore((s) => s.applyHidden);
   const hiddenRevision = useAppStore((s) => s.hiddenRevision);
-  const openChat = useAppStore((s) => s.openChat);
+  const setHomeMode = useAppStore((s) => s.setHomeMode);
+  const hasHolding = useAppStore((s) => (s.me?.companies.length ?? 0) > 1);
   const tasks = useAppStore((s) => s.tasks);
   const requests = useAppStore((s) => s.requests);
 
@@ -71,6 +79,9 @@ export const HomePage: React.FC = () => {
 
   return (
     <div>
+      {hasHolding && <button className="btn btn--ghost btn--small holding-home-back" type="button" onClick={() => setHomeMode("holding")}>
+        ← Весь холдинг
+      </button>}
       <HomePriorities
         items={items}
         period={period}
@@ -86,21 +97,7 @@ export const HomePage: React.FC = () => {
         weeklyBrief={weeklyBrief}
         weeklyReportPath={weeklyBrief?.empty ? undefined : weeklyReportPath}
       />
-      <div className="actions actions--scroll">
-        <a className="act" href="#/radar">
-          <Radar size={16} aria-hidden="true" /> Бизнес-радар
-        </a>
-        <button
-          className="act"
-          type="button"
-          onClick={() => openChat()}
-        >
-          <Sparkles size={16} aria-hidden="true" /> Уточнить у AI
-        </button>
-        <a className="act" href="#/history">
-          <Download size={16} aria-hidden="true" /> Отчёты в PDF
-        </a>
-      </div>
+      <HomeQuickActions />
 
       <div className="home-grid">
         <div className="home-grid__col">
@@ -206,4 +203,4 @@ export const HomePage: React.FC = () => {
       </div>
     </div>
   );
-};
+}
