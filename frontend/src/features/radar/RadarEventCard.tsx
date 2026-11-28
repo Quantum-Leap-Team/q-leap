@@ -127,18 +127,18 @@ export function RadarEventCard({
         </div>
       )}
 
-      {/* Карточка начинается с бизнес-инсайта: конкретное последствие для компании */}
-      <div className={`item__insight item__insight--${cls}`}>
-        <span className="item__insight-kicker">
-          {hiddenReason ? "Скрытая связь · " : "Для бизнеса · "}
-        </span>
-        <span>{businessInsightLine(item)}</span>
-      </div>
-
-      {/* Заголовок: конкретный закон / изменение */}
+      {/* Главный чёрный жирный заголовок — это сразу бизнес-инсайт для компании/контрагентов */}
       <a className="item__title" href={`#/event/${event.id}`}>
-        {unent(event.title)}
+        {businessInsightLine(item)}
       </a>
+
+      {/* Сама новость-повод — тихим подзаголовком на втором уровне */}
+      <div className="item__trigger">
+        <span className="item__trigger-label">
+          {hiddenReason ? "Скрытая связь · повод: " : "Повод: "}
+        </span>
+        <span>{unent(event.title)}</span>
+      </div>
 
       {item.story &&
         (() => {

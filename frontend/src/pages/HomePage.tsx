@@ -218,15 +218,15 @@ export const HomePage: React.FC = () => {
             <ul className="w__list">
               {items.slice(0, 5).map((x) => (
                 <li key={x.event.id} className="w__ev-row">
-                  <div className="w__insight-line">
+                  <div className="w__head-line">
                     <ImpactTag impact={x.impact} />
-                    <span>{short(businessInsightLine(x), 96)}</span>
+                    <a className="w__title" href={`#/event/${x.event.id}`}>
+                      {short(businessInsightLine(x), 110)}
+                    </a>
                   </div>
-                  <a className="w__title" href={`#/event/${x.event.id}`}>
-                    {unent(x.event.title)}
-                  </a>
                   <div className="w__meta">
-                    <span>
+                    <span className="w__trigger-sub">
+                      {short(unent(x.event.title), 78)} ·{" "}
                       {x.event.is_synthetic
                         ? "Демо"
                         : x.event.source_tag || ""}
