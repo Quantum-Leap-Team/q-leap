@@ -1764,3 +1764,25 @@
   color: var(--ink-3);
   min-width: 0;
 }
+
+
+/* Сбалансированная 2-колоночная сетка нижней части главной страницы (без пустой левой дыры) */
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: var(--sp-5, 20px);
+  align-items: start;
+}
+
+.home-grid__col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4, 16px);
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .home-grid {
+    grid-template-columns: 1fr;
+  }
+}

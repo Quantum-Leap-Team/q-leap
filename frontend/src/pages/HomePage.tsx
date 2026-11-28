@@ -98,63 +98,66 @@ export const HomePage: React.FC = () => {
         </a>
       </div>
 
-      <div className="board">
-        {c && p && (
-          <div className="hero__card">
-            <div className="hero__kicker">
-              Выручка компании
-              {c.group?.size > 1
-                ? `, в группе ${c.group.size} ${plural(
-                    c.group.size,
-                    "юрлицо",
-                    "юрлица",
-                    "юрлиц"
-                  )}`
-                : ""}
-            </div>
-            <div className="hero__big">{c.revenue_fmt}</div>
-            {c.group?.size > 1 ? (
-              <div className="hero__sub">
-                ↳ {c.group.revenue_fmt} суммарно по группе
+      <div className="home-grid">
+        <div className="home-grid__col">
+          {c && p && (
+            <div className="hero__card">
+              <div className="hero__kicker">
+                Выручка компании
+                {c.group?.size > 1
+                  ? `, в группе ${c.group.size} ${plural(
+                      c.group.size,
+                      "юрлицо",
+                      "юрлица",
+                      "юрлиц"
+                    )}`
+                  : ""}
               </div>
-            ) : (
-              <div className="hero__sub">{short(c.okved, 70)}</div>
-            )}
-            <div className="hero__tiles">
-              <div className="hero__tile">
-                <div>
-                  <b>{p.incoming_fmt}</b>
-                  <small>
-                    Поступления, {p.unique_payers}{" "}
-                    {plural(
-                      p.unique_payers,
-                      "плательщик",
-                      "плательщика",
-                      "плательщиков"
-                    )}
-                  </small>
+              <div className="hero__big">{c.revenue_fmt}</div>
+              {c.group?.size > 1 ? (
+                <div className="hero__sub">
+                  ↳ {c.group.revenue_fmt} суммарно по группе
+                </div>
+              ) : (
+                <div className="hero__sub">{short(c.okved, 70)}</div>
+              )}
+              <div className="hero__tiles">
+                <div className="hero__tile">
+                  <div>
+                    <b>{p.incoming_fmt}</b>
+                    <small>
+                      Поступления, {p.unique_payers}{" "}
+                      {plural(
+                        p.unique_payers,
+                        "плательщик",
+                        "плательщика",
+                        "плательщиков"
+                      )}
+                    </small>
+                  </div>
+                </div>
+                <div className="hero__tile">
+                  <div>
+                    <b>{p.outgoing_fmt}</b>
+                    <small>
+                      Платежи, {p.unique_beneficiaries}{" "}
+                      {plural(
+                        p.unique_beneficiaries,
+                        "получатель",
+                        "получателя",
+                        "получателей"
+                      )}
+                    </small>
+                  </div>
                 </div>
               </div>
-              <div className="hero__tile">
-                <div>
-                  <b>{p.outgoing_fmt}</b>
-                  <small>
-                    Платежи, {p.unique_beneficiaries}{" "}
-                    {plural(
-                      p.unique_beneficiaries,
-                      "получатель",
-                      "получателя",
-                      "получателей"
-                    )}
-                  </small>
-                </div>
-              </div>
             </div>
-          </div>
-        )}
-        <aside className="widgets">
-          {feed && <RiskGauge risk={feed.risk} />}
+          )}
           {companyId && <SectorBenchmarkWidget companyId={companyId} />}
+        </div>
+
+        <aside className="home-grid__col">
+          {feed && <RiskGauge risk={feed.risk} />}
           {ctx && <BankStoriesWidget ctx={ctx} />}
         </aside>
       </div>
