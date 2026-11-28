@@ -176,6 +176,19 @@ def score_event(
             "channel_kind": top.get("kind"),
         })
 
+    notice = event.get("verified_notice")
+    if not rejected and notice and (comp.get("profile_flags") or {}).get("has_fts") \
+            and _country_key(notice["country"]) in profile_countries:
+        strength = 3
+        contribs.append({
+            "type": "country",
+            "label": "Подтверждённая сфера действия",
+            "value": 1.3,
+            "impact": "risk",
+            "text": f"Требование распространяется на операции ВЭД со страной «{notice['country']}»",
+            "evidence": ["FTS_COUNTRY_NAME"],
+        })
+
     if rule_match and (business_action or matched_factors):
         strength = 3
         contribs.append({"type": "subsector", "label": "Ваш вид деятельности", "value": 1.3,

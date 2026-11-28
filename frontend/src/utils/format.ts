@@ -349,6 +349,16 @@ export function morningVerdict(
 }
 
 export function businessInsightLine(item: Partial<ScoredEventItem>): string {
+  // 1. Персональный LLM-заголовок бизнес-инсайта (из backend/src/agent/headline.py)
+  if (item.ai_headline && item.ai_headline.trim()) {
+    return unent(item.ai_headline.trim());
+  }
+  // 2. Доказательный детерминированный бизнес-сигнал (из backend/src/core/business_signals.py)
+  if (item.business_signal?.headline && item.business_signal.headline.trim()) {
+    return unent(item.business_signal.headline.trim());
+  }
+
+  // 3. Резерв: перевод фактора + канала в понятное последствие для бизнеса
   const rs = item.reasons || [];
   const f = rs.find((r) => r.type === "factor" && r.factor);
   const impact = item.impact || "watch";

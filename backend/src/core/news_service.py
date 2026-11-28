@@ -157,12 +157,25 @@ def _load_raw() -> list[dict]:
     if DEMO_EVENTS.exists():
         try:
             raw_d = json.loads(DEMO_EVENTS.read_text(encoding="utf-8"))
+            today = utc_now().date()
+            latest = max((item["published"] or "" for item in items), default="")
             for x in (raw_d.get("items", []) if isinstance(raw_d, dict) else []):
                 if not isinstance(x, dict) or not x.get("title"):
                     continue
-                items.append({"title": x["title"], "summary": x.get("summary", ""), "source": "demo",
-                              "source_tag": "Демо-событие", "link": "", "published": x.get("published"),
-                              "kind": "demo"})
+                item = {"title": x["title"], "summary": x.get("summary", ""), "source": "demo",
+                        "source_tag": "Демо-событие", "link": "", "published": x.get("published"), "kind": "demo"}
+                # Only curated demo fixtures can supply a verified scope. RSS and
+                # user-entered text are classified through the normal path.
+                if notice := x.get("verified_notice"):
+                    due = today + timedelta(days=notice["days_until_effective"])
+                    item["published"] = latest or today.isoformat()
+                    item["summary"] += f" Срок вступления в силу: {due:%d.%m.%Y}."
+                    item["verified_notice"] = {
+                        "country": notice["country"],
+                        "process": notice["process"],
+                        "effective_date": due.isoformat(),
+                    }
+                items.append(item)
         except (OSError, ValueError) as exc:
             logger.error("Ошибка разбора %s: %s", DEMO_EVENTS, exc)
     return items
@@ -220,6 +233,9 @@ def _all_events() -> list[dict]:
                 card = classify(raw["title"], raw["summary"], source=raw["source"],
                                 source_tag=raw["source_tag"], link=raw["link"],
                                 published=raw["published"], kind=raw["kind"], regions=regions)
+                if notice := raw.get("verified_notice"):
+                    card["verified_notice"] = notice
+                    card["effective_dates"] = [notice["effective_date"]]
                 card["trust"] = _trust(raw)
                 if card["trust"] == "official" and not _strict(raw["source"]):  # регулятор не уходит в шум, даже если правила не нашли фактор
                     card["importance"] = max(card["importance"], 0.35)

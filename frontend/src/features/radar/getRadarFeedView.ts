@@ -78,6 +78,7 @@ export function getRadarFeedView({
           const lowDiff = Number(Boolean(a._lowered)) - Number(Boolean(b._lowered));
           if (lowDiff !== 0) return lowDiff;
           const rankTier = (x: ScoredEventItem) => {
+            if (x.priority_risk) return 4;
             if (x.impact === "risk" && (x.priority_level === "high" || x.relevance >= 55)) return 4;
             if (x.impact === "risk") return 3;
             if (x.impact === "mixed") return 2;

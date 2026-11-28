@@ -11,7 +11,7 @@ import logging
 import threading
 import uuid
 
-from ..core.context import build_context
+from ..core.context import build_context, get_profile_overrides
 from ..core.news_service import get_event
 from ..core.ranking import score_event
 from .insight_agent import InsightAgent, find_insight, load_insight, save_insight
@@ -53,8 +53,13 @@ def get_or_create(
     llm_ok = AgentLLM().available
     if not refresh and not offline:
         cached = find_insight(company_id, event_id, role)
-        if cached:
-            return cached
+        if cached and "business_signal" in cached:
+            profile_unchanged = cached["company"].get("user_overrides", {}) == get_profile_overrides(company_id)
+            event = get_event(event_id)
+            if profile_unchanged and event and all(
+                cached["event"].get(field) == event.get(field) for field in ("effective_dates", "verified_notice")
+            ):
+                return cached
     if offline or sync or not llm_ok:
         return InsightAgent(llm=AgentLLM(force_offline=offline)).run(
             company_id, event_id, role=role, status="final"

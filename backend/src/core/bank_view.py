@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from . import actions as acts
+from .business_signals import business_signal, regulatory_dates
 from .context import build_context
 from .data import DATA_DIR
 from .feed import STRONG_RELEVANCE
@@ -126,7 +127,12 @@ async def calendar(company_id: Optional[str], visible: Optional[set[str]], days:
               "title": "Решение Банка России по ключевой ставке" + (" и среднесрочный прогноз" if m.get("core") else "")}
              for m in meetings]
     if company_id:
-        items += await asyncio.to_thread(_norm_dates, company_id, today, until, demo)
+        ctx = await asyncio.to_thread(build_context, company_id)
+        if (ctx["company"].get("profile_flags") or {}).get("floating_rate"):
+            for item in items:
+                item["company_relevant"] = True
+                item["company_reason"] = "В профиле подтверждены кредиты с плавающей ставкой"
+        items += await asyncio.to_thread(_norm_dates, company_id, today, until, demo, context=ctx)
         items += await _action_dates(company_id, visible, today, until)
     items.sort(key=lambda x: (x["date"], {"remind": 0, "task": 1, "cbr": 2, "norm": 3}.get(x["kind"], 9)))
     return {"today": today, "until": until, "horizon_days": days, "items": items,
@@ -152,20 +158,27 @@ def _calendar_source() -> tuple[dict, list[dict]]:
 
 
 def _upcoming_dates(event: dict, today: str, until: str) -> list[str]:
-    return sorted(d for d in event.get("effective_dates") or [] if today <= d <= until)
+    return [d for d in regulatory_dates(event) if today <= d <= until]
 
 
-def _norm_dates(company_id: str, today: str, until: str, demo: bool) -> list[dict]:
+def _norm_dates(company_id: str, today: str, until: str, demo: bool, *, context: dict | None = None) -> list[dict]:
     """Даты вступления в силу норм из новостей, которые касаются компании (ранжирование — CPU, в потоке)."""
     items = []
     dates = {e["id"]: (e, _upcoming_dates(e, today, until)) for e in all_events(include_demo=demo)
              if not e.get("duplicate_of") and e.get("effective_dates")}
     dated = [event for event, upcoming in dates.values() if upcoming]
-    for x in rank_events(build_context(company_id), dated, now=now_utc(), diverse=False) if dated else []:
+    if not dated:
+        return items
+    ctx = context if context is not None else build_context(company_id)
+    for x in rank_events(ctx, dated, now=now_utc(), diverse=False):
         if x["relevance"] >= CALENDAR_RELEVANCE:
+            signal = business_signal(ctx, x, date.fromisoformat(today))
             items.append({"date": dates[x["event"]["id"]][1][0], "kind": "norm", "title": x["event"]["title"],
-                          "note": x.get("why"), "event_id": x["event"]["id"], "impact": x["impact"],
-                          "relevance": x["relevance"], "demo": bool(x["event"].get("is_synthetic"))})
+                          "note": signal["basis"] if signal else x.get("why"), "event_id": x["event"]["id"], "impact": x["impact"],
+                          "relevance": x["relevance"],
+                          "applicability_confirmed": bool(signal and signal["applicability"] == "confirmed"
+                                                          and signal["effective_date"]),
+                          "demo": bool(x["event"].get("is_synthetic"))})
     return items
 
 
