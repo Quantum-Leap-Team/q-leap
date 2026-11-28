@@ -1724,9 +1724,8 @@
 }
 
 
-/* Компактная 2-колоночная шапка Бизнес-радара с встроенными счётчиками внимания */
 .hero--radar {
-  grid-template-columns: minmax(0, 1.85fr) minmax(260px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .hero__head-row {
@@ -1793,13 +1792,6 @@
 .hero__cnt.is-zero {
   opacity: 0.55;
 }
-
-@media (max-width: 900px) {
-  .hero--radar {
-    grid-template-columns: 1fr;
-  }
-}
-
 
 .w__head-line {
   display: flex;

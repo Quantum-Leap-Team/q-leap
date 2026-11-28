@@ -1,9 +1,9 @@
 import { useEffect } from "react";
+import { ArrowLeft } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAppStore } from "../store/useAppStore";
 import type { PeriodBriefResponse } from "../types/api";
 import { PeriodBriefPanel } from "../components/Widgets/PeriodBriefPanel";
-import { PdfDownloadLink } from "../components/Widgets/PdfDownloadLink";
 import {
   briefReportPath, usePeriodBrief, useSavedBrief,
 } from "../features/brief/usePeriodBrief";
@@ -59,13 +59,9 @@ function BriefReport({ brief, companyId, period, failed, retry }: {
 
   return (
     <div>
-      <div className="report-bar">
-        <Link className="back" to="/radar">← К ленте</Link>
-        <span className="report-bar__sp" />
-        <Link className="btn btn--ghost btn--small" to="/history">История</Link>
-        {brief?.id && brief.status !== "draft" && <PdfDownloadLink className="btn btn--small"
-          href={`/api/v2/briefs/${encodeURIComponent(brief.id)}/pdf`}>Скачать PDF</PdfDownloadLink>}
-      </div>
+      <Link className="executive-brief__back" to="/home">
+        <ArrowLeft size={16} aria-hidden="true" /> На главную
+      </Link>
       <PeriodBriefPanel brief={brief} period={brief?.period || period} company={company?.demo_label || company?.okved || target}
         failed={failed} retry={retry} />
     </div>

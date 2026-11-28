@@ -15,6 +15,8 @@
 .decisionAction time { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .decisionAction a { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; background: var(--surface); color: var(--ink); border: 1px solid var(--line); padding: 7px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; text-decoration: none; }
 .decisionAction a:hover { background: var(--fill); }
+.weeklyBrief { margin-top: 12px; }
+.weeklyBrief > section { margin: 0; }
 .inbox { margin-top: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 .group + .group { border-top: 1px solid var(--line); }
 .group h2 { margin: 0; font-size: 14px; }

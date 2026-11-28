@@ -3,6 +3,44 @@
   gap: var(--sp-3);
 }
 
+.executive-brief:not(.executive-brief--compact) {
+  gap: clamp(16px, 2.2vw, 26px);
+  padding: clamp(14px, 2.4vw, 28px);
+  border-radius: var(--r-lg);
+}
+
+.executive-brief__back,
+.executive-brief__open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  border-radius: var(--r-xs);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.executive-brief__back {
+  margin-bottom: var(--sp-2);
+  padding: 4px 8px;
+  color: var(--ink-2);
+}
+
+.executive-brief__open {
+  padding: 4px 11px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.executive-brief__back:hover,
+.executive-brief__open:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
 .executive-brief__header,
 .executive-brief__tags {
   display: flex;
@@ -24,11 +62,28 @@
 }
 
 .executive-brief__header h1 {
-  font-size: clamp(23px, 3vw, 29px);
+  font-size: clamp(24px, 3vw, 32px);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
 }
 
-.executive-brief__header p {
-  margin-top: var(--sp-1);
+.executive-brief__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.executive-brief__company {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.executive-brief__company + span {
+  color: var(--ink-3);
 }
 
 .executive-brief__takeaway {
@@ -67,22 +122,61 @@
   border-top: 1px solid var(--line);
 }
 
-.executive-brief__sources summary {
+.executive-brief__disclosure {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.executive-brief__disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  width: fit-content;
   cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.executive-brief__sources > :not(summary) {
-  margin: var(--sp-2) 0;
+.executive-brief__disclosure > summary::-webkit-details-marker {
+  display: none;
 }
 
-.executive-brief__sources ul {
-  padding-left: var(--sp-4);
+.executive-brief__disclosure > summary:hover {
+  color: var(--ink);
 }
 
-.executive-brief__sources li + li {
-  margin-top: var(--sp-2);
+.executive-brief__disclosure > summary:focus-visible {
+  border-radius: 5px;
+}
+
+.executive-brief__chevron {
+  flex-shrink: 0;
+  transition: transform 160ms ease;
+}
+
+.executive-brief__disclosure[open] > summary > .executive-brief__chevron {
+  transform: rotate(180deg);
+}
+
+.executive-brief__disclosure-body {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  overflow-wrap: anywhere;
+}
+
+.executive-brief__count {
+  min-width: 22px;
+  border-radius: 99px;
+  padding: 2px 6px;
+  background: var(--fill);
+  color: var(--ink-2);
+  font-size: 11px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .executive-brief__bank {
@@ -105,7 +199,7 @@
 }
 
 .executive-brief--compact {
-  padding: var(--sp-3);
+  padding: clamp(12px, 2vw, 17px);
   margin-bottom: var(--sp-3);
 }
 
@@ -165,9 +259,33 @@
   gap: var(--sp-2);
 }
 
+.executive-brief__highlights .executive-brief__signal {
+  padding: var(--sp-4);
+  border-inline-start: 3px solid var(--line-strong);
+}
+
+.executive-brief__highlights .executive-brief__signal[data-impact="risk"] {
+  border-inline-start-color: var(--red);
+}
+
+.executive-brief__highlights .executive-brief__signal[data-impact="opportunity"] {
+  border-inline-start-color: var(--green);
+}
+
+.executive-brief__highlights .executive-brief__signal[data-impact="mixed"] {
+  border-inline-start-color: var(--amber);
+}
+
 .executive-brief__subhead {
   font-size: 16px;
   margin: 0 0 var(--sp-2);
+}
+
+.executive-brief__lead {
+  padding: clamp(14px, 2vw, 20px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg);
 }
 
 .executive-brief__lead .executive-brief__subhead {
@@ -176,29 +294,41 @@
 }
 
 .executive-brief__lead .executive-brief__takeaway {
-  font-size: clamp(19px, 2.35vw, 26px);
+  font-size: clamp(20px, 2.45vw, 28px);
   line-height: 1.22;
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
 
 .executive-brief p.executive-brief__context {
   margin-top: var(--sp-2);
+  max-width: 72ch;
+  color: var(--ink-2);
   line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
-.executive-brief__group,
-.executive-brief__section {
+.executive-brief__group {
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: var(--sp-3);
+  border-radius: var(--r-md);
+  padding: var(--sp-4);
   overflow-wrap: anywhere;
+  background: var(--surface-elevated);
 }
 
 .executive-brief__group--bank {
-  background: var(--fill);
+  background: color-mix(in srgb, var(--blue-tint) 37%, var(--surface));
+}
+
+.executive-brief__priority {
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--red-tint);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 650;
 }
 
 .executive-brief__list {
@@ -223,17 +353,42 @@
   white-space: pre-line;
 }
 
-.executive-brief__section > summary {
-  cursor: pointer;
-  font-weight: 650;
+.executive-brief__sections {
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-elevated);
 }
 
-.executive-brief__section summary > span {
-  margin-left: var(--sp-2);
+.executive-brief__section + .executive-brief__section {
+  border-top: 1px solid var(--line);
+}
+
+.executive-brief__section > summary {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  gap: var(--sp-2);
+  padding: 10px var(--sp-4);
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.executive-brief__section > summary > span:first-child {
+  margin-inline-end: auto;
+}
+
+.executive-brief__section[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+
+.executive-brief__section > .executive-brief__disclosure-body {
+  padding: var(--sp-2) var(--sp-4) var(--sp-3);
 }
 
 .executive-brief__news,
 .executive-brief__limitations {
+  margin: 0;
   padding-left: var(--sp-4);
 }
 
@@ -241,8 +396,14 @@
   margin-top: var(--sp-2);
 }
 
-.executive-brief__sources {
-  font-size: 13px;
+.executive-brief__mode {
+  color: var(--ink-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .executive-brief__chevron {
+    transition: none;
+  }
 }
 
 @media (max-width: 870px) {

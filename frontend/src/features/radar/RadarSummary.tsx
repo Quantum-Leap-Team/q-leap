@@ -1,26 +1,19 @@
-import { Link } from "react-router-dom";
 import type { RadarPeriod } from "../../store/radarStore";
-import { BRIEF_LABEL, fmtDate, PERIOD_GEN, plural, short } from "../../utils/format";
+import { fmtDate, PERIOD_GEN, plural, short } from "../../utils/format";
 import { ImpactTag } from "../../components/Widgets/Badges";
 import { useAppStore } from "../../store/useAppStore";
 import type { MutableRefObject } from "react";
 import type {
   ScoredEventItem,
-  FeedResponse,
   CompanyDetail,
-  CompanyContextResponse,
 } from "../../types/api";
 
 interface RadarSummaryProps {
   c: CompanyDetail;
   period: RadarPeriod;
   all: ScoredEventItem[];
-  feed: FeedResponse;
-  ctx: CompanyContextResponse;
   lead: ScoredEventItem | undefined;
   splitRef: MutableRefObject<HTMLDivElement | null>;
-  briefPath: string;
-  briefReady: boolean;
 }
 
 export function RadarSummary({
@@ -29,8 +22,6 @@ export function RadarSummary({
   all,
   lead,
   splitRef,
-  briefPath,
-  briefReady,
 }: RadarSummaryProps) {
   const savedEvents = useAppStore((s) => s.savedEvents);
   const setFilter = useAppStore((s) => s.setFilter);
@@ -106,16 +97,6 @@ export function RadarSummary({
             </a>
           </div>
         )}
-      </div>
-
-      <div className="hero__card promo promo--radar">
-        <div>
-          <h3>Сводка за {BRIEF_LABEL[period] || "период"}</h3>
-          <p>Главный вывод за период, сигналы для компании и что поручить команде.</p>
-        </div>
-        <Link className="btn btn--small" id="briefBtn2" to={briefPath}>
-          {briefReady ? "Открыть сводку" : "Собрать сводку"}
-        </Link>
       </div>
     </section>
   );

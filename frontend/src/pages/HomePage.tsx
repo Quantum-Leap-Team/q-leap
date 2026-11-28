@@ -77,6 +77,7 @@ export const HomePage: React.FC = () => {
         calendar={calendar.data}
         calendarLoading={calendar.isPending}
         calendarFailed={calendar.isError && !calendar.data}
+        weeklyBrief={companyId ? <WeeklyBriefCard companyId={companyId} role={role} demo={demo} /> : undefined}
       />
       <div className="actions actions--scroll">
         <a className="act" href="#/radar">
@@ -149,7 +150,6 @@ export const HomePage: React.FC = () => {
               </div>
             </div>
           )}
-          {companyId && <WeeklyBriefCard companyId={companyId} role={role} demo={demo} />}
           <section className="w">
             <div className="w__head">
               <h3>Мои действия в работе</h3>

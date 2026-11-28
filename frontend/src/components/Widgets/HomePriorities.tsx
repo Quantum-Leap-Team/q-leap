@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ArrowRight, CalendarDays, ChevronRight, CircleAlert, TrendingUp } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import type { CalendarResponse, CompanyDetail, ScoredEventItem } from "../../types/api";
@@ -19,6 +20,7 @@ interface Props {
   calendar?: CalendarResponse;
   calendarLoading: boolean;
   calendarFailed: boolean;
+  weeklyBrief?: ReactNode;
 }
 
 const NEXT_STEPS: Record<string, string> = {
@@ -73,7 +75,7 @@ function SignalRow({ item }: { item: ScoredEventItem }) {
   );
 }
 
-export function HomePriorities({ items, hasCompany, period, profileFlags, loading, failed, retry, calendar, calendarLoading, calendarFailed }: Props) {
+export function HomePriorities({ items, hasCompany, period, profileFlags, loading, failed, retry, calendar, calendarLoading, calendarFailed, weeklyBrief }: Props) {
   const navigate = useNavigate();
   const companyId = useAppStore((s) => s.companyId);
   const setPeriod = useAppStore((s) => s.setPeriod);
@@ -102,7 +104,7 @@ export function HomePriorities({ items, hasCompany, period, profileFlags, loadin
   }
 
   return (
-    <section className={styles.overview} aria-label="Риски и возможности компании">
+    <section className={styles.overview} aria-label="Приоритеты компании">
       {!hasCompany ? <p className={styles.empty}>Выберите компанию.</p> : (
         <>
           <section className={styles.decision} aria-labelledby="home-decision">
@@ -123,6 +125,7 @@ export function HomePriorities({ items, hasCompany, period, profileFlags, loadin
               </Link>
             </div>
           </section>
+          {weeklyBrief && <div className={styles.weeklyBrief}>{weeklyBrief}</div>}
           <div className={styles.inbox}>
             <header className={styles.header}>
               <h2>Что важно для компании</h2>

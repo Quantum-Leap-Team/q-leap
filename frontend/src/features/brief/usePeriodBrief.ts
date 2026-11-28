@@ -32,7 +32,7 @@ export function briefStartPath(input: BriefRequest) {
   return `/brief/new?${params}`;
 }
 
-export function usePeriodBrief(input: BriefRequest, start = true) {
+export function usePeriodBrief(input: BriefRequest) {
   const { userId, scope } = useBriefScope();
   const queryClient = useQueryClient();
   const key = ["period-brief", userId, scope, input] as const;
@@ -40,8 +40,7 @@ export function usePeriodBrief(input: BriefRequest, start = true) {
     ...pollOptions,
     queryKey: key,
     staleTime: 300_000,
-    enabled: (query) => Boolean(userId && input.company_id &&
-      (start || query.state.data?.status === "draft")),
+    enabled: Boolean(userId && input.company_id),
     queryFn: async ({ signal }) => {
       const current = queryClient.getQueryData<PeriodBriefResponse>(key);
       const result = await (current?.status === "draft" && current.id

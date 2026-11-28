@@ -1,10 +1,9 @@
 import { getRadarFeedView } from "../features/radar/getRadarFeedView";
-import { briefStartPath, briefReportPath, usePeriodBrief } from "../features/brief/usePeriodBrief";
 import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { api } from "../api/client";
 import type {
   EventCard,
@@ -13,7 +12,6 @@ import type {
   StatusResponse,
 } from "../types/api";
 import {
-  BRIEF_LABEL,
   fmtDate,
   IMPACT,
   PERIOD_GEN,
@@ -22,7 +20,6 @@ import {
 import { useAppStore } from "../store/useAppStore";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
 import { BankStoriesWidget } from "../components/Widgets/BankStoriesWidget";
-import { PeriodBriefPanel } from "../components/Widgets/PeriodBriefPanel";
 import { RadarOptions } from "../features/radar/RadarOptions";
 import { RadarSummary } from "../features/radar/RadarSummary";
 import { EvaluateNewsForm } from "../features/radar/EvaluateNewsForm";
@@ -161,7 +158,7 @@ export const RadarPage: React.FC = () => {
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100&warm_weekly=true`, { signal }
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100`, { signal }
       ),
   });
 
@@ -211,11 +208,6 @@ export const RadarPage: React.FC = () => {
       wasWeakOpen.current = false;
     }
   }, [includeWeak, feed]);
-
-  const briefInput = { company_id: companyId, role, period, demo };
-  const briefQuery = usePeriodBrief(briefInput, false);
-  const brief = briefQuery.data;
-  const briefPath = brief?.id ? briefReportPath(brief.id) : briefStartPath(briefInput);
 
   if (feedLoading || ctxLoading || !feed || !ctx) {
     return (
@@ -339,11 +331,6 @@ export const RadarPage: React.FC = () => {
       )}
 
       <div className="actions actions--bar">
-        <Link className="act act--primary" id="briefBtn" to={briefPath}>
-          <FileText size={16} aria-hidden="true" />
-          <span>Сводка за {BRIEF_LABEL[period] || BRIEF_LABEL.month}</span>
-        </Link>
-
         <button
           className="act"
           id="ownToggle"
@@ -381,12 +368,8 @@ export const RadarPage: React.FC = () => {
         c={c}
         period={period}
         all={all}
-        feed={feed}
-        ctx={ctx}
         lead={lead}
         splitRef={splitRef}
-        briefPath={briefPath}
-        briefReady={Boolean(brief?.id && brief.status !== "draft")}
       />
 
       {<EvaluateNewsForm
@@ -397,12 +380,6 @@ export const RadarPage: React.FC = () => {
         ownSubmitting={ownSubmitting}
         handleEvaluateOwnNews={handleEvaluateOwnNews}
       />}
-
-      {(brief || briefQuery.isError || briefQuery.isFetching) && (
-        <PeriodBriefPanel compact period={period} company={c.okved || companyId}
-          brief={brief} failed={briefQuery.isError} retry={() => void briefQuery.refetch()}
-          shortcut={brief?.id && <Link to={briefPath}>Открыть отчёт</Link>} />
-      )}
 
       <RadarFilters
         filterBarRef={filterBarRef}

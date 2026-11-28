@@ -3,6 +3,7 @@ import type { BriefAction, BriefClaim, PeriodBriefResponse } from "../../types/a
 import { OWNER, SEV, fmtDate, unent } from "../../utils/format";
 import { ImpactTag } from "../../components/Widgets/Badges";
 import { BriefSources } from "./BriefSources";
+import { BriefDisclosure } from "./BriefDisclosure";
 
 interface FullBriefContentProps {
   brief: PeriodBriefResponse;
@@ -32,18 +33,16 @@ export function FullBriefContent({ brief, signals }: FullBriefContentProps) {
           {actions.length > 0 && <section className="executive-brief__group">
             <h2 className="executive-brief__subhead">Что поручить</h2>
             <ActionList actions={actions.slice(0, 3)} brief={brief} />
-            {actions.length > 3 && <details className="executive-brief__sources">
-              <summary>Остальные поручения ({actions.length - 3})</summary>
+            {actions.length > 3 && <BriefDisclosure label="Остальные поручения" count={actions.length - 3}>
               <ActionList actions={actions.slice(3)} brief={brief} />
-            </details>}
+            </BriefDisclosure>}
           </section>}
           {bankView.length > 0 && <section className="executive-brief__group executive-brief__group--bank">
             <h2 className="executive-brief__subhead">Позиция Альфа-Банка</h2>
             <ClaimList claims={bankView.slice(0, 1)} brief={brief} />
-            {bankView.length > 1 && <details className="executive-brief__sources">
-              <summary>Другие выводы банка ({bankView.length - 1})</summary>
+            {bankView.length > 1 && <BriefDisclosure label="Другие выводы банка" count={bankView.length - 1}>
               <ClaimList claims={bankView.slice(1)} brief={brief} />
-            </details>}
+            </BriefDisclosure>}
           </section>}
         </aside>}
         {signals && <div className="executive-brief__highlights">{signals}</div>}
@@ -52,20 +51,20 @@ export function FullBriefContent({ brief, signals }: FullBriefContentProps) {
         <ImpactList title="Риски" claims={risks} brief={brief} />
         <ImpactList title="Возможности" claims={opportunities} brief={brief} />
       </div>}
-      {topics.length > 0 && <details className="executive-brief__section">
-        <summary>Все сюжеты периода <span className="muted small">{topics.length}</span></summary>
-        <ClaimList claims={topics} brief={brief} />
-      </details>}
-      {Boolean(brief.caveats?.length) && <details className="executive-brief__section">
-        <summary>Ограничения и допущения</summary>
-        <ul className="executive-brief__limitations">
-          {brief.caveats?.map((caveat, index) => <li key={index}>{unent(caveat)}</li>)}
-        </ul>
-      </details>}
-      {events.length + bank.length > 0 && <details className="executive-brief__section">
-        <summary>Все источники <span className="muted small">{events.length + bank.length}</span></summary>
-        <BriefSources brief={brief} events={events} bank={bank} />
-      </details>}
+      {(topics.length > 0 || Boolean(brief.caveats?.length) || events.length + bank.length > 0) &&
+        <div className="executive-brief__sections">
+          {topics.length > 0 && <BriefDisclosure section label="Все сюжеты периода" count={topics.length}>
+            <ClaimList claims={topics} brief={brief} />
+          </BriefDisclosure>}
+          {Boolean(brief.caveats?.length) && <BriefDisclosure section label="Ограничения и допущения">
+            <ul className="executive-brief__limitations">
+              {brief.caveats?.map((caveat, index) => <li key={index}>{unent(caveat)}</li>)}
+            </ul>
+          </BriefDisclosure>}
+          {events.length + bank.length > 0 && <BriefDisclosure section label="Все источники" count={events.length + bank.length}>
+            <BriefSources brief={brief} events={events} bank={bank} />
+          </BriefDisclosure>}
+        </div>}
       {typeof brief.counts?.considered === "number" && <p className="small muted">
         Событий учтено в сводке — {brief.counts.considered}
       </p>}
@@ -75,10 +74,9 @@ export function FullBriefContent({ brief, signals }: FullBriefContentProps) {
 
 function ClaimRefs({ claim, brief }: { claim: BriefClaim; brief: PeriodBriefResponse }) {
   if (!claim.events?.length && !claim.bank?.length) return null;
-  return <details className="executive-brief__sources">
-    <summary>Источники вывода</summary>
+  return <BriefDisclosure label="Источники вывода">
     <BriefSources brief={brief} events={claim.events} bank={claim.bank} />
-  </details>;
+  </BriefDisclosure>;
 }
 
 function ClaimList({ claims, brief }: { claims: BriefClaim[]; brief: PeriodBriefResponse }) {
@@ -98,10 +96,9 @@ function ImpactList({ title, claims, brief }: { title: string; claims: BriefClai
   return <section className="executive-brief__group">
     <h2 className="executive-brief__subhead">{title}</h2>
     <ClaimList claims={claims.slice(0, 2)} brief={brief} />
-    {claims.length > 2 && <details className="executive-brief__sources">
-      <summary>Показать ещё ({claims.length - 2})</summary>
+    {claims.length > 2 && <BriefDisclosure label="Показать ещё" count={claims.length - 2}>
       <ClaimList claims={claims.slice(2)} brief={brief} />
-    </details>}
+    </BriefDisclosure>}
   </section>;
 }
 
@@ -110,7 +107,7 @@ function ActionList({ actions, brief }: { actions: BriefAction[]; brief: PeriodB
     {actions.map((action, index) => <li key={index}>
       <div className="executive-brief__tags">
         {action.owner_role && <strong>{OWNER[action.owner_role] || action.owner_role}</strong>}
-        {action.priority === "high" && <small className="muted">В первую очередь</small>}
+        {action.priority === "high" && <small className="executive-brief__priority">В первую очередь</small>}
         {action.effective_date && <small className="muted">
           Изменение с {fmtDate(action.effective_date + "T00:00:00")}
         </small>}
