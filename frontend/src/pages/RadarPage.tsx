@@ -165,7 +165,7 @@ export const RadarPage: React.FC = () => {
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100`, { signal }
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100&warm_weekly=true`, { signal }
       ),
   });
 

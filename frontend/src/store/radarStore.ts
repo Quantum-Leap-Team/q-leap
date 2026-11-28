@@ -21,7 +21,6 @@ export interface RadarStore {
   shown: number;
   previewEventId: string | null;
   ownOpen: boolean;
-  autoBrief: boolean;
   briefHiddenId: string | null;
   cachedBrief: { key: string; data: PeriodBriefResponse } | null;
   seenPrev: string | null;
@@ -38,7 +37,6 @@ export interface RadarStore {
   setShown: (shown: number) => void;
   setPreviewEventId: (id: string | null) => void;
   setOwnOpen: (open: boolean) => void;
-  setAutoBrief: (v: boolean) => void;
   setBriefHiddenId: (id: string | null) => void;
   setCachedBrief: (brief: { key: string; data: PeriodBriefResponse } | null) => void;
   setQuickScore: (eventId: string, item: ScoredEventItem) => void;
@@ -63,7 +61,6 @@ export const createRadarStore: StateCreator<AppState, [], [], RadarStore> = (set
   shown: 20,
   previewEventId: null,
   ownOpen: false,
-  autoBrief: false,
   briefHiddenId: null,
   cachedBrief: null,
   seenPrev: localStorage.getItem("qleap.seen"),
@@ -87,7 +84,6 @@ export const createRadarStore: StateCreator<AppState, [], [], RadarStore> = (set
   setShown: (shown) => set({ shown }),
   setPreviewEventId: (previewEventId) => set({ previewEventId }),
   setOwnOpen: (ownOpen) => set({ ownOpen }),
-  setAutoBrief: (autoBrief) => set({ autoBrief }),
   setBriefHiddenId: (briefHiddenId) => set({ briefHiddenId }),
   setCachedBrief: (cachedBrief) => set({ cachedBrief }),
   setQuickScore: (eventId, item) =>

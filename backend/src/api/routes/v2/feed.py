@@ -6,6 +6,7 @@ import time
 from fastapi import APIRouter, BackgroundTasks, Query, Response
 
 from ....agent import triage
+from ....agent.period_brief import prewarm_weekly_brief
 from ....core.context import build_context
 from ....core.feed import company_feed, sources_report
 from ....core.news_service import add_user_event, all_events, refresh_rss
@@ -36,9 +37,11 @@ async def feed(
     demo: bool = Query(True, description="Включать синтетические демо-события"),
     period: FeedPeriod = Query(DEFAULT_PERIOD, description="hour | day | week | month | all"),
     include_weak: bool = Query(False, description="Включать события ниже порога WEAK_RELEVANCE"),
+    warm_weekly: bool = False,
     weak_limit: int = Query(40, ge=1, le=200, description="Лимит слабого фона в weak_items (не делит лимит основной ленты)"),
 ):
     check_company(company_id)
+    view_role = role_for_view(role)
     t0 = time.perf_counter()
     timings: dict[str, float] = {}
     fb_prefs = await usage.load_feedback_adjustments(company_id)
@@ -46,7 +49,7 @@ async def feed(
     out = await in_thread(
         company_feed,
         company_id,
-        role_for_view(role),
+        view_role,
         period,
         limit=limit,
         demo=demo,
@@ -56,6 +59,8 @@ async def feed(
         defer_llm=True,
         timings=timings,
     )
+    if warm_weekly:
+        tasks.add_task(prewarm_weekly_brief, company_id, view_role, demo)
     # важность от модели для верхних событий — в фоне после ответа; появится при следующей загрузке ленты
     pending = [x["event"] for x in out["items"][:triage.FEED_TOP] if x.get("model_importance") is None]
     if pending:

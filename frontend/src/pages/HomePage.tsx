@@ -1,12 +1,10 @@
 import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Download, FileText, Radar } from "lucide-react";
+import { Download, Radar } from "lucide-react";
 import { api } from "../api/client";
 import type { FeedResponse } from "../types/api";
 import {
-  BRIEF_LABEL,
   fmtDate,
   PERIOD_GEN,
   plural,
@@ -22,16 +20,15 @@ import { BankStoriesWidget } from "../components/Widgets/BankStoriesWidget";
 import { SectorBenchmarkWidget } from "../components/Widgets/SectorBenchmarkWidget";
 import { TodoAttentionCard } from "../components/Widgets/TodoAttentionCard";
 import { BusinessSignalCard } from "../features/radar/BusinessSignalCard";
+import { WeeklyBriefCard } from "../features/home/WeeklyBriefCard";
 import { UpcomingDatesWidget } from "../components/Widgets/UpcomingDatesWidget";
 
 export const HomePage: React.FC = () => {
-  const navigate = useNavigate();
   const companyId = useAppStore((s) => s.companyId);
   const role = useAppStore((s) => s.role);
   const period = useAppStore((s) => s.period);
   const setPeriod = useAppStore((s) => s.setPeriod);
   const demo = useAppStore((s) => s.demo);
-  const setAutoBrief = useAppStore((s) => s.setAutoBrief);
   const checkNewRisks = useAppStore((s) => s.checkNewRisks);
   const applyHidden = useAppStore((s) => s.applyHidden);
   const hiddenRevision = useAppStore((s) => s.hiddenRevision);
@@ -45,7 +42,7 @@ export const HomePage: React.FC = () => {
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=false&weak_limit=100`, { signal }
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=false&weak_limit=100&warm_weekly=true`, { signal }
       ),
   });
 
@@ -95,18 +92,6 @@ export const HomePage: React.FC = () => {
         <a className="act" href="#/radar">
           <Radar size={16} aria-hidden="true" /> Бизнес-радар
         </a>
-        <button
-          className="act"
-          id="homeBrief"
-          type="button"
-          onClick={() => {
-            setAutoBrief(true);
-            navigate("/radar");
-          }}
-        >
-          <FileText size={16} aria-hidden="true" /> Сводка за{" "}
-          {BRIEF_LABEL[period] || BRIEF_LABEL.month}
-        </button>
         <a className="act" href="#/history">
           <Download size={16} aria-hidden="true" /> Отчёты в PDF
         </a>
@@ -178,29 +163,16 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      {feed && <TodoAttentionCard items={items} asLinks />}
+      <WeeklyBriefCard companyId={companyId} role={role} demo={demo} />
 
-      <div className="tabs">
-        <div className="tabs__list">
-          <button className="tab is-on" type="button">
-            Сводка
-          </button>
-          <a
-            className="tab"
-            href="#/radar"
-            style={{ textDecoration: "none" }}
-          >
-            Вся лента{items.length ? <sup>{items.length}</sup> : null}
-          </a>
-        </div>
-      </div>
+      {feed && <TodoAttentionCard items={items} asLinks />}
 
       <div className="board">
         <section className="w">
           <div className="w__head">
             <h3>Главные события за {PERIOD_GEN[period]}</h3>
             <a href="#/radar" aria-label="Вся лента">
-              ›
+              Вся лента{items.length ? <sup>{items.length}</sup> : null}
             </a>
           </div>
           {feedQuery.isPending ? (

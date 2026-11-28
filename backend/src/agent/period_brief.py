@@ -8,15 +8,18 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
 import threading
+import time
 from collections import OrderedDict
+from concurrent.futures import Future
 from datetime import datetime
 from typing import Optional
 
-from ..core.context import build_context
+from ..core.context import build_context, get_profile_overrides
 from ..core.data import RUNTIME_DIR
 from ..core.events import parse_date
 from ..core.news_service import all_events
@@ -26,6 +29,7 @@ from ..core.research import get_research
 from ..core.taxonomy import FACTORS, ROLE_LENSES
 from ..core.text_utils import plural_ru, tidy_quote
 from ..repositories.file_store import AtomicJsonStore
+from . import feed_work
 from .llm import AgentLLM, sanitize_external
 from .prompts import PERIOD_BRIEF_SYSTEM as SYSTEM, PERIOD_BRIEF_TASK as TASK
 
@@ -45,6 +49,56 @@ _BRIEF_REPO = AtomicJsonStore(
 
 _cache: "OrderedDict[str, dict]" = OrderedDict()
 _lock = threading.Lock()
+_WEEKLY_TTL = 300
+_weekly_cache: OrderedDict[tuple, tuple[float, dict]] = OrderedDict()
+_weekly_inflight: dict[tuple, Future[dict]] = {}
+_synthesis_slots = threading.BoundedSemaphore(2)
+
+
+def weekly_brief(company_id: str, role: str, include_demo: bool, *, refresh: bool = False) -> dict:
+    """Reuse the weekly report before any news ranking, including pending or empty results."""
+    profile = json.dumps(get_profile_overrides(company_id), sort_keys=True)
+    key = (company_id, role, include_demo, profile)
+    with _lock:
+        cached = _weekly_cache.get(key)
+        if not refresh and cached and time.monotonic() - cached[0] < _WEEKLY_TTL:
+            _weekly_cache.move_to_end(key)
+            result = cached[1]
+            work = None
+        else:
+            result = None
+            work = _weekly_inflight.get(key)
+            leader = work is None
+            if work is None:
+                work = _weekly_inflight[key] = Future()
+    if result is not None:
+        if result.get("status") == "draft":
+            return load_brief(result["id"]) or result
+        return result
+    if not leader:
+        return work.result()
+
+    try:
+        result = build_period_brief(company_id, role, "week", include_demo=include_demo, refresh=refresh, two_phase=True)
+        with _lock:
+            _weekly_cache[key] = (time.monotonic(), result)
+            _weekly_cache.move_to_end(key)
+            while len(_weekly_cache) > 64:
+                _weekly_cache.popitem(last=False)
+        work.set_result(result)
+        return result
+    except BaseException as exc:
+        work.set_exception(exc)
+        raise
+    finally:
+        with _lock:
+            _weekly_inflight.pop(key, None)
+
+
+def prewarm_weekly_brief(company_id: str, role: str, include_demo: bool) -> None:
+    feed_work.submit("weekly-brief", f"{company_id}|{role}|{include_demo}",
+                     lambda: weekly_brief(company_id, role, include_demo))
+
 
 
 def _fmt_date(s: Optional[str]) -> str:
@@ -243,9 +297,10 @@ def build_period_brief(
     """Сводка за период. two_phase=True: сразу черновик на правилах (status=draft), AI-синтез — в фоне."""
     if period not in PERIODS:
         raise ValueError("period должен быть hour | day | week | month")
+    candidates = all_events(include_demo=include_demo)
     now = now_utc()
     ctx = build_context(company_id, role=role)
-    pool = in_window(all_events(include_demo=include_demo), period, now)
+    pool = in_window(candidates, period, now)
     ranked = [r for r in rank_events(ctx, pool, now=now, min_relevance=MIN_RELEVANCE)][:TOP_EVENTS]
     start, end = window(period, now)
     base = {
@@ -267,14 +322,27 @@ def build_period_brief(
             ),
         }
     events, bank, exposures = _evidence(ctx, ranked)
-    key = hashlib.sha1(f"{company_id}|{role}|{period}|{[e['id'] for e in events.values()]}".encode()).hexdigest()
+    profile = json.dumps(ctx["company"].get("user_overrides", {}), sort_keys=True)
+    key_data = (company_id, role, period, include_demo, profile, end.date().isoformat(),
+                list((event["id"], event["relevance"], event["impact"]) for event in events.values()),
+                [item["id"] for item in bank.values()])
+    key = hashlib.sha1(repr(key_data).encode()).hexdigest()
     with _lock:
         if not refresh and key in _cache:
             return {**_cache[key], "from_cache": True}
-    llm = llm or AgentLLM()
+    llm = llm or AgentLLM(deadline=time.monotonic() + 30 if two_phase else None)
     generated = utc_now().isoformat(timespec="seconds")
-    bid = "brf_" + hashlib.sha1(f"{key}|{generated}".encode()).hexdigest()[:10]
+    bid = "brf_" + hashlib.sha1(f"{key}|{time.time_ns()}".encode()).hexdigest()[:10]
     common = {**base, "id": bid, "events": events, "bank": bank, "exposures": exposures, "generated_at": generated}
+
+    def remember(out: dict) -> dict:
+        save_brief(out)
+        with _lock:
+            _cache[key] = out
+            _cache.move_to_end(key)
+            while len(_cache) > 64:
+                _cache.popitem(last=False)
+        return out
 
     def synthesize() -> dict:
         data, meta = llm.json_call(
@@ -299,32 +367,41 @@ def build_period_brief(
                 "error": None if mode == "llm" else meta.get("error"),
             },
         }
-        save_brief(out)
-        with _lock:
-            _cache[key] = out
-            while len(_cache) > 64:
-                _cache.popitem(last=False)
-        return out
+        return remember(out)
 
-    if two_phase and llm.available:
+    if two_phase:
         draft = {
             **common,
             **_rules_brief(ranked, events, bank),
             "mode": "deterministic",
-            "status": "draft",
-            "caveats": [],
+            "status": "final",
             "usage": {"model": None, "cost_rub": 0.0, "cached": False, "elapsed_sec": 0.0, "error": None},
         }
-        save_brief(draft)
+        if not (llm.available and _synthesis_slots.acquire(blocking=False)):
+            return remember(draft)
 
-        def _bg():
+        fallback = draft
+        draft = {**fallback, "status": "draft", "caveats": []}
+        try:
+            save_brief(draft)
+        except BaseException:
+            _synthesis_slots.release()
+            raise
+
+        def complete():
             try:
                 synthesize()
             except Exception:
                 logger.exception("Фоновый синтез сводки %s не удался", bid)
-                save_brief({**draft, "status": "final"})
+                remember(fallback)
+            finally:
+                _synthesis_slots.release()
 
-        threading.Thread(target=_bg, daemon=True, name=f"brief-{bid}").start()
+        try:
+            threading.Thread(target=complete, daemon=True, name=f"brief-{bid}").start()
+        except RuntimeError:
+            _synthesis_slots.release()
+            return remember(fallback)
         return draft
     return synthesize()
 
