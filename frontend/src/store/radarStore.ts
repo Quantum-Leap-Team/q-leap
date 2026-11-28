@@ -50,7 +50,7 @@ export interface RadarStore {
 }
 
 export const createRadarStore: StateCreator<AppState, [], [], RadarStore> = (set, get) => ({
-  period: (localStorage.getItem("qleap.period") as RadarPeriod) || "week",
+  period: (localStorage.getItem("qleap.period") as RadarPeriod) || "day",
   filter: "all",
   demo: true,
   search: "",

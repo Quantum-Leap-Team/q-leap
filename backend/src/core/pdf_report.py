@@ -21,6 +21,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Flowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from .text_utils import is_cmi_boilerplate, tidy_quote
+
 FONTS = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 RED, INK, MUTED, LINE = colors.HexColor("#EF3124"), colors.HexColor("#0B1F35"), colors.HexColor("#6F7A86"), colors.HexColor("#E3E6EA")
 VIOLET, GREEN, AMBER = colors.HexColor("#6D2FD0"), colors.HexColor("#3C6A00"), colors.HexColor("#9A5A00")
@@ -150,6 +152,34 @@ def _build(story: list, header_right: str) -> bytes:
     return buf.getvalue()
 
 
+def _accent_card(
+    eyebrow: str,
+    body_flowables: list,
+    *,
+    accent: str = "#EF3124",
+    bg: str = "#F7F8FA",
+    eyebrow_color: str = "#EF3124",
+) -> Table:
+    """Корпоративная карточка с тонкой цветной полосой слева (стиль Альфа-Бизнес)."""
+    head = Paragraph(
+        f"<font color='{eyebrow_color}' size=8.5><b>{_p(eyebrow.upper())}</b></font>",
+        ParagraphStyle("card_eye", fontName="Carlito-Bold", fontSize=8.5, leading=11, spaceAfter=4),
+    )
+    t = Table([["", [head, *body_flowables]]], colWidths=[3.0 * mm, 171.0 * mm])
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, 0), colors.HexColor(accent)),
+        ("BACKGROUND", (1, 0), (1, 0), colors.HexColor(bg)),
+        ("LEFTPADDING", (0, 0), (0, 0), 0),
+        ("RIGHTPADDING", (0, 0), (0, 0), 0),
+        ("LEFTPADDING", (1, 0), (1, 0), 11),
+        ("RIGHTPADDING", (1, 0), (1, 0), 11),
+        ("TOPPADDING", (1, 0), (1, 0), 9),
+        ("BOTTOMPADDING", (1, 0), (1, 0), 9),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    return t
+
+
 # --------------------------------------------------------------------------- #
 def insight_pdf(d: dict) -> bytes:
     _fonts()
@@ -160,67 +190,184 @@ def insight_pdf(d: dict) -> bytes:
     created = str(d.get("created_at") or "")[:16].replace("T", " ")
     S = {}
     for k, v in (d.get("evidence") or {}).items():
-        S[k] = {"title": v.get("title"), "date": v.get("date"), "link": v.get("link"),
-                "source": {"news": "Новость", "related_news": "Связанная новость", "bank_research": "Аналитика Альфа-Банка",
-                           "company": "Данные о компании", "exposure": "Модель экспозиций", "counterparty": "Платёжные связи"}.get(v.get("type"), "")}
+        S[k] = {
+            "title": v.get("title"),
+            "date": v.get("date"),
+            "link": v.get("link"),
+            "source": {
+                "news": "Новость",
+                "related_news": "Связанная новость",
+                "bank_research": "Аналитика Альфа-Банка",
+                "company": "Данные о компании",
+                "exposure": "Модель экспозиций",
+                "counterparty": "Платёжные связи",
+            }.get(v.get("type"), ""),
+        }
+
+    bs = d.get("business_signal") or {}
     comp_label = c.get("demo_label") or c.get("okved") or c.get("id") or "компании"
-    meta_parts = [x for x in (c.get("demo_label") or c.get("okved"), c.get("id"), d.get("role_label"), created) if x]
-    story = [Paragraph(_p(d.get("headline")), st["title"]),
-             Paragraph(_p(" · ".join(meta_parts)), st["meta"]),
-             _badges([(imp[0], imp[1], imp[2]), (SEV.get(d.get("severity"), ""), "#ECEEF1", "#3C4B5C"),
-                      (f"Горизонт: {d.get('horizon', '')}", "#ECEEF1", "#3C4B5C"),
-                      (f"Уверенность: {CONF.get((d.get('confidence') or {}).get('level'), '')}", "#ECEEF1", "#3C4B5C")]),
-             Spacer(1, 6)]
-    if ev.get("title"):
-        src = f"{_p(ev.get('source_tag') or '')}, {_p(str(ev.get('published') or '')[:10])}"
-        link = f" · <link href='{_href(ev['link'])}' color='#EF3124'>читать оригинал новости</link>" if _href(ev.get("link")) else ""
-        story.append(Paragraph(f"<b>Событие:</b> {_p(ev['title'])} <font color='#6F7A86'>({src})</font>{link}", st["body"]))
+    horizon_clean = str(d.get("horizon") or "").split("(")[0].strip()
+    eff_dates = [x for x in (ev.get("effective_dates") or []) if x]
+    if bs.get("effective_date") and bs["effective_date"] not in eff_dates:
+        eff_dates.insert(0, bs["effective_date"])
 
+    # 1. Верхние бейджи (без «низкая значимость» и визуального шума)
+    badge_items: list[tuple[str, str, str]] = [(imp[0], imp[1], imp[2])]
+    if eff_dates:
+        badge_items.append((f"С {_ru_day(eff_dates[0])}", "#FFF0EE", "#D52B1E"))
+    if horizon_clean:
+        badge_items.append((f"Горизонт: {horizon_clean}", "#F1F3F6", "#3C4B5C"))
+
+    title_text = bs.get("headline") or d.get("headline") or ev.get("title") or "Разбор события"
+    src_meta = " · ".join(
+        x for x in [
+            ev.get("source_tag") or "Источник СМИ",
+            _ru_day(ev.get("published")) if ev.get("published") else "",
+            comp_label[:56] if comp_label else "",
+        ] if x
+    )
+
+    story: list = [
+        _badges(badge_items),
+        Spacer(1, 5),
+        Paragraph(_p(title_text), st["title"]),
+        Paragraph(_p(src_meta), st["meta"]),
+    ]
+
+    # 2. Блок «Ключевые тезисы» (3 пункта с жирными якорями — как на экране)
     wh = d.get("what_happened") or {}
-    story += [Paragraph("1. Что произошло", st["h2"]), Paragraph(_p(wh.get("summary")), st["body"])]
-    for x in wh.get("facts") or []:
-        story.append(Paragraph(f"{_origin(x.get('origin', 'fact'))}{_p(x.get('text'))}{cites(x.get('evidence'))}", st["item"], bulletText="•"))
-    if wh.get("unknowns"):
-        story.append(Paragraph("Не известно из источника: " + _p("; ".join(wh["unknowns"])), st["small"]))
+    why_list = d.get("why_it_matters") or []
+    tldr_rows: list = []
+    if ev.get("title"):
+        link_html = f" · <link href='{_href(ev['link'])}' color='#EF3124'>первоисточник</link>" if _href(ev.get("link")) else ""
+        tldr_rows.append(Paragraph(f"<b>Что изменилось:</b> {_p(ev['title'])}{link_html}", st["body"]))
+    impact_summary = bs.get("effect") or wh.get("summary") or (why_list[0].get("text") if why_list else "")
+    if impact_summary:
+        tldr_rows.append(Paragraph(f"<b>Влияние на бизнес:</b> {_p(impact_summary)}", st["body"]))
+    basis = bs.get("basis") or (why_list[0].get("text") if why_list else "")
+    if basis and basis.strip().lower() != str(impact_summary or "").strip().lower():
+        tldr_rows.append(Paragraph(f"<b>Основание по профилю:</b> {_p(basis)}", st["body"]))
+    if tldr_rows:
+        story += [_accent_card("Главное по событию", tldr_rows, accent="#0B1F35", bg="#F6F7F9", eyebrow_color="#3C4B5C"), Spacer(1, 8)]
 
-    story.append(Paragraph(f"2. Почему это важно для «{_p(comp_label[:64])}»", st["h2"]) if c.get("demo_label") or c.get("okved") else Paragraph(f"2. Почему это важно для {_p(comp_label)}", st["h2"]))
-    for x in d.get("why_it_matters") or []:
-        story.append(Paragraph(f"{_origin(x.get('origin', 'ai'))}{_p(x.get('text'))}{cites(x.get('evidence'))}", st["item"], bulletText="•"))
+    # 3. Выделенный блок «Рекомендуемый шаг» (на первом экране PDF)
+    actions = [a for a in (d.get("actions") or []) if not a.get("product")]
+    products = [a for a in (d.get("actions") or []) if a.get("product")]
+    if actions:
+        top_a = actions[0]
+        owner = OWNER.get(top_a.get("owner_role"), "Ответственному")
+        step_body = [
+            Paragraph(
+                f"<b>{_p(owner)}:</b> {_p(top_a.get('text'))}{cites(top_a.get('evidence'))}",
+                st["body"],
+            )
+        ]
+        for extra_a in actions[1:4]:
+            ex_owner = OWNER.get(extra_a.get("owner_role"), "")
+            tag = f" <font size=9 color='#6F7A86'>[{_p(ex_owner)}]</font>" if ex_owner else ""
+            step_body.append(
+                Paragraph(f"{_p(extra_a.get('text'))}{cites(extra_a.get('evidence'))}{tag}", st["item"], bulletText="•")
+            )
+        for prod in products[:2]:
+            step_body.append(
+                Paragraph(
+                    f"<font color='#EF3124' size=8.5><b>ИНСТРУМЕНТ АЛЬФА-БАНКА</b></font> {_p(prod['product'])}",
+                    st["item"],
+                    bulletText="•",
+                )
+            )
+        story += [
+            KeepTogether([_accent_card("Рекомендуемый следующий шаг", step_body, accent="#EF3124", bg="#FFF6F5", eyebrow_color="#D52B1E")]),
+            Spacer(1, 8),
+        ]
 
-    cons = d.get("consequences") or {}
-    story.append(Paragraph("3. Какие последствия возможны", st["h2"]))
-    for key, label in (("risks", "Риски"), ("opportunities", "Возможности")):
-        xs = cons.get(key) or []
-        if xs:
-            story.append(Paragraph(f"<b>{label}</b>", st["body"]))
-            for x in xs:
-                extra = f"<br/><font size=9 color='#6F7A86'>Механизм: {_p(x['mechanism'])}{'. Горизонт: ' + _p(x['horizon']) if x.get('horizon') else ''}</font>" if x.get("mechanism") else ""
-                story.append(Paragraph(f"{_origin(x.get('origin', 'ai'))}{_p(x.get('text'))}{cites(x.get('evidence'))}{extra}", st["item"], bulletText="•"))
-    if d.get("scenarios"):
-        story.append(Paragraph("<b>Сценарии</b>", st["body"]))
-        for s_ in d["scenarios"]:
-            story.append(Paragraph(f"<b>{_p(s_.get('name'))}:</b> {_p(s_.get('trigger'))}{(' ' + _p(s_['effect'])) if s_.get('effect') else ''}", st["item"], bulletText="•"))
-
-    story.append(Paragraph("4. Что можно сделать", st["h2"]))
-    for a in d.get("actions") or []:
-        if a.get("product"):
-            story.append(Paragraph(f"<font color='#EF3124' size=8><b>ПРЕДЛОЖЕНИЕ АЛЬФА-БАНКА</b></font> {_p(a['product'])}", st["item"], bulletText="•"))
-            continue
-        owner = OWNER.get(a.get("owner_role"), "")
-        prio = ", в первую очередь" if a.get("priority") == "high" else ""
-        story.append(Paragraph(f"{_p(a.get('text'))}{cites(a.get('evidence'))} <font size=9 color='#6F7A86'>[{owner}{prio}]</font>", st["item"], bulletText="•"))
-    if d.get("open_questions"):
-        story.append(Paragraph("Стоит уточнить: " + _p("; ".join(d["open_questions"])), st["small"]))
-
-    story.append(Paragraph("5. Как это оценивает Альфа-Банк", st["h2"]))
+    # 4. Позиция Альфа-Банка (ЦМИ) — поднята высоко и очищена от OCR-дисклеймеров
     bv = d.get("bank_view") or {}
+    clean_bank_items = []
     for x in bv.get("items") or []:
-        story.append(Paragraph(f"«{_p(x.get('text'))}»{cites(x.get('evidence'))}", st["quote"]))
-    if not bv.get("items"):
-        story.append(Paragraph(_p(bv.get("note") or "Актуальной аналитики банка по теме нет."), st["small"]))
+        txt = tidy_quote(str(x.get("text") or ""))
+        if len(txt) > 20 and not is_cmi_boilerplate(txt):
+            clean_bank_items.append((txt, x.get("evidence") or []))
+    if clean_bank_items:
+        bank_body = []
+        for txt, ev_ids in clean_bank_items[:2]:
+            src_rec = next((S[i] for i in ev_ids if i in S and S[i].get("source") == "Аналитика Альфа-Банка"), None)
+            bank_body.append(Paragraph(f"«{_p(txt)}»{cites(ev_ids)}", st["quote"]))
+            if src_rec:
+                src_line = " · ".join(z for z in [src_rec.get("title"), str(src_rec.get("date") or "")[:10]] if z)
+                bank_body.append(Paragraph(_p(src_line), st["small"]))
+        story += [
+            KeepTogether([_accent_card("Позиция Альфа-Банка (ЦМИ)", bank_body, accent="#EF3124", bg="#F8F9FB", eyebrow_color="#EF3124")]),
+            Spacer(1, 8),
+        ]
     elif bv.get("note"):
-        story.append(Paragraph(_p(bv["note"]), st["small"]))
+        story += [Paragraph(_p(bv["note"]), st["small"]), Spacer(1, 4)]
 
+    # 5. Контур влияния на бизнес
+    if why_list:
+        story.append(Paragraph("Контур влияния на бизнес", st["h2"]))
+        for x in why_list:
+            story.append(Paragraph(f"{_p(x.get('text'))}{cites(x.get('evidence'))}", st["item"], bulletText="•"))
+
+    # 6. Риски и возможности (в 2 колонки, если есть оба блока)
+    cons = d.get("consequences") or {}
+    risks = cons.get("risks") or []
+    opps = cons.get("opportunities") or []
+    if risks or opps:
+        story.append(Paragraph("Риски и возможности", st["h2"]))
+
+        def _col_flows(title_col: str, color_hex: str, rows: list[dict]) -> list:
+            out = [Paragraph(f"<font color='{color_hex}'><b>{_p(title_col)}</b></font>", st["body"])]
+            for x in rows:
+                extra = ""
+                if x.get("mechanism"):
+                    extra = f"<br/><font size=8.5 color='#6F7A86'>{_p(x['mechanism'])}</font>"
+                out.append(Paragraph(f"{_p(x.get('text'))}{cites(x.get('evidence'))}{extra}", st["item"], bulletText="•"))
+            return out
+
+        if risks and opps:
+            col_table = Table(
+                [[_col_flows("Риски", "#D52B1E", risks), "", _col_flows("Возможности", "#2B7A0B", opps)]],
+                colWidths=[84 * mm, 6 * mm, 84 * mm],
+            )
+            col_table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#FFF7F6")),
+                ("BACKGROUND", (2, 0), (2, 0), colors.HexColor("#F4FAF0")),
+                ("LEFTPADDING", (0, 0), (0, 0), 9),
+                ("RIGHTPADDING", (0, 0), (0, 0), 9),
+                ("LEFTPADDING", (2, 0), (2, 0), 9),
+                ("RIGHTPADDING", (2, 0), (2, 0), 9),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            story += [col_table, Spacer(1, 6)]
+        elif risks:
+            story.append(_accent_card("Риски", _col_flows("", "#D52B1E", risks)[1:], accent="#D52B1E", bg="#FFF7F6", eyebrow_color="#D52B1E"))
+            story.append(Spacer(1, 6))
+        elif opps:
+            story.append(_accent_card("Возможности", _col_flows("", "#2B7A0B", opps)[1:], accent="#2B7A0B", bg="#F4FAF0", eyebrow_color="#2B7A0B"))
+            story.append(Spacer(1, 6))
+
+    # 7. Сценарии развития
+    if d.get("scenarios"):
+        story.append(Paragraph("Сценарии развития", st["h2"]))
+        scen_rows = []
+        for s_ in d["scenarios"]:
+            line = f"<b>{_p(s_.get('name'))}:</b> {_p(s_.get('trigger'))}"
+            if s_.get("effect"):
+                line += f" — {_p(s_['effect'])}"
+            scen_rows.append(Paragraph(line, st["item"], bulletText="•"))
+        story.extend(scen_rows)
+
+    if wh.get("unknowns") or d.get("open_questions"):
+        notes = list(wh.get("unknowns") or []) + list(d.get("open_questions") or [])
+        story += [
+            Spacer(1, 4),
+            Paragraph("<b>Требует уточнения:</b> " + _p("; ".join(notes[:4])), st["small"]),
+        ]
+
+    # 8. Источники и доказательства
     story += _sources_block(S, cites, st, "Источники и доказательства")
     return _build(story, f"{c.get('id', '')} · {created}")
 

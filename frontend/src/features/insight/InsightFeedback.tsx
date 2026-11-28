@@ -6,7 +6,7 @@ interface InsightFeedbackProps {
   feedback: ReturnType<typeof useInsightFeedback>;
 }
 
-export function InsightFeedback({ companyName, feedback }: InsightFeedbackProps) {
+export function InsightFeedback({ feedback }: InsightFeedbackProps) {
   const {
     canRate,
     busy,
@@ -20,11 +20,9 @@ export function InsightFeedback({ companyName, feedback }: InsightFeedbackProps)
     <div className="ins-feedback-card no-print">
       <div className="ins-feedback-card__copy">
         <b>Был ли этот разбор полезен для вас?</b>
-        <span>
-          {canRate
-            ? `Оценка влияет на порядок рекомендаций для компании «${companyName}»`
-            : "Оценивать можно разборы по компаниям из своего профиля."}
-        </span>
+        {!canRate && (
+          <span>Оценивать можно разборы по компаниям из своего профиля.</span>
+        )}
         {canRate && loadFailed && (
           <span role="status">
             Не удалось загрузить оценку.{" "}
