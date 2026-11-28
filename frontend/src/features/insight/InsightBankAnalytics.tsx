@@ -1,3 +1,4 @@
+import { Landmark } from "lucide-react";
 import { InlineCitations } from "../../components/Widgets/Badges";
 import type { InsightReport } from "../../types/api";
 import { unent } from "../../utils/format";
@@ -5,15 +6,32 @@ import { unent } from "../../utils/format";
 interface InsightBankAnalyticsProps {
   insight: InsightReport;
   citationNumbers: Record<string, number>;
+  prominent?: boolean;
 }
 
-export function InsightBankAnalytics({ insight, citationNumbers }: InsightBankAnalyticsProps) {
+export function InsightBankAnalytics({
+  insight,
+  citationNumbers,
+  prominent = false,
+}: InsightBankAnalyticsProps) {
   const items = insight.bank_view?.items || [];
   const precedents = insight.historical_precedents || [];
   const note = insight.bank_view?.note || (!items.length ? "По этому событию пока нет оценки Альфа-Банка." : "");
 
   return (
-    <section className="ins-sec ins-sec--bank" aria-label="Оценка аналитиков Альфа-Банка">
+    <section
+      className={prominent ? "ins-bank-spotlight" : "ins-sec ins-sec--bank"}
+      aria-label="Позиция Альфа-Банка"
+    >
+      {prominent && (
+        <div className="ins-bank-spotlight__head">
+          <div className="ins-bank-spotlight__title">
+            <Landmark size={16} aria-hidden="true" />
+            <h2>Позиция Альфа-Банка</h2>
+          </div>
+          <span className="ins-bank-spotlight__badge">ЦМИ Альфа-Банка</span>
+        </div>
+      )}
       {items.map((item, index) => {
         const source = (item.evidence || [])
           .map((id) => insight.evidence?.[id])
