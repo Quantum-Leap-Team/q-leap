@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -220,7 +221,14 @@ def find_historical_precedents(factors: list[str], k: int = 2) -> list[dict]:
         if title in seen_titles:
             continue
         quotes = [tidy_quote(q) for q in (h.get("view_quotes") or []) if is_readable_prose(q)]
-        excerpt = quotes[0] if quotes else tidy_quote((h.get("text") or "")[:320])
+        if quotes:
+            excerpt = quotes[0]
+        else:
+            fallback = next(
+                (tidy_quote(s) for s in re.split(r"(?<=[.!?])\s+", h.get("text") or "") if is_readable_prose(s) and len(s) > 40),
+                "",
+            )
+            excerpt = fallback
         if not excerpt or len(excerpt) < 35:
             continue
         seen_titles.add(title)

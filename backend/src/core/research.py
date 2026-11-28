@@ -34,6 +34,7 @@ import numpy as np
 
 from .data import DATA_DIR
 from .taxonomy import FACTOR_PATTERNS
+from .text_utils import is_cmi_boilerplate, is_readable_prose, tidy_quote
 from .tokenizer import _tokens
 
 logger = logging.getLogger("qleap.core.research")
@@ -62,6 +63,8 @@ def _is_garbage(line: str) -> bool:
     s = line.strip()
     if not s:
         return False
+    if is_cmi_boilerplate(s):
+        return True
     if s.startswith(("Источник", "Источники", "Рис.", "Рисунок", "Таблица")):
         return True
     words = re.findall(r"[A-Za-zА-Яа-яЁё]{3,}", s)
@@ -281,8 +284,8 @@ class ResearchIndex:
                 "score": round(float(fused[i]), 5),
                 "bm25": round(float(bm[i]), 3),
                 "dense": round(float(dense_scores[i]), 3) if dense_scores is not None else None,
-                "view_quotes": [BULLET_RE.sub("", s.strip()) for s in re.split(r"(?<=[.!?])\s+", c.text)
-                                if VIEW_RE.search(s) and 30 < len(s) < 450][:2],
+                "view_quotes": [tidy_quote(BULLET_RE.sub("", s.strip())) for s in re.split(r"(?<=[.!?])\s+", c.text)
+                                if VIEW_RE.search(s) and 30 < len(s) < 450 and is_readable_prose(s)][:2],
             })
         return out
 
