@@ -154,6 +154,13 @@ def synthesize_deterministic(st: dict) -> dict:
             txt = f"{txt} (привязка к деятельности: {okved_desc})"
         why.append({"text": txt, "origin": "ai", "evidence": sorted(set(ev_ids)) or ["N1"]})
 
+    if not why:
+        why.append({
+            "text": "По сведениям о компании прямое влияние события пока не подтверждено.",
+            "origin": "ai",
+            "evidence": ["N1", *(["F:okved"] if "F:okved" in E else [])],
+        })
+
     risks, opps = [], []
     extra_questions: list[str] = []
     for r in factor_reasons[:4]:

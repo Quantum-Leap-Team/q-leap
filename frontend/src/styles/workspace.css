@@ -1660,3 +1660,32 @@ td.bad { color: var(--red); font-weight: 600; }
   border-top: 1px solid var(--line);
   margin-top: 4px;
 }
+
+.home-signal {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-signal__meta, .home-signal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.promo .home-signal__headline {
+  color: var(--ink);
+  font-size: 1.125rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.home-signal__actions a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.kcard[data-focused] {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+
+.item__priority { color: var(--bad); }

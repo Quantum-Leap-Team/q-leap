@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import type { InsightReport } from "../../types/api";
 import { useAppStore } from "../../store/useAppStore";
@@ -19,6 +20,13 @@ export function useInsightReport(
   resetInteractions: () => void,
   scopedCompanyId?: string
 ) {
+  const navigate = useNavigate();
+  const company = useAppStore((state) => state.companyId);
+  const role = useAppStore((state) => state.role);
+  const scope = useAppStore((state) => state.scope);
+  const eventCompany = mode === "event" ? scopedCompanyId ?? company : undefined;
+  const reportCompany = eventCompany ?? company;
+  const eventRole = mode === "event" ? role : undefined;
   const showToast = useAppStore((state) => state.showToast);
 
   const [stageIdx, setStageIdx] = useState(0);
@@ -26,7 +34,10 @@ export function useInsightReport(
   const [report, setReport] = useState<InsightReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const isComposing = loading || report?.status === "draft";
+  const current = report?.company_id === reportCompany
+    && (mode === "event" ? report.event_id === id && report.role === role : report.id === id)
+    ? report : null;
+  const isComposing = loading || Boolean(report && !current);
 
   // Живая смена этапов мышления и таймер секунд, пока готовится финальный AI-разбор
   useEffect(() => {
@@ -47,12 +58,16 @@ export function useInsightReport(
 
   // Load or generate insight
   useEffect(() => {
-    if (!id) return;
-    // Capture the profile for this route without regenerating when the report
-    // selects a different company in the global switcher.
-    const { companyId: activeCompanyId, role, setCompanyId, addPendingInsight } = useAppStore.getState();
-    const companyId = scopedCompanyId ?? activeCompanyId;
-    let active = true;
+    if (!id || (mode === "event" && !eventCompany)) return;
+    const { companyId, setCompanyId, addPendingInsight } = useAppStore.getState();
+    const abort = new AbortController();
+    let targetCompany = companyId;
+    const stop = useAppStore.subscribe((state, previous) => {
+      if (mode === "insight" && state.companyId !== previous.companyId && state.companyId !== targetCompany) {
+        abort.abort();
+        navigate("/radar", { replace: true });
+      }
+    });
     setLoading(true);
     setError("");
     setReport(null);
@@ -60,88 +75,63 @@ export function useInsightReport(
 
     const run = async () => {
       try {
-        let res: InsightReport;
+        const res = mode === "event"
+          ? await api<InsightReport>("/api/v2/insights", {
+              method: "POST",
+              signal: abort.signal,
+              body: { company_id: eventCompany, event_id: id, role: eventRole },
+            })
+          : await api<InsightReport>(`/api/v2/insights/${encodeURIComponent(id)}`, { signal: abort.signal });
+        if (abort.signal.aborted) return;
         if (mode === "event") {
-          res = await api<InsightReport>("/api/v2/insights", {
-            method: "POST",
-            body: { company_id: companyId, event_id: id, role },
-          });
-          if (active && !scopedCompanyId) {
-            window.history.replaceState(window.history.state, "", `#/insight/${res.id}`);
-          }
-        } else {
-          res = await api<InsightReport>(`/api/v2/insights/${encodeURIComponent(id)}`);
+          const selected = useAppStore.getState();
+          if ((!scopedCompanyId && selected.companyId !== eventCompany) || selected.role !== eventRole) return;
+          if (!scopedCompanyId) window.history.replaceState(window.history.state, "", `#/insight/${res.id}`);
+        } else if (res.company_id !== companyId) {
+          targetCompany = res.company_id;
+          setCompanyId(targetCompany);
         }
-        if (!active) {
-          if (res.status === "draft") {
-            addPendingInsight(res.id, res.headline || "");
-          }
+        if (res.status === "draft") addPendingInsight(res.id, res.headline || "");
+        setReport(res);
+      } catch (e) {
+        if (!abort.signal.aborted) setError((e as Error).message);
+      } finally {
+        if (!abort.signal.aborted) setLoading(false);
+      }
+    };
+    void run();
+    return () => {
+      stop();
+      abort.abort();
+    };
+  }, [id, mode, eventCompany, eventRole, scopedCompanyId, scope, navigate, resetInteractions]);
+
+  const draftId = current?.status === "draft" ? current.id : undefined;
+  useEffect(() => {
+    if (!draftId) return;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const next = await api<InsightReport>(`/api/v2/insights/${encodeURIComponent(draftId)}`, { signal: abort.signal });
+        if (abort.signal.aborted || (!scopedCompanyId && useAppStore.getState().companyId !== reportCompany)) return;
+        if (next.company_id !== reportCompany) return;
+        if (next.status !== "draft") {
+          setReport((visible) => visible?.id === draftId ? next : visible);
+          if (next.mode === "llm") showToast("Разбор уточнён AI");
           return;
         }
-        if (!scopedCompanyId && res.company_id && res.company_id !== companyId) {
-          setCompanyId(res.company_id);
-        }
-        setReport(res);
-        if (res.status === "draft") {
-          addPendingInsight(res.id, res.headline || "");
-        }
-      } catch (e) {
-        if (active) setError((e as Error).message);
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    run();
-    return () => {
-      active = false;
-    };
-  }, [id, mode, resetInteractions, scopedCompanyId]);
-
-  // Poll draft insight until ready
-  useEffect(() => {
-    if (!report || report.status !== "draft") return;
-    let active = true;
-    let cleanupVisibility: (() => void) | undefined;
-    const timer = setTimeout(async () => {
-      try {
-        const d = await api<InsightReport>(
-          `/api/v2/insights/${encodeURIComponent(report.id)}`
-        );
-        if (!active) return;
-        if (d.status !== "draft") {
-          setReport(d);
-          if (document.hidden) {
-            const prevTitle = document.title;
-            document.title = "✓ Разбор готов — Бизнес-радар";
-            const onReturn = () => {
-              if (!document.hidden) {
-                document.title = prevTitle;
-                showToast("✓ Разбор готов — выводы и источники проверены");
-                document.removeEventListener("visibilitychange", onReturn);
-              }
-            };
-            document.addEventListener("visibilitychange", onReturn);
-            cleanupVisibility = () => {
-              document.title = prevTitle;
-              document.removeEventListener("visibilitychange", onReturn);
-            };
-          } else {
-            showToast("✓ Разбор готов — выводы и источники проверены");
-          }
-        } else {
-          setReport({ ...d });
-        }
       } catch {
-        // Повторный опрос через 1.8 с при кратковременном обрыве сети
-        if (active) setReport((prev) => (prev ? { ...prev } : prev));
+        if (abort.signal.aborted) return;
       }
-    }, 1800);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      cleanupVisibility?.();
+      timer = setTimeout(poll, 700);
     };
-  }, [report, showToast]);
+    timer = setTimeout(poll, 700);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [draftId, reportCompany, scopedCompanyId, showToast]);
 
-  return { report, loading, error, stageIdx, elapsedSec, isComposing };
+  return { report: current, error, stageIdx, elapsedSec, isComposing };
 }

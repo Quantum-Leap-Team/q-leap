@@ -1,10 +1,12 @@
 import { FolderPlus, MessageSquarePlus, Plus } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { ChatBox } from "../features/chat/ChatBox";
 import { ChatLibrary } from "../features/chat/ChatLibrary";
 import { useChatWorkspace } from "../features/chat/useChatWorkspace";
 
 export function ChatPage() {
-  const { activeThread, activeFolder, handleChangeThreadCompany, handleDeleteThread, startRenameThread, refreshAll, handleNewChat, setCreatingFolder, library } = useChatWorkspace();
+  const [params] = useSearchParams();
+  const { activeThread, activeFolder, handleChangeThreadCompany, handleDeleteThread, startRenameThread, refreshAll, handleNewChat, setCreatingFolder, library } = useChatWorkspace(params.get("thread"));
 
   return (
     <div className="chats">
@@ -15,10 +17,11 @@ export function ChatPage() {
           <ChatBox
             isPage
             threadId={activeThread.id}
+            insightId={activeThread.context?.insightId}
             threadTitle={activeThread.title || "Новый чат"}
             threadFolderName={activeFolder?.name}
             threadCompanyId={activeThread.companyId}
-            onChangeCompany={handleChangeThreadCompany}
+            onChangeCompany={activeThread.context ? undefined : handleChangeThreadCompany}
             onRenameChat={() => startRenameThread(activeThread)}
             onDeleteChat={() => handleDeleteThread(activeThread.id)}
             onLogUpdate={refreshAll}

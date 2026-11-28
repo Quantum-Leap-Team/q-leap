@@ -22,8 +22,8 @@ export function InsightFeedback({ companyName, feedback }: InsightFeedbackProps)
         <b>Был ли этот разбор полезен для вас?</b>
         <span>
           {canRate
-            ? `Оценка сохраняется в профиле и влияет на порядок рекомендаций для «${companyName}»`
-            : "Вы открыли компанию вне своего профиля — выберите одну из своих компаний вверху, чтобы оценивать разборы."}
+            ? `Оценка влияет на порядок рекомендаций для компании «${companyName}»`
+            : "Оценивать можно разборы по компаниям из своего профиля."}
         </span>
         {canRate && loadFailed && (
           <span role="status">
@@ -34,35 +34,33 @@ export function InsightFeedback({ companyName, feedback }: InsightFeedbackProps)
           </span>
         )}
       </div>
-      {canRate && (
-        <div
-          className="ins-feedback-card__btns"
-          role="group"
-          aria-label="Оценить полезность разбора"
-          aria-busy={busy}
+      <div
+        className="ins-feedback-card__btns"
+        role="group"
+        aria-label="Оценить полезность разбора"
+        aria-busy={busy}
+      >
+        <button
+          type="button"
+          aria-pressed={feedbackRating === 1}
+          disabled={feedbackDisabled}
+          className={`ins-fb-btn ${feedbackRating === 1 ? "is-good" : ""}`}
+          onClick={() => handleFeedback(1)}
         >
-          <button
-            type="button"
-            aria-pressed={feedbackRating === 1}
-            disabled={feedbackDisabled}
-            className={`ins-fb-btn ${feedbackRating === 1 ? "is-good" : ""}`}
-            onClick={() => handleFeedback(1)}
-          >
-            <ThumbsUp size={15} aria-hidden="true" />
-            <span>Полезно</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={feedbackRating === -1}
-            disabled={feedbackDisabled}
-            className={`ins-fb-btn ${feedbackRating === -1 ? "is-bad" : ""}`}
-            onClick={() => handleFeedback(-1)}
-          >
-            <ThumbsDown size={15} aria-hidden="true" />
-            <span>Не про мой бизнес</span>
-          </button>
-        </div>
-      )}
+          <ThumbsUp size={15} aria-hidden="true" />
+          <span>Полезно</span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={feedbackRating === -1}
+          disabled={feedbackDisabled}
+          className={`ins-fb-btn ${feedbackRating === -1 ? "is-bad" : ""}`}
+          onClick={() => handleFeedback(-1)}
+        >
+          <ThumbsDown size={15} aria-hidden="true" />
+          <span>Не про мой бизнес</span>
+        </button>
+      </div>
     </div>
   );
 }

@@ -1,42 +1,61 @@
 """
 Выдача разборов: кеш, двухэтапный разбор и предзагрузка.
 
-Двухэтапный разбор: сразу отдаётся проверенный правилами черновик (≈1 с), AI доводит его в фоне под тем же id.
-Тот же разбор не запускается дважды (повторный клик, две вкладки), одновременно — не больше трёх уточнений LLM.
+Проверенный разбор на правилах выдаётся сразу. Уточнение использует тот же снимок доказательств
+и публикуется под тем же id после проверки.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
-import uuid
+import time
+from concurrent.futures import Future
+from copy import deepcopy
 
 from ..core.context import build_context, get_profile_overrides
 from ..core.news_service import get_event
 from ..core.ranking import score_event
-from .insight_agent import InsightAgent, find_insight, load_insight, save_insight
+from .insight_agent import InsightAgent, find_insight, save_insight
 from .llm import AgentLLM
 
 logger = logging.getLogger("qleap.agent.insight_service")
 
-_INFLIGHT: dict[tuple, str] = {}           # (компания, событие, роль) → id разбора, который уточняется сейчас
+INTERACTIVE_BUDGET_SEC = 9.0
+_INFLIGHT: dict[tuple, Future[dict]] = {}
 _INFLIGHT_LOCK = threading.Lock()
-_LLM_SLOTS = threading.BoundedSemaphore(4)       # приоритетные слоты для реальных кликов пользователя
-_PREFETCH_SLOTS = threading.BoundedSemaphore(1)  # отдельный слот для фонового prefetch (не блокирует клики)
+_LLM_SLOTS = threading.BoundedSemaphore(4)
+_PREFETCH_SLOTS = threading.BoundedSemaphore(1)
 
 
-def _finish(company_id: str, event_id: str, role: str, iid: str, draft: dict, *, is_prefetch: bool = False) -> None:
-    """Фоновое уточнение разбора с LLM; при сбое остаётся черновик на правилах."""
-    sem = _PREFETCH_SLOTS if is_prefetch else _LLM_SLOTS
+def _finish(prepared: dict, report: dict, deadline: float, slot: threading.BoundedSemaphore, key: tuple) -> None:
     try:
-        with sem:
-            InsightAgent(llm=AgentLLM()).run(company_id, event_id, role=role, session=iid, status="final")
-    except Exception as exc:
-        logger.warning("Уточнение LLM для %s (%s/%s) не удалось: %s", iid, company_id, event_id, exc)
-        save_insight({**draft, "status": "final", "ai_error": "Не удалось уточнить разбор"})
+        refined = None
+        if time.monotonic() < deadline:
+            refined = InsightAgent(llm=AgentLLM(deadline=deadline)).refine(prepared)
+        if refined:
+            return
+        save_insight({**report, "status": "final"})
+    except Exception:
+        logger.exception("Уточнение разбора %s не удалось", report["id"])
+        save_insight({**report, "status": "final"})
     finally:
+        slot.release()
         with _INFLIGHT_LOCK:
-            _INFLIGHT.pop((company_id, event_id, role), None)
+            _INFLIGHT.pop(key, None)
+
+
+def _cached(company_id: str, event_id: str, role: str, overrides: dict, *, sync: bool) -> dict | None:
+    report = find_insight(company_id, event_id, role)
+    if not report or "confirmed_effective_dates" not in report:
+        return None
+    if (sync and report.get("status") == "draft") or report["company"].get("user_overrides", {}) != overrides:
+        return None
+    event = get_event(event_id)
+    if event and all(report["event"].get(field) == event.get(field) for field in ("effective_dates", "verified_notice")):
+        return report
+    return None
 
 
 def get_or_create(
@@ -49,48 +68,55 @@ def get_or_create(
     *,
     is_prefetch: bool = False,
 ) -> dict:
-    """Разбор события для компании и роли. offline — без LLM, refresh — пересчитать, sync — дождаться LLM."""
-    llm_ok = AgentLLM().available
-    if not refresh and not offline:
-        cached = find_insight(company_id, event_id, role)
-        if cached and "business_signal" in cached and "confirmed_effective_dates" in cached:
-            profile_unchanged = cached["company"].get("user_overrides", {}) == get_profile_overrides(company_id)
-            event = get_event(event_id)
-            if profile_unchanged and event and all(
-                cached["event"].get(field) == event.get(field) for field in ("effective_dates", "verified_notice")
-            ):
-                return cached
-    if offline or sync or not llm_ok:
-        return InsightAgent(llm=AgentLLM(force_offline=offline)).run(
-            company_id, event_id, role=role, status="final"
-        )
-    key = (company_id, event_id, role)
+    """Share foreground preparation across clicks and the optional prefetch."""
+    deadline = time.monotonic() + INTERACTIVE_BUDGET_SEC
+    overrides = get_profile_overrides(company_id)
+    profile = json.dumps(overrides, sort_keys=True)
+    key = (company_id, event_id, role, profile, offline, sync)
     with _INFLIGHT_LOCK:
-        busy = _INFLIGHT.get(key)
-    if busy and not refresh:
-        existing = load_insight(busy)
-        if existing:
-            return existing
-    iid = "ins_" + uuid.uuid4().hex[:10]
-    with _INFLIGHT_LOCK:
-        _INFLIGHT[key] = iid
+        work = _INFLIGHT.get(key)
+        leader = work is None
+        if work is None:
+            work = _INFLIGHT[key] = Future()
+    if not leader:
+        return work.result()
+
+    background = False
     try:
-        draft = InsightAgent(llm=AgentLLM(force_offline=True)).run(
-            company_id, event_id, role=role, session=iid, fetch_article=False, status="draft"
-        )
-    except Exception:
-        with _INFLIGHT_LOCK:
-            if _INFLIGHT.get(key) == iid:
-                _INFLIGHT.pop(key)
+        result = None if (offline or refresh) else _cached(company_id, event_id, role, overrides, sync=sync)
+        if result is None:
+            if sync and not offline and AgentLLM().available:
+                # Explicit batch callers retain the full synchronous analysis path.
+                result = InsightAgent().run(company_id, event_id, role=role, status="final")
+            else:
+                rules = InsightAgent(llm=AgentLLM(force_offline=True))
+                prepared = rules.prepare(company_id, event_id, role)
+                result = rules.compose(deepcopy(prepared), status="final", persist=False)
+                slot = _PREFETCH_SLOTS if is_prefetch else _LLM_SLOTS
+                refine = not offline and time.monotonic() < deadline and AgentLLM().available
+                if refine and slot.acquire(blocking=False):
+                    result["status"] = "draft"
+                    try:
+                        save_insight(result)
+                        threading.Thread(
+                            target=_finish, args=(prepared, result, deadline, slot, key),
+                            daemon=True, name=f"insight-{result['id']}",
+                        ).start()
+                        background = True
+                    except BaseException:
+                        slot.release()
+                        raise
+                else:
+                    save_insight(result)
+        work.set_result(result)
+        return result
+    except BaseException as exc:
+        work.set_exception(exc)
         raise
-    threading.Thread(
-        target=_finish,
-        args=(company_id, event_id, role, iid, draft),
-        kwargs={"is_prefetch": is_prefetch},
-        daemon=True,
-        name=f"insight-{iid}",
-    ).start()
-    return draft
+    finally:
+        if not background:
+            with _INFLIGHT_LOCK:
+                _INFLIGHT.pop(key, None)
 
 
 def prefetch(company_id: str, event_ids: list[str], role: str) -> int:
@@ -106,7 +132,7 @@ def prefetch(company_id: str, event_ids: list[str], role: str) -> int:
         if find_insight(company_id, eid, role):
             continue
         with _INFLIGHT_LOCK:
-            if (company_id, eid, role) in _INFLIGHT:
+            if any(key[:3] == (company_id, eid, role) for key in _INFLIGHT):
                 continue
         todo.append(eid)
 

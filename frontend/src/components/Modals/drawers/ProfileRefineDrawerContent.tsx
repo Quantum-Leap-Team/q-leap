@@ -155,6 +155,7 @@ export const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["feed"] }),
+        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
         queryClient.invalidateQueries({ queryKey: ["company-context"] }),
         queryClient.invalidateQueries({ queryKey: ["portfolio"] }),
         queryClient.invalidateQueries({ queryKey: ["portfolio-strip"] }),
@@ -177,6 +178,7 @@ export const ProfileRefineDrawerContent: React.FC<{ companyId: string }> = ({
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["feed"] }),
+        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
         queryClient.invalidateQueries({ queryKey: ["company-context"] }),
         queryClient.invalidateQueries({ queryKey: ["portfolio"] }),
         queryClient.invalidateQueries({ queryKey: ["portfolio-strip"] }),

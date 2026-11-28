@@ -3,6 +3,7 @@ import React, { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Download, Radar, Sparkles } from "lucide-react";
 import { fetchCalendar } from "../api/calendar";
+import { WeeklyBriefCard } from "../features/home/WeeklyBriefCard";
 import { HomePriorities } from "../components/Widgets/HomePriorities";
 import { api } from "../api/client";
 import type { FeedResponse } from "../types/api";
@@ -10,12 +11,11 @@ import { daysTo, fmtDay, plural, short, unent } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
 import { BankStoriesWidget } from "../components/Widgets/BankStoriesWidget";
-import { WeeklyBriefCard } from "../features/home/WeeklyBriefCard";
 
 export const HomePage: React.FC = () => {
   const companyId = useAppStore((s) => s.companyId);
   const role = useAppStore((s) => s.role);
-  const period = useAppStore((s) => (s.period === "day" ? "day" : "week"));
+  const period = useAppStore((s) => s.period === "day" ? "day" : "week");
   const demo = useAppStore((s) => s.demo);
   const checkNewRisks = useAppStore((s) => s.checkNewRisks);
   const applyHidden = useAppStore((s) => s.applyHidden);
@@ -24,22 +24,15 @@ export const HomePage: React.FC = () => {
   const tasks = useAppStore((s) => s.tasks);
   const requests = useAppStore((s) => s.requests);
 
-  const {
-    data: feed,
-    isPending: feedLoading,
-    isError: feedError,
-    refetch: retryFeed,
-  } = useQuery<FeedResponse>({
+  const { data: feed, isPending: feedLoading, isError: feedError, refetch: retryFeed } = useQuery<FeedResponse>({
     queryKey: ["feed", companyId, role, demo, period, false],
     enabled: Boolean(companyId),
-    refetchInterval: (query) =>
-      query.state.data?.selection?.headlines_pending ? 10000 : false,
+    refetchInterval: (query) => query.state.data?.selection?.headlines_pending || query.state.data?.selection?.rerank_pending ? 1000 : false,
     queryFn: ({ signal }) =>
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=false&weak_limit=100&warm_weekly=true`,
-        { signal }
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=false&weak_limit=100&warm_weekly=true`, { signal }
       ),
   });
 
@@ -85,12 +78,15 @@ export const HomePage: React.FC = () => {
         calendarLoading={calendar.isPending}
         calendarFailed={calendar.isError && !calendar.data}
       />
-
       <div className="actions actions--scroll">
         <a className="act" href="#/radar">
           <Radar size={16} aria-hidden="true" /> Бизнес-радар
         </a>
-        <button className="act" type="button" onClick={() => openChat()}>
+        <button
+          className="act"
+          type="button"
+          onClick={() => openChat()}
+        >
           <Sparkles size={16} aria-hidden="true" /> Уточнить у AI
         </button>
         <a className="act" href="#/history">
@@ -100,7 +96,6 @@ export const HomePage: React.FC = () => {
 
       <div className="home-grid">
         <div className="home-grid__col">
-          {companyId && <WeeklyBriefCard companyId={companyId} role={role} demo={demo} />}
           {c && p && (
             <div className="hero__card">
               <div className="hero__kicker">
@@ -154,6 +149,7 @@ export const HomePage: React.FC = () => {
               </div>
             </div>
           )}
+          {companyId && <WeeklyBriefCard companyId={companyId} role={role} demo={demo} />}
           <section className="w">
             <div className="w__head">
               <h3>Мои действия в работе</h3>
@@ -167,7 +163,7 @@ export const HomePage: React.FC = () => {
                   const late = Boolean(t.due && daysTo(t.due) < 0);
                   return (
                     <li key={t.id} className="w__ev-row">
-                      <a className="w__title" href="#/actions">
+                      <a className="w__title" href={`#/actions?task=${t.id}`}>
                         {short(unent(t.text), 95)}
                       </a>
                       <div className="w__meta">

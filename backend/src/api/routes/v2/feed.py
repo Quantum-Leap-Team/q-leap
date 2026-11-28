@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from fastapi import APIRouter, BackgroundTasks, Query
+from fastapi import APIRouter, BackgroundTasks, Query, Response
 
 from ....agent import triage
 from ....agent.period_brief import prewarm_weekly_brief
@@ -30,6 +30,7 @@ async def news_sources():
 @router.get("/feed")
 async def feed(
     tasks: BackgroundTasks,
+    response: Response,
     company_id: str,
     role: Role | None = None,
     limit: int = Query(20, ge=1, le=100),
@@ -42,7 +43,9 @@ async def feed(
     check_company(company_id)
     view_role = role_for_view(role)
     t0 = time.perf_counter()
+    timings: dict[str, float] = {}
     fb_prefs = await usage.load_feedback_adjustments(company_id)
+    timings["feedback"] = (time.perf_counter() - t0) * 1000
     out = await in_thread(
         company_feed,
         company_id,
@@ -53,6 +56,8 @@ async def feed(
         include_weak=include_weak,
         weak_limit=weak_limit,
         feedback_prefs=fb_prefs,
+        defer_llm=True,
+        timings=timings,
     )
     if warm_weekly:
         tasks.add_task(prewarm_weekly_brief, company_id, view_role, demo)
@@ -60,6 +65,7 @@ async def feed(
     pending = [x["event"] for x in out["items"][:triage.FEED_TOP] if x.get("model_importance") is None]
     if pending:
         tasks.add_task(in_thread, triage.assess_feed, company_id, pending)
+    response.headers["Server-Timing"] = ", ".join(f"{name};dur={ms:.2f}" for name, ms in timings.items())
     return {**out, "elapsed_ms": int((time.perf_counter() - t0) * 1000)}
 
 

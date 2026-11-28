@@ -2,7 +2,7 @@ import { getRadarFeedView } from "../features/radar/getRadarFeedView";
 import { usePeriodBrief } from "../features/radar/usePeriodBrief";
 import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Search } from "lucide-react";
 import { api } from "../api/client";
@@ -34,6 +34,8 @@ import { RadarSetup } from "../features/radar/RadarSetup";
 
 export const RadarPage: React.FC = () => {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const requestedEvent = params.get("ask");
   const queryClient = useQueryClient();
 
   const companyId = useAppStore((s) => s.companyId);
@@ -81,6 +83,15 @@ export const RadarPage: React.FC = () => {
   const [refreshingNews, setRefreshingNews] = useState(false);
   const [includeWeak, setIncludeWeak] = useState(false);
   const [weakShown, setWeakShown] = useState(20);
+
+  useEffect(() => {
+    if (!requestedEvent) return;
+    setPreviewEventId(requestedEvent);
+    setFilter("all");
+    setSearch("");
+    setShown(80);
+    setParams({}, { replace: true });
+  }, [requestedEvent, setFilter, setSearch, setShown, setParams, setPreviewEventId]);
 
   const prefetchedKeys = useRef<Set<string>>(new Set());
   const splitRef = useRef<HTMLDivElement | null>(null);
@@ -144,15 +155,14 @@ export const RadarPage: React.FC = () => {
   const { data: feed, isLoading: feedLoading } = useQuery<FeedResponse>({
     queryKey: ["feed", companyId, role, demo, period, includeWeak],
     enabled: Boolean(companyId),
-    // LLM-заголовки бизнес-инсайтов догенерируются в фоне — бесшовно подхватываем их
+    // LLM-заголовки догенерируются в фоне: добираем ленту, когда они готовы
     refetchInterval: (query) =>
-      query.state.data?.selection?.headlines_pending ? 10000 : false,
+      query.state.data?.selection?.headlines_pending || query.state.data?.selection?.rerank_pending ? 1000 : false,
     queryFn: ({ signal }) =>
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100&warm_weekly=true`,
-        { signal }
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100&warm_weekly=true`, { signal }
       ),
   });
 
@@ -234,7 +244,6 @@ export const RadarPage: React.FC = () => {
     feed.selection?.weak_total ?? feed.selection?.filtered_weak ?? 0;
   const weakReturned =
     feed.selection?.weak_returned ?? (includeWeak ? weakItems.length : 0);
-
   const lead = all[0];
   const asOf = status?.news_as_of;
   const lastAt = status?.news_refresh?.last_at;
@@ -496,7 +505,7 @@ export const RadarPage: React.FC = () => {
                   const eventId = item.event.id;
                   return (
                     <RadarEventCard
-                      key={eventId}
+                      key={`${companyId}:${role}:${eventId}`}
                       item={item}
                       selected={previewEventId === eventId}
                       isNew={isNew(item)}

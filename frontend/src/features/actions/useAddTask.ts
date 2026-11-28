@@ -34,7 +34,7 @@ export function useAddTask() {
           ? tasks.map((item) => (item.id === task.id ? task : item))
           : [...tasks, task],
       }));
-      for (const key of ["tasks-requests", "calendar", "calendar-widget"]) {
+      for (const key of ["tasks-requests", "calendar"]) {
         void queryClient.invalidateQueries({ queryKey: [key] });
       }
       showToast(

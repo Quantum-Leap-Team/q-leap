@@ -53,7 +53,13 @@ export function getRadarFeedView({
   const q = search.trim().toLowerCase();
   let byCat: ScoredEventItem[];
   if (filter === "saved") {
-    byCat = Object.values(savedEvents).sort((a, b) =>
+    const currentItems = new Map(all.map((item) => [item.event.id, item]));
+    byCat = Object.values(savedEvents).map((saved) => ({
+      ...saved,
+      business_signal: currentItems.get(saved.event.id)?.business_signal,
+      ai_headline: currentItems.get(saved.event.id)?.ai_headline,
+      priority_risk: currentItems.get(saved.event.id)?.priority_risk,
+    })).sort((a, b) =>
       String(b.saved_at || "").localeCompare(String(a.saved_at || ""))
     );
   } else {
@@ -66,7 +72,7 @@ export function getRadarFeedView({
     );
   }
   const matchesQuery = (x: ScoredEventItem) =>
-    `${x.event.title} ${x.event.summary || ""} ${x.event.source_tag || ""} ${whyLine(x)}`
+    `${x.business_signal?.headline || ""} ${x.ai_headline || ""} ${x.event.title} ${x.event.summary || ""} ${x.event.source_tag || ""} ${whyLine(x)}`
       .toLowerCase()
       .includes(q);
   const searched = q ? byCat.filter(matchesQuery) : byCat;
@@ -78,16 +84,14 @@ export function getRadarFeedView({
           const lowDiff = Number(Boolean(a._lowered)) - Number(Boolean(b._lowered));
           if (lowDiff !== 0) return lowDiff;
           const rankTier = (x: ScoredEventItem) => {
-            if (x.priority_risk) return 4;
+            if (x.priority_risk) return 5;
             if (x.impact === "risk" && (x.priority_level === "high" || x.relevance >= 55)) return 4;
             if (x.impact === "risk") return 3;
             if (x.impact === "mixed") return 2;
             if (x.impact === "opportunity") return 1;
             return 0;
           };
-          const tierDiff = rankTier(b) - rankTier(a);
-          if (tierDiff !== 0) return tierDiff;
-          return (b.relevance || 0) - (a.relevance || 0);
+          return rankTier(b) - rankTier(a);
         })
       : searched;
 
@@ -98,7 +102,7 @@ export function getRadarFeedView({
   const previewItem = previewEventId
     ? all.find((x) => x.event.id === previewEventId) ||
       weakItems.find((x) => x.event.id === previewEventId) ||
-      savedEvents[previewEventId] ||
+      byCat.find((x) => x.event.id === previewEventId) ||
       null
     : null;
 

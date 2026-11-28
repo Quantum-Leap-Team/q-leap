@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { short } from "../../utils/format";
+import { fmtDay, short } from "../../utils/format";
 import { type ChatThread } from "../../utils/chatStorage";
 import type { useChatWorkspace } from "./useChatWorkspace";
 
@@ -82,11 +82,6 @@ export function ChatLibrary({
     const menuOpen = menuThreadId === t.id;
     const comp = t.companyId ? companyMap[t.companyId] : undefined;
     const compName = t.companyId ? comp?.demo_label || t.companyId : "";
-    const msgCount = (t.entries || []).length;
-    const lastEntry = msgCount ? t.entries[msgCount - 1] : undefined;
-    const lastSnippet = lastEntry
-      ? short(lastEntry.text || lastEntry.r?.answer || "", 44)
-      : "";
 
     return (
       <div
@@ -139,14 +134,8 @@ export function ChatLibrary({
             >
               <MessageSquare size={14} className="csb__item-ico" aria-hidden="true" />
               <span className="csb__item-body">
-                <span className="csb__item-title">{short(t.title || "Новый чат", 40)}</span>
-                {(compName || lastSnippet) && (
-                  <span className="csb__item-sub">
-                    {compName ? short(compName, 22) : ""}
-                    {compName && lastSnippet ? " · " : ""}
-                    {lastSnippet}
-                  </span>
-                )}
+                <span className="csb__item-title">{t.title || "Новый чат"}</span>
+                <span className="csb__item-sub">{compName && `${short(compName, 26)} · `}{fmtDay(t.updatedAt.slice(0, 10))}</span>
               </span>
             </button>
 

@@ -17,13 +17,13 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import type { CalendarEventItem } from "../types/api";
-import { CAL_KIND, plural, short, unent } from "../utils/format";
+import { CAL_KIND, fmtDay, plural, short, unent } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import { CalendarSyncCard } from "../features/calendar/CalendarSyncCard";
 import { CalendarAgenda } from "../features/calendar/CalendarAgenda";
 
 import { CalendarMonth } from "../features/calendar/CalendarMonth";
-import { calCls, calHref, calWhen } from "../features/calendar/calendarDates";
+import { calCls, calHref, calWhen, selectCalendarFocus } from "../features/calendar/calendarDates";
 import { buildIcsContent } from "../features/calendar/calendarExport";
 import {
   PROVIDERS,
@@ -68,7 +68,6 @@ export const CalendarPage: React.FC = () => {
       showToast("Напоминание удалено из календаря");
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["calendar"] }),
-        qc.invalidateQueries({ queryKey: ["calendar-widget"] }),
       ]);
     } catch (e) {
       showToast(`Не удалось удалить: ${(e as Error).message}`, true);
@@ -84,7 +83,6 @@ export const CalendarPage: React.FC = () => {
       showToast("Убрано из календаря (задача осталась в «Моих действиях»)");
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["calendar"] }),
-        qc.invalidateQueries({ queryKey: ["calendar-widget"] }),
         qc.invalidateQueries({ queryKey: ["tasks-requests"] }),
       ]);
     } catch (e) {
@@ -267,7 +265,7 @@ export const CalendarPage: React.FC = () => {
       [k, visibleItems.filter((x) => x.kind === k).length] as [string, number]
   );
 
-  const nextUpcoming = filteredItems.find((x) => x.date >= c.today);
+  const { next: nextUpcoming, overdue } = selectCalendarFocus(visibleItems, c.today);
   const selectedDayEvents = selectedDay ? byDay[selectedDay] || [] : [];
 
   const agendaItems = selectedDay
@@ -339,58 +337,89 @@ export const CalendarPage: React.FC = () => {
         </div>
       </div>
 
+      <section className={`cal-spotlight ${nextUpcoming ? calCls(nextUpcoming) : ""}`} aria-label="Ближайшее важное событие">
+        <div className="cal-spotlight__left">
+          <span className="cal-spotlight__badge">
+            <Clock size={13} aria-hidden="true" />
+            {nextUpcoming ? `${fmtDay(nextUpcoming.date)} · ${calWhen(nextUpcoming.date)}` : "Ближайшие сроки"}
+          </span>
+          <b className="cal-spotlight__title">
+            {nextUpcoming ? unent(nextUpcoming.title) : "Предстоящих важных сроков нет"}
+          </b>
+          {nextUpcoming && <p className="small muted">
+            {nextUpcoming.kind === "norm" ? "Подтверждённое требование для компании" : CAL_KIND[nextUpcoming.kind]?.[0]}
+            {(nextUpcoming.company_reason || nextUpcoming.note) && ` · ${unent(nextUpcoming.company_reason || nextUpcoming.note || "")}`}
+            {nextUpcoming.demo && <span className="demo-tag">Демо</span>}
+          </p>}
+        </div>
+        {nextUpcoming && (
+          <button
+            type="button"
+            className="btn btn--ghost btn--small"
+            onClick={() => {
+              if (nextUpcoming.kind === "remind") {
+                setKindFilter(nextUpcoming.kind);
+                setSelectedDay(nextUpcoming.date);
+                const [year, month] = nextUpcoming.date.split("-").map(Number);
+                setMonthOffset((year - t.getFullYear()) * 12 + month - 1 - t.getMonth());
+                return;
+              }
+              const href = calHref(nextUpcoming);
+              if (href) navigate(href);
+            }}
+          >
+            {nextUpcoming.kind === "task" ? "Открыть задачу" : nextUpcoming.kind === "remind" ? "Показать напоминание" : nextUpcoming.kind === "cbr" ? "Подробнее о заседании" : "Открыть разбор"}
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </button>
+        )}
+        {nextUpcoming && (
+          <button
+            type="button"
+            className="btn btn--ghost btn--small"
+            onClick={() =>
+              openChat(
+                `Что нужно подготовить компании к дате ${nextUpcoming.date} по событию «${short(
+                  unent(nextUpcoming.title),
+                  90
+                )}»?`,
+                true
+              )
+            }
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span>Уточнить у AI</span>
+          </button>
+        )}
+      </section>
+
+      {overdue.length > 0 && (
+        <details className="cal-overdue">
+          <summary>Просрочено · {overdue.length}</summary>
+          <ul>
+            {overdue.map((item) => (
+              <li key={item.task_id ? `task:${item.task_id}` : `remind:${item.reminder_id}`}>
+                {fmtDay(item.date)} · {item.task_id ? <a href={`#${calHref(item)}`}>{unent(item.title)}</a> : unent(item.title)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {/* Карточка интеграции с внешними календарями (мок + реальная выгрузка .ics) */}
+      <CalendarSyncCard
+        syncConfigOpen={syncConfigOpen}
+        setSyncConfigOpen={setSyncConfigOpen}
+        syncPrefs={syncPrefs}
+        toggleProvider={toggleProvider}
+        toggleLayer={toggleLayer}
+        updateSyncPrefs={updateSyncPrefs}
+        webcalUrl={webcalUrl}
+        handleCopyWebcal={handleCopyWebcal}
+        copiedFeed={copiedFeed}
+      />
+
       {c.items.length > 0 ? (
         <>
-          {/* Ближайшее событие (фокус руководителя) — сразу наверху */}
-          {nextUpcoming && (
-            <div className={`cal-spotlight ${calCls(nextUpcoming)}`}>
-              <div className="cal-spotlight__left">
-                <span className="cal-spotlight__badge">
-                  <Clock size={13} aria-hidden="true" />
-                  Ближайшая дата ({calWhen(nextUpcoming.date)})
-                </span>
-                <span className="cal-pill">
-                  {(CAL_KIND[nextUpcoming.kind] || [nextUpcoming.kind])[0]}
-                </span>
-                <b className="cal-spotlight__title">
-                  {unent(nextUpcoming.title)}
-                </b>
-              </div>
-              <div className="cal-spotlight__acts">
-                {calHref(nextUpcoming) && (
-                  <button
-                    type="button"
-                    className="btn btn--small"
-                    onClick={() => navigate(calHref(nextUpcoming))}
-                  >
-                    <span>
-                      {nextUpcoming.kind === "task"
-                        ? "К задачам"
-                        : "Открыть разбор"}
-                    </span>
-                    <ArrowUpRight size={14} aria-hidden="true" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--small"
-                  onClick={() =>
-                    openChat(
-                      `Что нужно подготовить компании к дате ${nextUpcoming.date} по событию «${short(
-                        unent(nextUpcoming.title),
-                        90
-                      )}»?`,
-                      true
-                    )
-                  }
-                >
-                  <Sparkles size={14} aria-hidden="true" />
-                  <span>Уточнить у AI</span>
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* Фильтры категорий + управление сеткой */}
           <div className="cal-toolbar">
             <div className="cal-filters" role="tablist" aria-label="Тип дат">

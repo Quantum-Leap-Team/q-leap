@@ -2,6 +2,8 @@ import { ArrowRight, CalendarDays, ChevronRight, CircleAlert, TrendingUp } from 
 import { Link, useNavigate } from "react-router-dom";
 import type { CalendarResponse, CompanyDetail, ScoredEventItem } from "../../types/api";
 import { rateMeetingImpact } from "../../api/calendar";
+import { calHref, selectCalendarFocus } from "../../features/calendar/calendarDates";
+import { calItemKey, loadHiddenMap } from "../../features/calendar/hiddenCalendarItems";
 import { useAppStore } from "../../store/useAppStore";
 import { fmtDay, newsHeadline, unent, WEAK_RELEVANCE } from "../../utils/format";
 import styles from "./HomePriorities.module.css";
@@ -73,18 +75,17 @@ function SignalRow({ item }: { item: ScoredEventItem }) {
 
 export function HomePriorities({ items, hasCompany, period, profileFlags, loading, failed, retry, calendar, calendarLoading, calendarFailed }: Props) {
   const navigate = useNavigate();
+  const companyId = useAppStore((s) => s.companyId);
   const setPeriod = useAppStore((s) => s.setPeriod);
   const setFilter = useAppStore((s) => s.setFilter);
   const relevant = items.filter((item) => item.relevance >= WEAK_RELEVANCE);
   const risks = distinctSignals(relevant.filter((item) => item.impact === "risk" || item.impact === "mixed"));
   const opportunities = distinctSignals(relevant.filter((item) => item.impact === "opportunity"));
-  const nearest = calendar?.items.reduce<CalendarResponse["items"][number] | undefined>((first, item) => {
-    if (item.date < calendar.today) return first;
-    return !first || item.date < first.date ? item : first;
-  }, undefined);
-  const decisionLink = nearest?.kind === "task" ? "/actions"
-    : nearest?.kind === "cbr" ? `/calendar/rate/${nearest.date}`
-    : nearest?.kind === "norm" && nearest.event_id ? `/event/${encodeURIComponent(nearest.event_id)}` : "/calendar";
+  const hiddenDates = new Set(loadHiddenMap()[companyId] || []);
+  const visibleDates = calendar?.items.filter((item) => !hiddenDates.has(calItemKey(item))) || [];
+  const nearest = calendar && (selectCalendarFocus(visibleDates, calendar.today).next
+    || visibleDates.find((item) => item.kind === "cbr" && item.date >= calendar.today));
+  const decisionLink = nearest ? calHref(nearest) || "/calendar" : "/calendar";
   const decisionSignal = nearest?.event_id ? items.find((item) => item.event.id === nearest.event_id) : undefined;
   const rateImpact = rateMeetingImpact(profileFlags);
   const decisionTitle = nearest?.kind === "cbr" ? rateImpact.title : decisionSignal && nearest?.kind === "norm"
@@ -117,7 +118,7 @@ export function HomePriorities({ items, hasCompany, period, profileFlags, loadin
             <div className={styles.decisionAction}>
               {nearest && <time dateTime={nearest.date}>{fmtDay(nearest.date)}</time>}
               <Link to={decisionLink}>
-                {decisionLink === "/actions" ? "К задачам" : decisionLink === "/calendar" ? "В календарь" : "К разбору"}
+                {nearest?.kind === "task" ? "К задаче" : decisionLink === "/calendar" ? "В календарь" : "К разбору"}
                 <ArrowRight size={15} aria-hidden="true" />
               </Link>
             </div>

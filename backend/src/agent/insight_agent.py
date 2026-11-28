@@ -112,10 +112,18 @@ class InsightAgent:
         fetch_article: bool = True,
         status: Optional[str] = None,
     ) -> dict:
+        prepared = self.prepare(company_id, event_id, role, session, fetch_article)
+        return self.compose(prepared, status=status)
+
+    def prepare(
+        self, company_id: str, event_id: str, role: str, session: Optional[str] = None,
+        fetch_article: bool = False,
+    ) -> dict:
         t0 = self._t0 = time.time()
         session = session or "ins_" + uuid.uuid4().hex[:10]
         role = role if role in ROLE_LENSES else "cfo"
         st: dict[str, Any] = {
+            "started_at": t0,
             "session": session,
             "company_id": company_id,
             "event_id": event_id,
@@ -208,17 +216,20 @@ class InsightAgent:
         self._register_evidence(st)
         step("evidence", f"Собрано доказательств: {len(st['evidence'])}", counts=self._evidence_counts(st))
 
-        # ---------------------------------------------------------- ANALYZE / CRITIC / ADAPT
+        return st
+
+    def compose(self, st: dict, *, status: Optional[str] = None, persist: bool = True) -> dict:
+        self._t0 = st["started_at"]
+        tr = st["trace"]
+
+        def step(name: str, title: str, **kw):
+            tr.append({"type": "step", "step": name, "title": title, **kw})
+
+        def call(name: str, **args):
+            return REGISTRY.call(name, args, trace=tr, role=st["role"], session=st["session"])
+
         draft, mode = self._analyze(st)
         step("analyze", "Синтез интерпретации", mode=mode)
-        # Прогрессивное сохранение: при фоновом уточнении сразу отдаём пользователю LLM-разбор,
-        # пока критик в фоне допроверяет противоречия.
-        if mode == "llm" and status == "final":
-            st["final_issues"] = []
-            preview = self._finalize(st, draft, mode)
-            preview["status"] = "draft"
-            preview["trace"] = list(tr)
-            save_insight(preview)
         while True:
             st["iterations"] += 1
             issues = self._critic(st, draft)
@@ -237,19 +248,40 @@ class InsightAgent:
                 break
         st["final_issues"] = issues
 
-        # ---------------------------------------------------------- FINALIZE
+        return self._save_report(st, draft, mode, status, persist=persist)
+
+    def refine(self, st: dict) -> Optional[dict]:
+        """Upgrade the rules report only after the model output passes local checks."""
+        self._t0 = st["started_at"]
+        draft, mode = self._analyze(st, max_tokens=1100)
+        if mode != "llm":
+            return None
+        # Cite the bank's original passages from the same evidence snapshot.
+        rules = self._deterministic(st)
+        for section in ("headline", "what_happened", "bank_view"):
+            draft[section] = rules[section]
+        draft["scenarios"] = draft["scenarios"] or rules["scenarios"]
+        issues = self._critic(st, draft, check_bank_with_llm=False)
+        st["trace"].append({"type": "step", "step": "critic", "title": "Проверка вывода по источникам", "issues": issues})
+        if any(i["severity"] in ("high", "medium") and i["code"] != "NO_BANK_VIEW" for i in issues):
+            return None
+        st["final_issues"] = issues
+        return self._save_report(st, draft, mode, "final")
+
+    def _save_report(self, st: dict, draft: dict, mode: str, status: Optional[str], *, persist: bool = True) -> dict:
         result = self._finalize(st, draft, mode)
         result["usage"] = {
             "llm_calls": self.llm.calls,
             "cost_rub": self.llm.total_cost(),
-            "elapsed_sec": round(time.time() - t0, 2),
+            "elapsed_sec": round(time.time() - st["started_at"], 2),
             "llm": self.llm.status(),
         }
-        step("done", "Готово", confidence=result["confidence"]["level"])
-        result["trace"] = tr
+        st["trace"].append({"type": "step", "step": "done", "title": "Готово", "confidence": result["confidence"]["level"]})
+        result["trace"] = st["trace"]
         if status:
             result["status"] = status
-        save_insight(result)
+        if persist:
+            save_insight(result)
         return result
 
     # ================================================================== #
@@ -316,13 +348,13 @@ class InsightAgent:
     # ================================================================== #
     # ANALYZE
     # ================================================================== #
-    def _analyze(self, st: dict) -> tuple[dict, str]:
+    def _analyze(self, st: dict, *, max_tokens: int = 1400) -> tuple[dict, str]:
         if self.llm.available:
             data, meta = self.llm.json_call(
                 "analyze",
                 self._analyze_prompt(st),
                 ANALYST_SYSTEM,
-                max_tokens=1400,
+                max_tokens=max_tokens,
                 temperature=0.25,
             )
             if isinstance(data, dict) and data.get("headline"):
@@ -409,7 +441,7 @@ class InsightAgent:
     # ================================================================== #
     # CRITIC
     # ================================================================== #
-    def _critic(self, st: dict, d: dict) -> list[dict]:
+    def _critic(self, st: dict, d: dict, *, check_bank_with_llm: bool = True) -> list[dict]:
         E = st["evidence"]
         issues: list[dict] = []
 
@@ -442,7 +474,7 @@ class InsightAgent:
         elif not bank_fresh:
             add("STALE_BANK_VIEW", "low", "Доступна только устаревшая аналитика банка", "bank_view")
 
-        if self.llm.available and d["bank_view"]["items"] and not self._over_budget():
+        if check_bank_with_llm and self.llm.available and d["bank_view"]["items"] and not self._over_budget():
             claims = [x["text"] for _, xs in self._claims(d) for x in xs if x.get("origin") != "bank"][:8]
             bank_txt = "\n".join(f"[{k}] {E[k]['text'][:500]}" for k in bank_fresh[:3])
             prompt = (

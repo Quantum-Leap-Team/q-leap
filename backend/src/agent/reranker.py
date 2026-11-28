@@ -13,7 +13,7 @@ import hashlib
 import logging
 import os
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 from ..core import triage_store
 from .llm import AgentLLM, sanitize_external
@@ -109,6 +109,7 @@ def rerank_candidates(
     pool_size: int = DEFAULT_POOL,
     llm: Optional[AgentLLM] = None,
     use_cache: bool = True,
+    defer: Callable[[str, Callable[[], list[dict]]], None] | None = None,
 ) -> list[dict]:
     """Переранжирует топ-pool_size кандидатов парой (профиль компании + новость) и определяет контекстный impact."""
     if not items:
@@ -118,7 +119,8 @@ def rerank_candidates(
     event_ids = [x["event"]["id"] for x in head]
     company_id = str(ctx["company"].get("id") or "")
     role = str(ctx.get("role") or "cfo")
-    key = _cache_key(company_id, role, event_ids)
+    profile = _company_brief(ctx)
+    key = _cache_key(company_id, role, [*event_ids, profile])
 
     scores: dict[int, tuple[int, Optional[str]]] = {}
     now_ts = time.time()
@@ -131,6 +133,12 @@ def rerank_candidates(
         client = llm or AgentLLM()
         if not client.available:
             return items
+        if defer is not None:
+            def populate_cache():
+                bounded = llm or AgentLLM(deadline=time.monotonic() + 8)
+                return rerank_candidates(ctx, head, pool_size=pool_size, llm=bounded)
+            defer(key, populate_cache)
+            return items
         lines = []
         for idx, item in enumerate(head):
             ev = item["event"]
@@ -138,7 +146,7 @@ def rerank_candidates(
             summary, _ = sanitize_external((ev.get("summary") or "")[:160], 160)
             lines.append(f"[{idx}] {title} — {summary}")
         prompt = (
-            f"Профиль компании (роль {role.upper()}):\n{_company_brief(ctx)}\n\n"
+            f"Профиль компании (роль {role.upper()}):\n{profile}\n\n"
             f"Кандидаты новостей ({len(head)} шт.):\n" + "\n".join(lines) + "\n\n"
             "Для каждой новости определи:\n"
             "1) grade (релевантность именно этой компании):\n"

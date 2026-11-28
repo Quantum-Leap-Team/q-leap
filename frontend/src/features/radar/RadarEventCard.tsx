@@ -74,6 +74,7 @@ export function RadarEventCard({
       {/* Верхняя полоса: главный статус + дата вступления + AI-бейдж и скрытие */}
       <div className="item__top">
         <ImpactTag impact={item.impact} />
+        {item.priority_risk && <strong className="item__priority">Приоритетный риск</strong>}
         <EffectiveDateTag event={event} />
         {isNew && <span className="new-dot">Новое</span>}
         {event.is_synthetic && (
