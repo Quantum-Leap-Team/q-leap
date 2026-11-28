@@ -1,7 +1,15 @@
 import { ChevronDown, Layers, X } from "lucide-react";
 import { track } from "../../api/client";
 import type { ScoredEventItem } from "../../types/api";
-import { fmtDate, getTrustLevel, plural, short, unent, whyLine } from "../../utils/format";
+import {
+  coreHeadline,
+  fmtDate,
+  getTrustLevel,
+  plural,
+  short,
+  unent,
+  whyLine,
+} from "../../utils/format";
 import { useAppStore } from "../../store/useAppStore";
 import {
   AiHoverBadge,
@@ -99,7 +107,15 @@ export function RadarEventCard({
       )}
 
       <a className="item__title" href={`#/event/${event.id}`}>
-        {unent(event.title)}
+        {item.ai_headline
+          ? unent(item.ai_headline)
+          : (() => {
+              const h = coreHeadline(item);
+              const extra = [h.insight, h.eff].filter(Boolean).join(" · ");
+              return extra ? (
+                <span className="item__title-sub"> → {extra}</span>
+              ) : null;
+            })()}
       </a>
 
       {item.story &&

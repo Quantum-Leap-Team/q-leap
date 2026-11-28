@@ -146,6 +146,9 @@ export const RadarPage: React.FC = () => {
   const { data: feed, isLoading: feedLoading } = useQuery({
     queryKey: ["feed", companyId, role, demo, period, includeWeak],
     enabled: Boolean(companyId),
+    // LLM-заголовки догенерируются в фоне: добираем ленту, когда они готовы
+    refetchInterval: (query) =>
+      query.state.data?.selection?.headlines_pending ? 10000 : false,
     queryFn: () =>
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(

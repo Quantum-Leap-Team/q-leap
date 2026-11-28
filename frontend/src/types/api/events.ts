@@ -71,6 +71,7 @@ export interface ScoredEventItem {
   impact: "risk" | "opportunity" | "mixed" | "watch" | "uncertain" | string;
   priority_level?: "high" | "medium" | "low" | string;
   priority_justification?: string;
+  ai_headline?: string;
   diversified?: boolean;
   why?: string;
   reasons?: RelevanceReason[];
@@ -117,6 +118,7 @@ export interface FeedResponse {
     weak_total?: number;
     weak_returned?: number;
     stories_merged?: number;
+    headlines_pending?: boolean;
   };
   summary: {
     merged_duplicates?: number;

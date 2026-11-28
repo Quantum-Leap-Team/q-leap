@@ -235,6 +235,35 @@ const REASON_TEXT: Record<string, string> = {
   semantic: "Тема близка профилю вашего бизнеса",
 };
 
+// Чекпоинт жюри: в заголовке карточки — суть изменения, направление влияния
+// на компанию и дата вступления в силу. Детерминированная склейка полей ядра,
+// без LLM; подробности раскрывает страница разбора.
+export function coreHeadline(
+  item: Partial<ScoredEventItem>
+): { insight?: string; eff?: string } {
+  const ev = item.event;
+  const firstEff = (ev?.effective_dates || [])[0];
+  let eff: string | undefined;
+  if (firstEff) {
+    const d = new Date(firstEff.slice(0, 10) + "T00:00:00");
+    if (!Number.isNaN(d.getTime()))
+      eff = `в силу с ${d.toLocaleDateString("ru-RU", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })}`;
+  }
+  const f = (item.reasons || []).find((r) => r.type === "factor");
+  let insight: string | undefined;
+  if (f?.label) {
+    insight =
+      f.event_signal && f.event_signal !== "направление не определено"
+        ? `${f.event_signal}: касается «${f.label}»`
+        : `касается «${f.label}»`;
+  }
+  return { insight, eff };
+}
+
 export function whyLine(item: Partial<ScoredEventItem>): string {
   const rs = item.reasons || [];
   const f = rs.find((r) => r.type === "factor");

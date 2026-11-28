@@ -326,6 +326,13 @@ def company_feed(
     for i, item in enumerate(selected, 1):
         item["rank"] = i
 
+    # Чекпоинт жюри: бизнес-инсайт в заголовке карточки (LLM, топ-15; без ключа —
+    # детерминированная склейка полей ядра). Подробности — на странице разбора.
+    headlines_pending = False
+    if selected:
+        from ..agent.headline import apply_headlines
+        selected, headlines_pending = apply_headlines(ctx, selected)
+
     src = Counter(x["event"].get("source_tag") or "—" for x in selected)
     top = selected[:limit]
     weak_top = weak_selected[:weak_limit]
@@ -356,6 +363,7 @@ def company_feed(
             "stories_merged": stories_merged,
             "stage3_reranked": stage3_reranked,
             "stage4_ltr": stage4_ltr,
+            "headlines_pending": headlines_pending,
             "feedback_samples": int((feedback_prefs or {}).get("samples") or 0),
         },
         "summary": {
