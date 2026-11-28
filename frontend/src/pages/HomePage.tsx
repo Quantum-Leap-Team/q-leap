@@ -2,16 +2,15 @@ import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Download, FileText, Radar, Sparkles } from "lucide-react";
+import { CheckCircle2, Download, FileText, Radar, Sparkles } from "lucide-react";
 import { fetchCalendar } from "../api/calendar";
 import { HomePriorities } from "../components/Widgets/HomePriorities";
 import { api } from "../api/client";
 import type { FeedResponse } from "../types/api";
-import { plural, short } from "../utils/format";
+import { daysTo, fmtDay, plural, short, unent } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
 import { BankStoriesWidget } from "../components/Widgets/BankStoriesWidget";
-import { SectorBenchmarkWidget } from "../components/Widgets/SectorBenchmarkWidget";
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
@@ -25,6 +24,8 @@ export const HomePage: React.FC = () => {
   const applyHidden = useAppStore((s) => s.applyHidden);
   const hiddenRevision = useAppStore((s) => s.hiddenRevision);
   const openChat = useAppStore((s) => s.openChat);
+  const tasks = useAppStore((s) => s.tasks);
+  const requests = useAppStore((s) => s.requests);
 
   const { data: feed, isPending: feedLoading, isError: feedError, refetch: retryFeed } = useQuery({
     queryKey: ["feed", companyId, role, demo, period, false],
@@ -54,6 +55,16 @@ export const HomePage: React.FC = () => {
   const items = React.useMemo(
     () => applyHidden(feed?.items || [], companyId),
     [applyHidden, companyId, feed, hiddenRevision]
+  );
+
+  const openTasks = tasks.filter(
+    (t) => (!companyId || t.company_id === companyId) && t.status !== "done"
+  );
+  const activeReqs = requests.filter(
+    (r) =>
+      (!companyId || r.company_id === companyId) &&
+      r.status !== "resolved" &&
+      r.status !== "cancelled"
   );
 
   return (
@@ -153,7 +164,46 @@ export const HomePage: React.FC = () => {
               </div>
             </div>
           )}
-          {companyId && <SectorBenchmarkWidget companyId={companyId} />}
+          <section className="w">
+            <div className="w__head">
+              <h3>Мои действия в работе</h3>
+              <a href="#/actions" aria-label="Все действия">
+                ›
+              </a>
+            </div>
+            {openTasks.length > 0 ? (
+              <ul className="w__list">
+                {openTasks.slice(0, 3).map((t) => {
+                  const late = Boolean(t.due && daysTo(t.due) < 0);
+                  return (
+                    <li key={t.id} className="w__ev-row">
+                      <a className="w__title" href="#/actions">
+                        {short(unent(t.text), 95)}
+                      </a>
+                      <div className="w__meta">
+                        <span>{t.owner || "Без исполнителя"}</span>
+                        {t.due && (
+                          <span className={late ? "bad" : ""}>
+                            {late ? `просрочено (${fmtDay(t.due)})` : `до ${fmtDay(t.due)}`}
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="small muted" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <CheckCircle2 size={15} aria-hidden="true" />
+                <span>
+                  Активных задач нет
+                  {activeReqs.length > 0
+                    ? ` · обращений в банк: ${activeReqs.length}`
+                    : " — добавляйте шаги кнопкой «В задачи» в разборах"}
+                </span>
+              </div>
+            )}
+          </section>
         </div>
 
         <aside className="home-grid__col">

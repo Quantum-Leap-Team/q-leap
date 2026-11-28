@@ -25,3 +25,89 @@
   .hero { align-items: flex-start; flex-direction: column; gap: 12px; }
   .grid { grid-template-columns: 1fr; }
 }
+
+
+.heroRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.actionFoot {
+  margin-top: 12px;
+}
+
+.scenarios {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.scen {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scenRisk {
+  background: color-mix(in srgb, var(--red-tint) 30%, var(--surface));
+  border-color: color-mix(in srgb, var(--red) 20%, var(--line));
+}
+
+.scenOpp {
+  background: color-mix(in srgb, var(--green-tint) 34%, var(--surface));
+  border-color: color-mix(in srgb, var(--green) 22%, var(--line));
+}
+
+.scenHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.scenRisk .scenHead {
+  color: var(--red);
+}
+
+.scenOpp .scenHead {
+  color: var(--green);
+}
+
+.scen p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.quote {
+  margin: 8px 0 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--red);
+  background: var(--bg);
+  border-radius: 0 10px 10px 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+@media (max-width: 820px) {
+  .scenarios {
+    grid-template-columns: 1fr;
+  }
+}
