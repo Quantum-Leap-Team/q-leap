@@ -1,6 +1,5 @@
 import { Mail, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { track } from "../../../api/client";
 import { daysTo, fmtDateTime, plural, short } from "../../../utils/format";
 import { useAppStore } from "../../../store/useAppStore";
 
@@ -52,8 +51,7 @@ export function NotificationsPopover() {
     return () => document.removeEventListener("mousedown", onDown);
   }, [closeDrawer]);
 
-  const pendingList = Object.values(pendingInsights);
-  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  const pendingList = Object.entries(pendingInsights);
   const due = tasks
     .filter((x) => x.status !== "done" && x.due && daysTo(x.due) <= 3)
     .slice(0, 5);
@@ -93,35 +91,27 @@ export function NotificationsPopover() {
         </button>
       </div>
 
-      {perm === "default" && (
-        <div className="notes-pop__row">
-          <button
-            className="btn btn--text small notes-pop__link"
-            type="button"
-            onClick={async () => {
-              const r = await Notification.requestPermission();
-              if (r === "granted") track("notify_on");
-              showToast(
-                r === "granted"
-                  ? "Уведомления в браузере включены"
-                  : "Браузер не разрешил уведомления"
-              );
-            }}
-          >
-            🔔 Включить уведомления в браузере
-          </button>
-        </div>
-      )}
-
       {pendingList.length > 0 && (
-        <div className="notes-pop__row notes-pop__pending">
-          <span className="spinner" />
-          <span>
-            AI готовит{" "}
-            {pendingList.length > 1 ? `отчёты: ${pendingList.length}` : "разбор"} —
-            можно листать ленту
-          </span>
-        </div>
+        <>
+          <div className="notes-pop__label">AI готовит разбор</div>
+          <ul className="notes">
+            {pendingList.map(([id, p]) => (
+              <li key={id} className="is-new">
+                <span className="spinner" />
+                <div>
+                  <div className="notes__t">
+                    <a href={`#/insight/${id}`}>
+                      {p.title ? short(p.title, 90) : "Открыть разбор"}
+                    </a>
+                  </div>
+                  <div className="small notes-pop__muted">
+                    страница обновится, когда отчёт будет готов
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       {due.length > 0 && (
