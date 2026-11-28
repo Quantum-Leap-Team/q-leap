@@ -264,7 +264,6 @@ html, body { overflow-x: clip; }
 img, svg, canvas { max-width: 100%; }
 .main, .app, .board > *, .ins-grid > *, .dg > *, .hero > *, .item, .panel, .q, .w { min-width: 0; }
 .item__title, .hero__top-title, .w__title, .preview__title, .hist__title, .kcard__t { overflow-wrap: anywhere; }
-:root { --ctl-md: 40px; --ctl-sm: 34px; }
 .btn { min-height: var(--ctl-md); }
 .btn--small { min-height: var(--ctl-sm); }
 .act { min-height: var(--ctl-md); }
@@ -372,7 +371,7 @@ img, svg, canvas { max-width: 100%; }
     bottom: 0;
     z-index: 150;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: stretch;
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
     background: color-mix(in srgb, var(--surface) 92%, transparent);
@@ -474,7 +473,6 @@ img, svg, canvas { max-width: 100%; }
   .ask__form, .searchbar { flex-wrap: wrap; }
   .ask__form input { flex: 1 1 100%; }
   .ask__form .btn, .searchbar .btn { width: 100%; }
-  table.t { display: block; overflow-x: auto; }
   table.t th, table.t td { min-width: 110px; }
   .toast { left: var(--sp-3); right: var(--sp-3); bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
   .hero { grid-template-columns: 1fr; border-radius: 18px; padding: var(--sp-2); }

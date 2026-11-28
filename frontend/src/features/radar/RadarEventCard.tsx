@@ -1,5 +1,5 @@
 import { ArrowUp, ChevronDown, Layers, Sparkles, X } from "lucide-react";
-import { useState, type FormEvent, type MouseEvent } from "react";
+import { useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { track } from "../../api/client";
 import type { ScoredEventItem } from "../../types/api";
 import {
@@ -24,6 +24,9 @@ interface RadarEventCardProps {
   isNew: boolean;
   storyExpanded: boolean;
   onToggleStory: () => void;
+  affectedCompanies?: ReactNode;
+  group?: boolean;
+  onOpenReport?: () => void;
   onSelect: (event: MouseEvent, eventId: string) => void;
 }
 
@@ -34,6 +37,9 @@ export function RadarEventCard({
   storyExpanded,
   onToggleStory,
   onSelect,
+  affectedCompanies,
+  group = false,
+  onOpenReport,
 }: RadarEventCardProps) {
   const companyId = useAppStore((state) => state.companyId);
   const hideEvent = useAppStore((state) => state.hideEvent);
@@ -44,6 +50,13 @@ export function RadarEventCard({
   const [aiQuestion, setAiQuestion] = useState("");
 
   const event = item.event;
+  const href = `#/event/${event.id}`;
+  const handleReport = (click: MouseEvent) => {
+    if (!onOpenReport || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return;
+    click.preventDefault();
+    click.stopPropagation();
+    onOpenReport();
+  };
   const cls = ["risk", "opportunity", "mixed"].includes(item.impact)
     ? item.impact
     : "watch";
@@ -84,11 +97,11 @@ export function RadarEventCard({
         )}
         <span className="item__right">
           <span className="item__date-muted">{fmtDate(event.published)}</span>
-          <AiHoverBadge
+          {!group && <AiHoverBadge
             whyText={whyLine(item)}
             modelImportance={item.model_importance}
-          />
-          <button
+          />}
+          {!group && <button
             type="button"
             className="hide-btn"
             data-hide={event.id}
@@ -105,7 +118,7 @@ export function RadarEventCard({
             }}
           >
             <X size={16} aria-hidden="true" />
-          </button>
+          </button>}
         </span>
       </div>
 
@@ -115,9 +128,11 @@ export function RadarEventCard({
         </div>
       )}
 
-      <a className="item__title" href={`#/event/${event.id}`}>
+      <a className="item__title" href={href} onClick={handleReport}>
         {newsHeadline(item)}
       </a>
+
+      {affectedCompanies}
 
       {item.story &&
         (() => {
@@ -204,14 +219,14 @@ export function RadarEventCard({
           ))}
         </div>
         <div className="item__foot-btns">
-          <a className="btn btn--small" href={`#/event/${event.id}`}>
+          <a className="btn btn--small" href={href} onClick={handleReport}>
             Разобрать
           </a>
         </div>
       </div>
 
       {/* Точка входа в диалог «Уточнить у AI» сразу под новостью */}
-      <form
+      {!group && <form
         className="item__ai-ask"
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleAskAi}
@@ -233,7 +248,7 @@ export function RadarEventCard({
         >
           <ArrowUp size={13} aria-hidden="true" />
         </button>
-      </form>
+      </form>}
     </article>
   );
 }

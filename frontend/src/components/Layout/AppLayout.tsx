@@ -1,3 +1,4 @@
+import { BrandMark } from "../ui/BrandMark";
 import React, { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { track } from "../../api/client";
@@ -77,9 +78,7 @@ export const AppLayout: React.FC = () => {
             href="#/home"
             aria-label="Альфа-Бизнес, главная"
           >
-            <span className="alfa-logo__mark" aria-hidden="true">
-              A
-            </span>
+            <BrandMark />
           </a>
           <div className="topbar__sp" />
 

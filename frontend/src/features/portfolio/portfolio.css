@@ -3,6 +3,7 @@
 }
 
 .portfolio-overview__head {
+  background: var(--overview-background);
   display: flex;
   align-items: center;
   justify-content: space-between;

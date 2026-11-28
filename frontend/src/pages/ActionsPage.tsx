@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/ui/PageHeader";
 import { fetchTasksAndRequests } from "../api/tasks";
 import React, { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -151,16 +152,14 @@ export const ActionsPage: React.FC = () => {
 
   return (
     <div>
-      <div className="page-head">
-        <div>
-          <h1>Мои действия</h1>
-          <p>
+      <PageHeader
+        title="Мои действия"
+        description={<>
             Шаги из разборов, которые вы взяли в работу, с исполнителем и
             сроком, и обращения в банк. Видны всем пользователям компании.
             Шаги добавляются кнопкой «В задачи» в разборе события.
-          </p>
-        </div>
-      </div>
+          </>}
+      />
 
       {/* Явное уточнение периметра: какие компании и задачи входят, а какие выпадают */}
       <details className="act-perimeter">

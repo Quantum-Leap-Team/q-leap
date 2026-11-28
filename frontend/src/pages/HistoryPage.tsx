@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/ui/PageHeader";
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -96,15 +97,13 @@ export const HistoryPage: React.FC = () => {
 
   return (
     <div>
-      <div className="page-head">
-        <div>
-          <h1>История отчётов</h1>
-          <p>
+      <PageHeader
+        title="История отчётов"
+        description={<>
             Разборы новостей и сводки за период сохраняются автоматически. Любой
             отчёт можно открыть и скачать в PDF.
-          </p>
-        </div>
-      </div>
+          </>}
+      />
 
       <div className="filters hist-filters" role="group" aria-label="Компания">
         <button

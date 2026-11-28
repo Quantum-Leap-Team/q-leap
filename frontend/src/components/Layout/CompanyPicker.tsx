@@ -192,7 +192,7 @@ export function CompanyPicker() {
   const chooseHolding = () => {
     setHomeMode("holding");
     setPickerOpen(false);
-    if (!isOverviewPage) navigate("/home");
+    if (pathname !== "/home") navigate("/home");
   };
 
   const fmtCompanyMeta = (x: UserCompanyBrief) =>

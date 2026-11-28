@@ -1,3 +1,4 @@
+import { Button } from "../components/ui/Button";
 import { getRadarFeedView } from "../features/radar/getRadarFeedView";
 import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect, useRef, useState } from "react";
@@ -18,10 +19,15 @@ import {
   WEAK_RELEVANCE,
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
-import { RiskGauge } from "../components/Widgets/RiskGauge";
 import { BankStoriesWidget } from "../components/Widgets/BankStoriesWidget";
+import { RiskGauge } from "../components/Widgets/RiskGauge";
+import { companyInfoDrawerState } from "../features/radar/companyInfoDrawerState";
 import { RadarOptions } from "../features/radar/RadarOptions";
-import { RadarSummary } from "../features/radar/RadarSummary";
+import { fetchCalendar } from "../api/calendar";
+import { HomePriorities } from "../components/Widgets/HomePriorities";
+import { CompanyOverviewWidgets } from "../features/home/CompanyOverviewWidgets";
+import { briefStartPath } from "../features/brief/usePeriodBrief";
+import styles from "./RadarPage.module.css";
 import { EvaluateNewsForm } from "../features/radar/EvaluateNewsForm";
 import { RadarFilters } from "../features/radar/RadarFilters";
 import { RadarWeakFeed } from "../features/radar/RadarWeakFeed";
@@ -67,6 +73,7 @@ export const RadarPage: React.FC = () => {
   const showToast = useAppStore((s) => s.showToast);
   const setQuickScore = useAppStore((s) => s.setQuickScore);
 
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [openFilterMenu, setOpenFilterMenu] = useState<
     "category" | "period" | null
@@ -163,6 +170,11 @@ export const RadarPage: React.FC = () => {
   });
 
   const { data: ctx, isLoading: ctxLoading } = useCompanyContext(companyId, role);
+  const calendar = useQuery({
+    queryKey: ["calendar-widget", companyId, demo],
+    enabled: Boolean(companyId),
+    queryFn: () => fetchCalendar(companyId, 90, demo),
+  });
 
   useEffect(() => {
     if (feed) {
@@ -238,7 +250,6 @@ export const RadarPage: React.FC = () => {
     feed.selection?.weak_total ?? feed.selection?.filtered_weak ?? 0;
   const weakReturned =
     feed.selection?.weak_returned ?? (includeWeak ? weakItems.length : 0);
-  const lead = all.find((item) => !item._lowered && item.risk_explanation?.severity === "high") ?? all[0];
   const asOf = status?.news_as_of;
   const lastAt = status?.news_refresh?.last_at;
   const hiddenCount = Object.keys(getHidden(companyId).events).length;
@@ -322,17 +333,31 @@ export const RadarPage: React.FC = () => {
 
   return (
     <div>
-      {asOf && (
-        <div className="note" role="status">
-          Нет связи с источниками новостей — показан собранный архив на{" "}
-          {fmtDate(asOf)}. Периоды «час / сутки / неделя / месяц» отсчитываются
-          от этой даты.
-        </div>
-      )}
+      <HomePriorities
+        items={all}
+        period={period}
+        company={c}
+        onOpenCompany={() => openDrawer(companyInfoDrawerState(ctx, feed, lastAt))}
+        calendar={calendar.data}
+        calendarLoading={calendar.isPending}
+        calendarFailed={calendar.isError && !calendar.data}
+        onOpenCategory={(category) => {
+          setSearch("");
+          setPreviewEventId(null);
+          setFilter(category);
+          filterBarRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }}
+        onRunBrief={() => navigate(briefStartPath({ company_id: companyId, role, demo, period }))}
+      />
 
+      <header className={styles.feedHeader}>
+        <h2 className={styles.feedTitle}>Лента событий</h2>
+        {asOf && <span className="muted small">Архив на {fmtDate(asOf)}</span>}
+      </header>
       <div className="actions actions--bar">
-        <button
+        <Button
           className="act"
+          variant="secondary"
           id="ownToggle"
           type="button"
           aria-expanded={ownOpen}
@@ -341,7 +366,7 @@ export const RadarPage: React.FC = () => {
           <Search size={16} aria-hidden="true" />
           <span className="act__lbl-full">Проверить свою новость</span>
           <span className="act__lbl-short">Своя новость</span>
-        </button>
+        </Button>
 
         <RadarOptions
           moreMenuRef={moreMenuRef}
@@ -354,8 +379,6 @@ export const RadarPage: React.FC = () => {
           companyId={companyId}
           c={c}
           deliveryPrefs={deliveryPrefs}
-          ctx={ctx}
-          feed={feed}
           hiddenCount={hiddenCount}
           resetHidden={resetHidden}
           showToast={showToast}
@@ -363,15 +386,6 @@ export const RadarPage: React.FC = () => {
           demo={demo}
         />
       </div>
-
-      <RadarSummary
-        c={c}
-        period={period}
-        all={all}
-        risk={feed.risk}
-        lead={lead}
-        splitRef={splitRef}
-      />
 
       {<EvaluateNewsForm
         ownOpen={ownOpen}
@@ -517,7 +531,11 @@ export const RadarPage: React.FC = () => {
           )}
         </div>
 
-        <aside className="widgets" id="sideBox">
+        <aside
+          className={previewItem ? "widgets" : `widgets ${styles.feedWidgets}`}
+          id="sideBox"
+          aria-label={previewItem ? "Разбор события" : "Риск и аналитика банка"}
+        >
           {previewItem ? (
             <RadarPreview
               key={previewItem.event.id}
@@ -529,19 +547,24 @@ export const RadarPage: React.FC = () => {
           ) : (
             <>
               <RiskGauge risk={feed.risk} />
-
-              <RadarSetup
-                openDrawer={openDrawer}
-                companyId={companyId}
-                c={c}
-                deliveryPrefs={deliveryPrefs}
-              />
-
               <BankStoriesWidget ctx={ctx} />
             </>
           )}
         </aside>
       </div>
+
+      <details id="radar-details" className={styles.details} onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
+        <summary>Подробнее о компании</summary>
+        {detailsOpen && <div className={styles.detailsGrid}>
+          <CompanyOverviewWidgets ctx={ctx} />
+          <RadarSetup
+            openDrawer={openDrawer}
+            companyId={companyId}
+            c={c}
+            deliveryPrefs={deliveryPrefs}
+          />
+        </div>}
+      </details>
     </div>
   );
 };

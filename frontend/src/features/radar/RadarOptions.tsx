@@ -1,16 +1,14 @@
 import {
   Eye,
-  Info,
-  MoreHorizontal,
+  Settings2,
   Play,
   RefreshCw,
   RotateCcw,
   Send,
   SlidersHorizontal,
 } from "lucide-react";
-import { short } from "../../utils/format";
 import type { Dispatch, SetStateAction, MutableRefObject } from "react";
-import type { FeedResponse, CompanyDetail, CompanyContextResponse } from "../../types/api";
+import type { CompanyDetail } from "../../types/api";
 import type { DrawerState, DeliveryPrefs } from "../../store/useAppStore";
 
 interface RadarOptionsProps {
@@ -24,8 +22,6 @@ interface RadarOptionsProps {
   companyId: string;
   c: CompanyDetail;
   deliveryPrefs: DeliveryPrefs;
-  ctx: CompanyContextResponse;
-  feed: FeedResponse;
   hiddenCount: number;
   resetHidden: (companyId?: string) => void;
   showToast: (
@@ -48,8 +44,6 @@ export function RadarOptions({
   companyId,
   c,
   deliveryPrefs,
-  ctx,
-  feed,
   hiddenCount,
   resetHidden,
   showToast,
@@ -59,7 +53,7 @@ export function RadarOptions({
   return (
     <div className="menu" ref={moreMenuRef}>
       <button
-        className="act act--more act--icon"
+        className="act act--more"
         id="menuBtn"
         type="button"
         aria-haspopup="true"
@@ -68,7 +62,8 @@ export function RadarOptions({
         title="Дополнительные действия"
         onClick={() => setMoreMenuOpen((v) => !v)}
       >
-        <MoreHorizontal size={18} aria-hidden="true" />
+        <Settings2 size={17} aria-hidden="true" />
+        Ещё
       </button>
       {moreMenuOpen && (
         <div className="menu__panel" id="menuPanel" role="menu">
@@ -131,110 +126,6 @@ export function RadarOptions({
             {(deliveryPrefs.telegramEnabled || deliveryPrefs.emailEnabled) && (
               <span className="muted small">{deliveryPrefs.briefTime}</span>
             )}
-          </button>
-
-          <button
-            className="menu__item"
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setMoreMenuOpen(false);
-              const fmtNode = (n: { id: string; okved?: string; okved_code?: string; section_name?: string; share?: number | null }) => {
-                const desc = n.okved_code
-                  ? `${n.okved_code} ${short(n.okved || n.section_name || "", 42)}`
-                  : short(n.okved || n.section_name || "", 42);
-                const sh = n.share ? `, ${Math.round(n.share * 100)}%` : "";
-                return desc ? `${n.id} (${desc}${sh})` : n.id;
-              };
-              const suppliers = ctx.counterparties?.suppliers || [];
-              const customers = ctx.counterparties?.customers || [];
-              const members = c.group?.members || [];
-              const groupSectors = Array.from(
-                new Set(members.map((m) => m.sector || m.okved).filter(Boolean))
-              ).slice(0, 4);
-              const clTypeRu =
-                c.cl_type === "CLIENT"
-                  ? "Действующий клиент"
-                  : c.cl_type === "PROSPECT"
-                    ? "Потенциальный клиент"
-                    : c.cl_type || "";
-              const profileBits = [
-                clTypeRu,
-                c.workers ? `штат: ${c.workers}` : "",
-                c.stage || "",
-              ].filter(Boolean);
-              const pay = ctx.payments;
-              const payLine =
-                pay && (pay.unique_payers > 0 || pay.unique_beneficiaries > 0)
-                  ? `входящие ${pay.incoming_fmt} (${pay.unique_payers} плательщ.), исходящие ${pay.outgoing_fmt} (${pay.unique_beneficiaries} получ.)`
-                  : "";
-              const topExposures = (ctx.exposures || [])
-                .slice(0, 6)
-                .map((e) => e.short || e.label)
-                .filter(Boolean);
-
-              const facts: Array<[string, string]> = [
-                ["Отрасль", `${c.okved_code} ${c.okved}`],
-                ["Регион", c.city ? `${c.region}, ${c.city}` : c.region],
-                [
-                  "Выручка",
-                  `${c.revenue_fmt}${
-                    c.group?.size > 1 ? `, группа ${c.group.revenue_fmt} (${c.group.size} юрлиц)` : ""
-                  }`,
-                ],
-                ...(profileBits.length ? [["Профиль", profileBits.join(" · ")] as [string, string]] : []),
-                [
-                  "ВЭД",
-                  c.fts_countries?.length ? c.fts_countries.join(", ") : "нет данных ФТС",
-                ],
-                ["Продукты банка", c.products?.join(", ") || "нет"],
-                [
-                  "Собственник",
-                  (ctx.features || []).some((f) => f.key === "key_owner")
-                    ? "банк располагает достоверными данными"
-                    : "данные отсутствуют",
-                ],
-                [
-                  "Поставщики (граф)",
-                  suppliers.length
-                    ? suppliers.slice(0, 4).map(fmtNode).join("; ")
-                    : "нет данных в графе платежей",
-                ],
-                [
-                  "Покупатели (граф)",
-                  customers.length
-                    ? customers.slice(0, 4).map(fmtNode).join("; ")
-                    : "нет данных в графе платежей",
-                ],
-                ...(payLine ? [["Платежи", payLine] as [string, string]] : []),
-                ...(c.group?.size > 1
-                  ? [[
-                      "Отрасли холдинга",
-                      groupSectors.length ? groupSectors.join("; ") : `${c.group.size} компаний в группе`,
-                    ] as [string, string]]
-                  : []),
-                ...(topExposures.length
-                  ? [["Факторы радара", topExposures.join(", ")] as [string, string]]
-                  : []),
-              ];
-              openDrawer({
-                kind: "company_info",
-                title: `${c.id}, ${short(c.okved, 80)}`,
-                companyInfo: {
-                  companyId: c.id,
-                  okved: c.okved,
-                  facts,
-                  dataQuality: ctx.data_quality || [],
-                  sources: feed.sources || [],
-                  mergedDuplicates: feed.summary?.merged_duplicates,
-                  lastAt,
-                },
-              });
-            }}
-          >
-            <span className="menu__item-main">
-              <Info size={15} aria-hidden="true" />О компании и источниках
-            </span>
           </button>
 
           {hiddenCount > 0 && (

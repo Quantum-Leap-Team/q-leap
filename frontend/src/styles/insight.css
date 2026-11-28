@@ -64,8 +64,8 @@
 
 .ins-doc-head {
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 20px;
+  border: var(--panel-border);
+  border-radius: var(--r-lg);
   padding: 26px 28px;
   box-shadow: var(--shadow-card);
   display: grid;

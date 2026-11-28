@@ -1,3 +1,5 @@
+import { Button } from "../components/ui/Button";
+import { PageHeader } from "../components/ui/PageHeader";
 import { fetchCalendar } from "../api/calendar";
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -295,23 +297,23 @@ export const CalendarPage: React.FC = () => {
   return (
     <div className="cal-page">
       {/* Шапка раздела */}
-      <div className="cal-head">
-        <div className="cal-head__copy">
-          <h1>Деловой календарь</h1>
-          <p>
+      <PageHeader
+        title="Деловой календарь"
+        description={<>
             Ключевые даты для «{compName}» на {c.horizon_days}{" "}
             {plural(c.horizon_days, "день", "дня", "дней")}: заседания Банка
             России по ключевой ставке, вступление законов и норм, дедлайны задач
             и ваши напоминания.
-          </p>
-          {c.source_available === false && (
+          </>}
+        status={c.source_available === false && (
             <p role="status">Расписание заседаний Банка России временно недоступно.</p>
           )}
-        </div>
-        <div className="cal-head__actions">
-          <button
+        actions={<>
+          <Button
             type="button"
-            className="cal-sync-btn"
+            variant="secondary"
+            compact
+            aria-expanded={syncConfigOpen}
             onClick={() => setSyncConfigOpen((v) => !v)}
           >
             <RefreshCw size={15} aria-hidden="true" />
@@ -325,17 +327,18 @@ export const CalendarPage: React.FC = () => {
             ) : (
               <ChevronDown size={15} aria-hidden="true" />
             )}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn--small cal-ics-btn"
+            compact
+            className="cal-ics-btn"
             onClick={handleExportIcs}
           >
             <Download size={15} aria-hidden="true" />
             <span>Скачать .ics</span>
-          </button>
-        </div>
-      </div>
+          </Button>
+        </>}
+      />
 
       <section className={`cal-spotlight ${nextUpcoming ? calCls(nextUpcoming) : ""}`} aria-label="Ближайшее важное событие">
         <div className="cal-spotlight__left">

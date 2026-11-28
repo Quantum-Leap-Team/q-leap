@@ -1,19 +1,30 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ChevronRight } from "lucide-react";
+import {
+  ArrowRight,
+  Calendar,
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  Search,
+  SlidersHorizontal,
+} from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { fetchCalendar } from "../../api/calendar";
 import { fetchTasks } from "../../api/tasks";
+import { Button } from "../../components/ui/Button";
+import { RadarNewsSummary } from "../../components/Widgets/RadarNewsSummary";
+import { BankStoriesWidget } from "../../components/Widgets/BankStoriesWidget";
+import radarStyles from "../../components/Widgets/HomePriorities.module.css";
 import { RiskGauge } from "../../components/Widgets/RiskGauge";
 import { useAppStore } from "../../store/useAppStore";
-import { fmtDay, PERIOD_LABEL, plural, RISK_LVL, unent } from "../../utils/format";
+import { fmtDay, plural, unent } from "../../utils/format";
 import { calHref } from "../calendar/calendarDates";
 import { loadHiddenMap } from "../calendar/hiddenCalendarItems";
-import { PortfolioSignalCard } from "../portfolio/PortfolioSignalCard";
+import { PortfolioEventCard } from "../portfolio/PortfolioEventCard";
 import type { HoldingHomeView, PortfolioInsightContext } from "../portfolio/portfolioNavigation";
 import { usePortfolio } from "../portfolio/usePortfolio";
-import { HomeQuickActions } from "./HomeQuickActions";
-import { holdingCompanyRows, holdingDeadline, holdingRevenue, holdingSignals, holdingTasks } from "./holdingHomeData";
+import { holdingCompanyRows, holdingDeadline, holdingRevenue, holdingTasks } from "./holdingHomeData";
 import styles from "./HoldingHome.module.css";
 import "../portfolio/portfolio.css";
 
@@ -31,6 +42,7 @@ export function HoldingHome() {
   const storedPeriod = useAppStore((state) => state.period);
   const setPeriod = useAppStore((state) => state.setPeriod);
   const selectCompany = useAppStore((state) => state.selectCompany);
+  const setOwnOpen = useAppStore((state) => state.setOwnOpen);
   const userId = me?.user.id ?? "";
   const companies = me?.companies ?? [];
   const ids = companies.map((company) => company.id);
@@ -38,13 +50,26 @@ export function HoldingHome() {
   const returnView = candidate?.userId === userId ? candidate : undefined;
   const restoredEntry = useRef<string | null>(null);
   const period = returnView && restoredEntry.current !== location.key ? returnView.period : storedPeriod === "day" ? "day" : "week";
-  const [openSignalId, setOpenSignalId] = useState(returnView?.openSignalId ?? null);
+  const [search, setSearch] = useState(returnView?.search ?? "");
+  const [filter, setFilter] = useState<"all" | "risk" | "opportunity">(returnView?.filter ?? "all");
+  const [openMenu, setOpenMenu] = useState<"cat" | "period" | null>(null);
   const overview = usePortfolio(period);
   const data = overview.data;
   const rows = holdingCompanyRows(companies, data?.companies ?? []);
   const labels = new Map(rows.map((row) => [row.id, row.label]));
   const revenue = holdingRevenue(companies);
-  const signals = holdingSignals(data?.priority_signals ?? [], ids);
+  const feedRef = useRef<HTMLElement>(null);
+  const query = search.trim().toLocaleLowerCase("ru-RU");
+  const events = (data?.items ?? []).filter(({ event, impact, companies }) => {
+    const matchesCategory = filter === "all" || impact === filter || (filter === "risk" && impact === "mixed");
+    return matchesCategory && (!query || [event.title, event.source_tag, ...companies.map(({ label }) => label)]
+      .some((value) => unent(value || "").toLocaleLowerCase("ru-RU").includes(query)));
+  });
+  const groupItems = data?.items ?? [];
+  const risks = groupItems.filter(({ impact }) => impact === "risk" || impact === "mixed");
+  const opportunities = groupItems.filter(({ impact }) => impact === "opportunity");
+  const bankTopics = [...new Set(groupItems.flatMap(({ event }) => (event.factors ?? []).map(({ label }) => label)).filter(Boolean))]
+    .slice(0, 4).map((label) => ({ label }));
   const indexCompany = data?.companies.find((company) => company.risk.index === data.risk?.index)?.label;
 
   useLayoutEffect(() => {
@@ -57,10 +82,10 @@ export function HoldingHome() {
   const openReport: OpenReport = (companyId, eventId, title) => {
     const selected = rows.find((row) => row.id === companyId);
     if (!selected) return;
-    const item = data?.priority_signals.find((signal) => signal.event_id === eventId)?.item
-      ?? data?.items.find((entry) => entry.event.id === eventId);
+    const item = data?.items.find((entry) => entry.event.id === eventId)
+      ?? data?.priority_signals.find((signal) => signal.event_id === eventId)?.item;
     const hits = item?.companies.filter((company) => ids.includes(company.id)) ?? [];
-    const view: HoldingHomeView = { path: "/home", userId, period, openSignalId, scrollY: window.scrollY };
+    const view: HoldingHomeView = { path: "/home", userId, period, openSignalId: null, search, filter, scrollY: window.scrollY };
     const portfolioInsight: PortfolioInsightContext = {
       eventId, companyId, eventTitle: item?.event.title ?? title, returnView: view,
       companies: hits.some((company) => company.id === companyId) ? hits
@@ -73,73 +98,187 @@ export function HoldingHome() {
 
   return (
     <div className={styles.page}>
-      <header className={`panel ${styles.header}`}>
-        <div className={styles.heading}>
-          <h1>Холдинг <span>· {companies.length} {plural(companies.length, "юрлицо", "юрлица", "юрлиц")}</span></h1>
-          <div className="seg" role="group" aria-label="Период обзора холдинга">
-            {(["day", "week"] as const).map((key) => (
-              <button className={`seg__btn ${period === key ? "is-on" : ""}`} type="button" key={key}
-                aria-pressed={period === key} onClick={() => { setPeriod(key); setOpenSignalId(null); }}>
-                {PERIOD_LABEL[key]}
+      <div className={`${radarStyles.overview} ${styles.overview}`}>
+        <section className={styles.companyPanel} aria-labelledby="holding-companies">
+          <h1 id="holding-companies">Холдинг <span>· {companies.length} {plural(companies.length, "юрлицо", "юрлица", "юрлиц")}</span></h1>
+          <div className={styles.metrics}>
+            {revenue !== null && <div><span>Выручка юрлиц</span><strong>{REVENUE_FORMAT.format(revenue)}</strong></div>}
+          </div>
+            {rows.length ? <ul className={styles.companyList}>
+              {rows.map(({ id, label }) => (
+                <li key={id}>
+                  <button type="button" className={styles.companyRow} onClick={() => selectCompany(id)}>
+                    <strong>{label}</strong>
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul> : <p className={styles.notice}>Нет доступных компаний</p>}
+        </section>
+        <RadarNewsSummary period={period} onChangePeriod={setPeriod}
+          risks={risks} opportunities={opportunities} riskCount={data?.risk_count ?? risks.length} opportunityCount={opportunities.length}
+          onOpenCategory={(category) => {
+            setSearch("");
+            setFilter(category);
+            feedRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+          }}
+          onOpenSignal={({ event }) => {
+            const company = groupItems.find((item) => item.event.id === event.id)?.companies[0];
+            if (company) openReport(company.id, event.id, event.title);
+          }}
+          onRunBrief={() => {
+            if (ids[0]) {
+              selectCompany(ids[0]);
+              navigate("/radar");
+            }
+          }} />
+        <HoldingDeadline companyIds={ids} labels={labels} onOpenReport={openReport} />
+      </div>
+
+      <section className={styles.section} aria-labelledby="holding-feed" ref={feedRef}>
+        <div className={styles.sectionHead}>
+          <h2 id="holding-feed">Лента событий</h2>
+        </div>
+
+        <div className="actions actions--bar">
+          <Button
+            className="act"
+            variant="secondary"
+            type="button"
+            onClick={() => {
+              if (ids[0]) {
+                selectCompany(ids[0]);
+                setOwnOpen(true);
+                navigate("/radar");
+              }
+            }}
+          >
+            <Search size={16} aria-hidden="true" />
+            <span className="act__lbl-full">Проверить свою новость</span>
+            <span className="act__lbl-short">Своя новость</span>
+          </Button>
+
+          <Button
+            className="act"
+            variant="secondary"
+            type="button"
+            onClick={() => void overview.refetch()}
+          >
+            <SlidersHorizontal size={16} aria-hidden="true" />
+            <span>Ещё</span>
+          </Button>
+        </div>
+
+        <div className="radar-bar">
+          <div className="radar-search">
+            <Search size={16} className="radar-search__ico" aria-hidden="true" />
+            <input
+              className="radar-search__input"
+              type="text"
+              aria-label="Поиск по событиям холдинга"
+              placeholder="Поиск по событиям, источникам и темам…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
+
+          <div className="radar-bar__controls">
+            <div className="radar-dd">
+              <button
+                type="button"
+                className={`radar-dd__btn ${filter !== "all" ? "is-active" : ""} ${openMenu === "cat" ? "is-open" : ""}`}
+                aria-haspopup="listbox"
+                aria-expanded={openMenu === "cat"}
+                onClick={() => setOpenMenu(openMenu === "cat" ? null : "cat")}
+              >
+                <SlidersHorizontal size={14} className="radar-dd__ico" aria-hidden="true" />
+                <span className="radar-dd__lbl">
+                  {filter === "all" ? "Все события" : filter === "risk" ? "Риски" : "Возможности"}
+                </span>
+                <span className="radar-dd__cnt">
+                  {filter === "all" ? groupItems.length : filter === "risk" ? risks.length : opportunities.length}
+                </span>
+                <ChevronDown size={14} className="radar-dd__chev" aria-hidden="true" />
               </button>
-            ))}
+              {openMenu === "cat" && (
+                <div className="radar-dd__menu" role="listbox">
+                  {([
+                    ["all", "Все события", groupItems.length],
+                    ["risk", "Риски", risks.length],
+                    ["opportunity", "Возможности", opportunities.length],
+                  ] as const).map(([key, label, count]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="option"
+                      aria-selected={filter === key}
+                      className={`radar-dd__item ${filter === key ? "is-on" : ""}`}
+                      onClick={() => {
+                        setFilter(key);
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <span>{label}</span>
+                      <span className="radar-dd__cnt">{count}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="radar-dd">
+              <button
+                type="button"
+                className={`radar-dd__btn ${openMenu === "period" ? "is-open" : ""}`}
+                aria-haspopup="listbox"
+                aria-expanded={openMenu === "period"}
+                onClick={() => setOpenMenu(openMenu === "period" ? null : "period")}
+              >
+                <Calendar size={14} className="radar-dd__ico" aria-hidden="true" />
+                <span className="radar-dd__lbl">
+                  {period === "day" ? "За день" : "За неделю"}
+                </span>
+                <ChevronDown size={14} className="radar-dd__chev" aria-hidden="true" />
+              </button>
+              {openMenu === "period" && (
+                <div className="radar-dd__menu" role="listbox">
+                  {([
+                    ["day", "За день"],
+                    ["week", "За неделю"],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="option"
+                      aria-selected={period === key}
+                      className={`radar-dd__item ${period === key ? "is-on" : ""}`}
+                      onClick={() => {
+                        setPeriod(key);
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
-        <div className={styles.metrics}>
-          {data?.risk && <>
-            <RiskGauge risk={data.risk} indexCompany={indexCompany} compact />
-            <div><span>Юрлица с высоким риском</span><strong>{rows.filter((row) => row.stat?.risk.level === "high").length}</strong></div>
-          </>}
-          {!data && overview.isPending && <p role="status">Загружаем индекс риска…</p>}
-          {!data && overview.isError && <p role="alert">Индекс риска недоступен</p>}
-          {data && !data.risk && <p>Нет данных об индексе риска</p>}
-          {revenue !== null && <div><span>Выручка юрлиц</span><strong>{REVENUE_FORMAT.format(revenue)}</strong></div>}
+        <div className="board">
+          <div className="feed">
+            {!data ? <WidgetStatus pending={overview.isPending} failed="Не удалось загрузить события" retry={() => void overview.refetch()} />
+              : events.length ? events.map((item) => (
+                <PortfolioEventCard key={item.event.id} item={item} onOpenReport={openReport} />
+              )) : <div className="state"><h3>Событий нет</h3><p>Измените поиск, фильтр или период.</p></div>}
+          </div>
+          <aside className={`widgets ${styles.feedSidebar}`} aria-label="Риск, аналитика банка и действия холдинга">
+            {data?.risk && <RiskGauge risk={data.risk} period={period} indexCompany={indexCompany} />}
+            <BankStoriesWidget topics={bankTopics} />
+            <HoldingTasks companyIds={ids} labels={labels} />
+          </aside>
         </div>
-      </header>
-
-      <section className={styles.section} aria-labelledby="holding-attention">
-        <div className={styles.sectionHead}>
-          <h2 id="holding-attention">Требует внимания</h2>
-          <Link className={styles.link} to="/portfolio">Подробнее по холдингу <ArrowRight size={16} aria-hidden="true" /></Link>
-        </div>
-        {!data ? <WidgetStatus pending={overview.isPending} failed="Не удалось загрузить риски" retry={() => void overview.refetch()} />
-          : signals.length ? <div className="portfolio-signals">
-            {signals.map((signal) => <PortfolioSignalCard key={signal.event_id} signal={signal} risk={data.risk} period={period}
-              indexCompany={indexCompany} open={openSignalId === signal.event_id} showCompanyChips
-              onToggle={() => setOpenSignalId(openSignalId === signal.event_id ? null : signal.event_id)} onOpenReport={openReport} />)}
-          </div> : <p className={styles.notice}>{data.status === "no_data" ? "Нет данных за выбранный период" : "Приоритетных рисков за период нет"}</p>}
       </section>
-
-      <HomeQuickActions />
-      <div className={styles.below}>
-        <section className={`panel ${styles.section}`} aria-labelledby="holding-companies">
-          <h2 id="holding-companies">Компании</h2>
-          {!data && <WidgetStatus pending={overview.isPending} failed="Не удалось загрузить оценки компаний" retry={() => void overview.refetch()} />}
-          {rows.length ? <ul className={styles.companyList}>
-            {rows.map(({ id, label, stat }) => {
-              const riskTitle = data?.company_risks?.[id]?.headline;
-              return <li key={id}>
-                <button type="button" className={styles.companyRow} onClick={() => selectCompany(id)}>
-                  <strong>{label}</strong>
-                  {stat && <>
-                    <span className={styles.riskLevel}><span className={`dot dot--${stat.risk.level}`} />{RISK_LVL[stat.risk.level]?.[0] || "Уровень не определён"}</span>
-                    <span>{stat.risks} {plural(stat.risks, "риск", "риска", "рисков")}</span>
-                  </>}
-                  <span className={styles.companyRisk} title={riskTitle && unent(riskTitle)}>
-                    {riskTitle ? unent(riskTitle) : stat && (stat.risks ? "Откройте компанию, чтобы посмотреть риски" : "Значимых рисков нет")}
-                  </span>
-                  <ChevronRight size={16} aria-hidden="true" />
-                </button>
-              </li>;
-            })}
-          </ul> : <p className={styles.notice}>Нет доступных компаний</p>}
-        </section>
-
-        <div className={styles.widgets}>
-          <HoldingDeadline companyIds={ids} labels={labels} onOpenReport={openReport} />
-          <HoldingTasks companyIds={ids} labels={labels} />
-        </div>
-      </div>
     </div>
   );
 }
@@ -163,20 +302,66 @@ function HoldingDeadline({ companyIds, labels, onOpenReport }: { companyIds: str
   const next = calendar.data && holdingDeadline(calendar.data, loadHiddenMap());
   const item = next?.item;
   const eventId = item?.event_id;
+  const decisionLink = item ? calHref(item) || "/calendar" : "/calendar";
+  const decisionLabel = item?.kind === "remind" ? "Ближайшее напоминание"
+    : item?.kind === "task" ? "Ближайшая задача" : "Ближайшее решение";
+  const companyLabel = next ? labels.get(next.companyId) : undefined;
+  const stepText = item?.kind === "norm"
+    ? `${companyLabel ? `${companyLabel} · ` : ""}Проверить применимость требования.`
+    : companyLabel;
+
   return (
-    <section className={`panel ${styles.section}`} aria-labelledby="holding-deadline">
-      <h2 id="holding-deadline">Ближайший срок</h2>
-      {!calendar.data ? <WidgetStatus pending={calendar.isPending} failed="Не удалось загрузить сроки" retry={() => void calendar.refetch()} />
-        : !item || !next ? <p className={styles.notice}>Нет ближайших подтверждённых сроков</p> : <div className={styles.deadline}>
-          <time dateTime={item.date}>{fmtDay(item.date)}</time>
-          <div>
-            {item.kind === "task" ? <Link to={calHref(item)}>{unent(item.title)}</Link>
-              : eventId ? <button type="button" className="portfolio-link"
-                onClick={() => onOpenReport(next.companyId, eventId, item.title)}>{unent(item.title)}</button>
-              : <strong>{unent(item.title)}</strong>}
-            <small>{labels.get(next.companyId)}</small>
-          </div>
-        </div>}
+    <section className={radarStyles.decision} aria-labelledby="holding-deadline">
+      <div className={radarStyles.decisionCopy}>
+        <h2 id="holding-deadline">
+          <CalendarDays size={16} aria-hidden="true" /> {decisionLabel}
+        </h2>
+        {!calendar.data ? (
+          <p>{calendar.isPending ? "Загружаем календарь…" : "Календарь не загрузился."}</p>
+        ) : !item || !next ? (
+          <p>На ближайшие 90 дней дат нет.</p>
+        ) : (
+          <>
+            {item.kind === "task" ? (
+              <Link className={radarStyles.decisionTitle} to={decisionLink}>{unent(item.title)}</Link>
+            ) : eventId ? (
+              <a
+                className={radarStyles.decisionTitle}
+                href={`#/event/${encodeURIComponent(eventId)}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenReport(next.companyId, eventId, item.title);
+                }}
+              >
+                {unent(item.title)}
+              </a>
+            ) : (
+              <Link className={radarStyles.decisionTitle} to={decisionLink}>{unent(item.title)}</Link>
+            )}
+            {stepText && <p>{stepText}</p>}
+          </>
+        )}
+      </div>
+      <div className={radarStyles.decisionAction}>
+        {item && <time dateTime={item.date}>{fmtDay(item.date)}</time>}
+        {item && eventId && item.kind !== "task" ? (
+          <a
+            href={`#/event/${encodeURIComponent(eventId)}`}
+            onClick={(e) => {
+              e.preventDefault();
+              if (next) onOpenReport(next.companyId, eventId, item.title);
+            }}
+          >
+            К разбору
+            <ArrowRight size={15} aria-hidden="true" />
+          </a>
+        ) : (
+          <Link to={decisionLink}>
+            {item?.kind === "task" ? "К задаче" : decisionLink === "/calendar" ? "В календарь" : "К разбору"}
+            <ArrowRight size={15} aria-hidden="true" />
+          </Link>
+        )}
+      </div>
     </section>
   );
 }

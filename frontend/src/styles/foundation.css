@@ -1,25 +1,30 @@
 /* =========================================================================
    Q-Leap · Бизнес-радар для Альфа-Бизнеса (React 18 + TypeScript + Core DS)
-   Premium Corporate Fintech Design System
+   Общие токены темы, типографика и каркас приложения
    ========================================================================= */
 
 :root {
   --red: #EF3124;
   --red-hover: #D52B1E;
   --red-tint: #FFF0EE;
+  --overview-glow: #FFC4B6;
+  --overview-edge: #F5D3D8;
+  --overview-background:
+    radial-gradient(ellipse at 76% 0%, var(--overview-glow), transparent 72%),
+    linear-gradient(115deg, var(--surface) 12%, var(--fill) 48%, var(--overview-edge));
   --red-glow: rgba(239, 49, 36, 0.14);
 
-  --ink: #0B1F35;
-  --ink-2: #3C4B5C;
-  --ink-3: #6F7A86;
-  --line: #E3E6EA;
-  --line-strong: #C9CED6;
+  --ink: #19191B;
+  --ink-2: #454548;
+  --ink-3: #606064;
+  --line: #E1E1E3;
+  --line-strong: #CBCBCD;
 
-  --bg: #F3F5F8;
+  --bg: #F3F3F5;
   --surface: #FFFFFF;
   --surface-elevated: #FFFFFF;
-  --fill: #ECEEF2;
-  --fill-hover: #E2E5EB;
+  --fill: #EEEEF0;
+  --fill-hover: #E5E5E8;
 
   --green: #2B8A3E;
   --green-tint: #EBFBEE;
@@ -35,19 +40,19 @@
   --blue: #1D71F2;
   --blue-tint: #E8F1FF;
 
-  --inv: #0B1F35;
-  --inv-hover: #142C47;
+  --inv: #19191B;
+  --inv-hover: #2C2C2F;
   --muted-2: #98A2AE;
   --hl: #FFF1A8;
 
   --skel-a: #E6E9EF;
-  --skel-b: #F3F5F8;
+  --skel-b: #F3F3F5;
 
   --r-xs: 8px;
   --r-sm: 12px;
   --r-md: 16px;
-  --r-lg: 22px;
-  --r-xl: 28px;
+  --r-lg: 18px;
+  --r-xl: 22px;
 
   --sp-1: 4px;
   --sp-2: 8px;
@@ -57,8 +62,20 @@
   --sp-6: 32px;
 
   --header-h: 64px;
-  --shadow-card: 0 1px 3px rgba(11, 31, 53, 0.04), 0 4px 16px rgba(11, 31, 53, 0.03);
-  --shadow-hover: 0 4px 20px rgba(11, 31, 53, 0.09);
+  --ctl-md: 40px;
+  --ctl-sm: 34px;
+  --control-radius: 10px;
+  --content-width: 1320px;
+  --sidebar-width: 244px;
+  --font-title: clamp(24px, 2.1vw, 32px);
+  --font-section: 19px;
+  --font-body: 14px;
+  --font-caption: 12px;
+  --panel-border: 1px solid var(--line);
+  --action-bg: #D52B1E;
+  --action-hover: #BB2419;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 5%);
+  --shadow-hover: 0 2px 6px rgb(0 0 0 / 8%);
   --shadow-pop: 0 16px 40px rgba(11, 31, 53, 0.18);
 
   --risk: var(--red);
@@ -96,14 +113,16 @@
 
 :root[data-theme="dark"] {
   --red-tint: rgba(239, 49, 36, 0.16);
+  --overview-glow: #563039;
+  --overview-edge: #31232C;
   --red-glow: rgba(239, 49, 36, 0.24);
-  --ink: #EEF2F7;
-  --ink-2: #C4CCD6;
-  --ink-3: #8A95A5;
-  --line: #262D38;
-  --line-strong: #374151;
-  --bg: #0C0F14;
-  --surface: #151A22;
+  --ink: #F2F2F4;
+  --ink-2: #CECED1;
+  --ink-3: #A4A4AC;
+  --line: #303034;
+  --line-strong: #46464C;
+  --bg: #141416;
+  --surface: #1D1D21;
   --surface-elevated: #1C222D;
   --fill: #202733;
   --fill-hover: #293241;
@@ -148,7 +167,7 @@
   --hero-impact-opp-ink: #CDEB8B;
   --hero-promo-bg: radial-gradient(90% 80% at 80% 100%, rgba(239, 49, 36, 0.6) 0%, rgba(239, 49, 36, 0) 70%), rgba(255, 255, 255, 0.06);
   --hero-promo-btn-bg: #FFFFFF;
-  --hero-promo-btn-ink: #0B1F35;
+  --hero-promo-btn-ink: #19191B;
   --hero-promo-btn-hover: #F0F1F3;
 
   color-scheme: dark;
@@ -157,14 +176,16 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --red-tint: rgba(239, 49, 36, 0.16);
+    --overview-glow: #563039;
+    --overview-edge: #31232C;
     --red-glow: rgba(239, 49, 36, 0.24);
-    --ink: #EEF2F7;
-    --ink-2: #C4CCD6;
-    --ink-3: #8A95A5;
-    --line: #262D38;
-    --line-strong: #374151;
-    --bg: #0C0F14;
-    --surface: #151A22;
+    --ink: #F2F2F4;
+    --ink-2: #CECED1;
+    --ink-3: #A4A4AC;
+    --line: #303034;
+    --line-strong: #46464C;
+    --bg: #141416;
+    --surface: #1D1D21;
     --surface-elevated: #1C222D;
     --fill: #202733;
     --fill-hover: #293241;
@@ -209,7 +230,7 @@
     --hero-impact-opp-ink: #CDEB8B;
     --hero-promo-bg: radial-gradient(90% 80% at 80% 100%, rgba(239, 49, 36, 0.6) 0%, rgba(239, 49, 36, 0) 70%), rgba(255, 255, 255, 0.06);
     --hero-promo-btn-bg: #FFFFFF;
-    --hero-promo-btn-ink: #0B1F35;
+    --hero-promo-btn-ink: #19191B;
     --hero-promo-btn-hover: #F0F1F3;
 
     color-scheme: dark;
@@ -232,21 +253,21 @@ body {
   font-family: "Alfa Sans", "Golos Text", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--font-body);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
 }
 
 h1 {
-  font-size: 26px;
+  font-size: var(--font-title);
   font-weight: 700;
   line-height: 1.22;
   letter-spacing: -0.025em;
 }
 
 h2 {
-  font-size: 18px;
+  font-size: var(--font-section);
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: -0.015em;
@@ -314,7 +335,7 @@ mark {
 /* ============================== LAYOUT: SIDEBAR + TOPBAR ============================== */
 .layout {
   display: grid;
-  grid-template-columns: 272px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -327,7 +348,7 @@ mark {
   gap: var(--sp-3);
   padding: var(--sp-4) var(--sp-3) var(--sp-4);
   background: var(--surface);
-  border-right: 1px solid var(--line);
+  border-right: var(--panel-border);
   overflow-y: auto;
   z-index: 95;
 }
@@ -350,7 +371,7 @@ mark {
   justify-content: center;
   width: 34px;
   height: 34px;
-  background: linear-gradient(135deg, #FF3B2F 0%, #D91E12 100%);
+  background: var(--red);
   color: #fff;
   border-radius: 10px;
   font-weight: 800;
@@ -518,9 +539,7 @@ mark {
   gap: var(--sp-3);
   height: var(--header-h);
   padding: 0 var(--sp-6) 0 var(--sp-5);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
 
@@ -617,17 +636,18 @@ mark {
 .app {
   min-width: 0;
   width: 100%;
-  max-width: 1320px;
-  padding: var(--sp-4) var(--sp-6) 96px var(--sp-5);
+  max-width: var(--content-width);
+  margin-inline: auto;
+  padding: var(--sp-5) var(--sp-6) 96px;
 }
 
 .page-head {
   display: flex;
   justify-content: space-between;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--sp-4);
   flex-wrap: wrap;
-  margin-bottom: var(--sp-4);
+  margin-bottom: var(--sp-5);
 }
 
 .page-head p {
@@ -689,8 +709,8 @@ mark {
   height: 30px;
   flex: none;
   border-radius: 8px;
-  background: linear-gradient(135deg, #D8F24A, #B5D91E);
-  color: #0B1F35;
+  background: var(--fill);
+  color: var(--ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;

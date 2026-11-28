@@ -1,4 +1,5 @@
-import { Link, NavLink } from "react-router-dom";
+import { BrandMark } from "../ui/BrandMark";
+import { NavLink } from "react-router-dom";
 import type { Location } from "react-router-dom";
 import type { TaskRecord } from "../../types/api";
 
@@ -19,37 +20,23 @@ export function DesktopNavigation({
   pendingCount,
   startTour,
 }: DesktopNavigationProps) {
-  const homeActive = location.pathname === "/portfolio" || location.pathname === "/home" || location.pathname.startsWith("/home/");
   return (
     <aside className="side" aria-label="Меню">
       <a className="alfa-logo" href="#/home" aria-label="Альфа-Бизнес, главная">
-        <span className="alfa-logo__mark" aria-hidden="true">
-          A
-        </span>
+        <BrandMark />
         <span className="alfa-logo__text">Альфа-Бизнес</span>
       </a>
 
       <nav className="side-nav" aria-label="Разделы">
-        <Link
-          to="/home"
-          data-route="home"
-          aria-current={homeActive ? "page" : undefined}
-          className={`side-nav__item ${homeActive ? "side-nav__item--active" : ""}`}
-        >
-          <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
-          </svg>
-          <span>Главная</span>
-        </Link>
-
-        <div className="side-nav__sep" />
-
         <NavLink
-          to="/radar"
+          to="/home"
           data-route="radar"
+          aria-label="Бизнес-радар"
           className={({ isActive }) =>
             `side-nav__item ${
               isActive ||
+              location.pathname === "/radar" ||
+              location.pathname === "/portfolio" ||
               location.pathname.startsWith("/event/") ||
               location.pathname.startsWith("/insight/") ||
               location.pathname.startsWith("/brief/")
@@ -62,7 +49,6 @@ export function DesktopNavigation({
             <path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Zm0-5a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm0-4 6-6" />
           </svg>
           <span>Бизнес-радар</span>
-          <span className="badge-new">Новое</span>
           {radarHighCount > 0 && (
             <span id="radarCount" className="side-nav__count">
               {radarHighCount}
@@ -73,6 +59,7 @@ export function DesktopNavigation({
         <NavLink
           to="/actions"
           data-route="actions"
+          aria-label="Мои действия"
           className={({ isActive }) =>
             `side-nav__item ${isActive ? "side-nav__item--active" : ""}`
           }
@@ -101,6 +88,7 @@ export function DesktopNavigation({
         <NavLink
           to="/calendar"
           data-route="calendar"
+          aria-label="Календарь"
           className={({ isActive }) =>
             `side-nav__item ${isActive ? "side-nav__item--active" : ""}`
           }
@@ -114,6 +102,7 @@ export function DesktopNavigation({
         <NavLink
           to="/chat"
           data-route="chat"
+          aria-label="Чаты"
           className={({ isActive }) =>
             `side-nav__item ${isActive ? "side-nav__item--active" : ""}`
           }
@@ -127,6 +116,7 @@ export function DesktopNavigation({
         <NavLink
           to="/history"
           data-route="history"
+          aria-label="История отчётов"
           className={({ isActive }) =>
             `side-nav__item ${isActive ? "side-nav__item--active" : ""}`
           }
@@ -158,6 +148,7 @@ export function DesktopNavigation({
           <NavLink
             to="/sources"
             data-route="sources"
+            aria-label="Источники новостей"
             className={({ isActive }) =>
               `side-nav__item side-nav__item--muted ${
                 isActive ? "side-nav__item--active" : ""
@@ -173,6 +164,7 @@ export function DesktopNavigation({
           <NavLink
             to="/quality"
             data-route="quality"
+            aria-label="Качество и бюджет"
             className={({ isActive }) =>
               `side-nav__item side-nav__item--muted ${
                 isActive ? "side-nav__item--active" : ""
