@@ -127,3 +127,41 @@ class BusinessSignalTests(unittest.TestCase):
         self.assertFalse(pending)
         self.assertEqual(items, [item])
         save.assert_not_called()
+
+    def test_generated_headlines_fall_back_when_batch_or_existing_titles_repeat(self):
+        shared = "Рост издержек давит на маржу"
+        raw = [
+            {"event": {"id": "a", "title": "Инфляция в октябре ускорилась до 6,87%"}},
+            {"event": {"id": "b", "title": "Годовая инфляция в России ускорилась до 7,17%"}},
+            {"event": {"id": "c", "title": "Правила маркировки обуви изменились"}},
+            {"event": {"id": "d", "title": "Правила маркировки шин изменились"}},
+            {"event": {"id": "e", "title": "Изменился порядок расчёта пошлин"}},
+        ]
+        generated = {
+            "a": shared,
+            "b": "РОСТ ИЗДЕРЖЕК — давит на маржу.",
+            "c": raw[3]["event"]["title"],
+            "e": raw[4]["event"]["title"],
+        }
+        with (
+            patch.object(headline, "headlines_enabled", return_value=True),
+            patch.object(headline.triage_store, "headline_for", side_effect=lambda _, event_id: generated.get(event_id)),
+        ):
+            items, _ = headline.apply_headlines(context(), raw, llm=Mock(available=False))
+
+        self.assertEqual(items[:4], raw[:4])
+        self.assertEqual(items[4]["ai_headline"], generated["e"])
+
+    def test_valid_source_headline_cannot_repeat_another_events_business_signal(self):
+        title = "Банк меняет условия расчётов"
+        items = [
+            {"event": {"id": "a", "title": title}},
+            {"event": {"id": "b", "title": "Изменился порядок переводов"},
+             "business_signal": {"headline": "Банк меняет условия расчётов."}},
+        ]
+        with (
+            patch.object(headline, "headlines_enabled", return_value=True),
+            patch.object(headline.triage_store, "headline_for", return_value=title),
+        ):
+            result, _ = headline.apply_headlines(context(), items, llm=Mock(available=False))
+        self.assertNotIn("ai_headline", result[0])

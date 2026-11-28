@@ -1,7 +1,7 @@
 import type { RadarPeriod } from "../../store/radarStore";
 import { BRIEF_LABEL, fmtDate, PERIOD_GEN, plural, short } from "../../utils/format";
 import { ImpactTag } from "../../components/Widgets/Badges";
-import { TodoAttentionCard } from "../../components/Widgets/TodoAttentionCard";
+import { useAppStore } from "../../store/useAppStore";
 import type { MutableRefObject } from "react";
 import type {
   ScoredEventItem,
@@ -27,40 +27,79 @@ export function RadarSummary({
   c,
   period,
   all,
-  feed,
-  ctx,
   lead,
   splitRef,
   briefLoading,
   runBrief,
   briefRef,
 }: RadarSummaryProps) {
+  const savedEvents = useAppStore((s) => s.savedEvents);
+  const setFilter = useAppStore((s) => s.setFilter);
+
+  const nRisks = all.filter((x) => x.impact === "risk" || x.impact === "mixed").length;
+  const nOpps = all.filter((x) => x.impact === "opportunity").length;
+  const nWatch = all.filter((x) => x.impact === "watch").length;
+  const nSaved = Object.keys(savedEvents).length;
+
+  const jumpTo = (cat: "risk" | "opportunity" | "watch" | "saved") => {
+    setFilter(cat);
+    splitRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   return (
-    <section className="hero">
+    <section className="hero hero--radar">
       <div className="hero__card">
         <div className="hero__kicker">
-          Бизнес-радар, {c.id}, за {PERIOD_GEN[period]}
+          Бизнес-радар · {c.id} · за {PERIOD_GEN[period]}
         </div>
-        <div className="hero__big">
-          {all.length} {plural(all.length, "событие", "события", "событий")}
-        </div>
-        <div className="hero__sub">
-          важных для вашей компании
-          {feed.summary?.merged_duplicates
-            ? `, повторов объединено: ${feed.summary.merged_duplicates}`
-            : ""}
-        </div>
-        {ctx.role_label && ctx.role_focus && (
-          <div className="hero__role-lens">
-            <b>{ctx.role_label}:</b> {ctx.role_focus}
+        <div className="hero__head-row">
+          <div className="hero__big">
+            {all.length} {plural(all.length, "событие", "события", "событий")}
           </div>
-        )}
+          <div className="hero__counts" role="group" aria-label="Требует внимания">
+            <button
+              type="button"
+              className={`hero__cnt hero__cnt--risk${nRisks ? "" : " is-zero"}`}
+              onClick={() => jumpTo("risk")}
+            >
+              <span>Риски</span>
+              <b>{nRisks}</b>
+            </button>
+            <button
+              type="button"
+              className={`hero__cnt hero__cnt--opp${nOpps ? "" : " is-zero"}`}
+              onClick={() => jumpTo("opportunity")}
+            >
+              <span>Возможности</span>
+              <b>{nOpps}</b>
+            </button>
+            <button
+              type="button"
+              className={`hero__cnt${nWatch ? "" : " is-zero"}`}
+              onClick={() => jumpTo("watch")}
+            >
+              <span>Под наблюдением</span>
+              <b>{nWatch}</b>
+            </button>
+            {nSaved > 0 && (
+              <button
+                type="button"
+                className="hero__cnt"
+                onClick={() => jumpTo("saved")}
+              >
+                <span>Избранное</span>
+                <b>{nSaved}</b>
+              </button>
+            )}
+          </div>
+        </div>
+
         {lead && (
           <div className="hero__top">
             <div className="hero__row">
               <ImpactTag impact={lead.impact} />
               <span>
-                Главное, {lead.event.source_tag || ""}, {fmtDate(lead.event.published)}
+                Главное · {lead.event.source_tag || ""}, {fmtDate(lead.event.published)}
               </span>
             </div>
             <a className="hero__top-title" href={`#/event/${lead.event.id}`}>
@@ -69,17 +108,6 @@ export function RadarSummary({
           </div>
         )}
       </div>
-
-      <TodoAttentionCard
-        items={all}
-        asLinks={false}
-        onSelectCategory={() => {
-          splitRef.current?.scrollIntoView({
-            behavior: "smooth",
-            block: "start",
-          });
-        }}
-      />
 
       <div className="hero__card promo promo--radar">
         <div>

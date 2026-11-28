@@ -1,10 +1,11 @@
 import { ChevronDown, Layers, X } from "lucide-react";
+import { type MouseEvent } from "react";
 import { track } from "../../api/client";
 import type { ScoredEventItem } from "../../types/api";
 import {
-  scoredEventHeadline,
   fmtDate,
   getTrustLevel,
+  newsHeadline,
   plural,
   short,
   unent,
@@ -16,7 +17,6 @@ import {
   EffectiveDateTag,
   ImpactTag,
 } from "../../components/Widgets/Badges";
-import type { MouseEvent } from "react";
 
 interface RadarEventCardProps {
   item: ScoredEventItem;
@@ -61,25 +61,19 @@ export function RadarEventCard({
       className={`item item--${cls}${selected ? " is-selected" : ""}`}
       onClick={(click) => onSelect(click, event.id)}
     >
+      {/* Верхняя полоса: главный статус + дата вступления + AI-бейдж и скрытие */}
       <div className="item__top">
         <ImpactTag impact={item.impact} />
         {item.priority_risk && <strong className="item__priority">Приоритетный риск</strong>}
-        {isNew && <span className="new-dot">Новое</span>}
-        {!event.is_synthetic && (
-          <span title={alsoTitle}>
-            {trust && <span className="item__src-label">{trust.label}: </span>}
-            <span className="item__src-name">{event.source_tag || ""}</span>
-            {also ? ` +${also}` : ""}
-          </span>
-        )}
-        <span>{fmtDate(event.published)}</span>
         <EffectiveDateTag event={event} />
+        {isNew && <span className="new-dot">Новое</span>}
         {event.is_synthetic && (
           <span className="demo-tag" title="Синтетическое событие для демонстрации">
             Демо
           </span>
         )}
         <span className="item__right">
+          <span className="item__date-muted">{fmtDate(event.published)}</span>
           <AiHoverBadge
             whyText={whyLine(item)}
             modelImportance={item.model_importance}
@@ -112,7 +106,7 @@ export function RadarEventCard({
       )}
 
       <a className="item__title" href={`#/event/${event.id}`}>
-        {scoredEventHeadline(item)}
+        {newsHeadline(item)}
       </a>
       <button type="button" className="preview__more item__ask"
         aria-expanded={askOpen} onClick={(e) => { e.stopPropagation(); onAsk(); }}>
@@ -184,11 +178,19 @@ export function RadarEventCard({
         })()}
 
       <div className="item__foot">
-        <div className="chips">
-          {(event.factors || []).slice(0, 3).map((f, idx) => (
+        {/* Второстепенные детали (источник, доверие, теги) убраны на второй уровень */}
+        <div className="item__secondary-meta">
+          {!event.is_synthetic && (
+            <span className="item__src-quiet" title={alsoTitle}>
+              {trust ? `${trust.label}: ` : ""}
+              {event.source_tag || ""}
+              {also ? ` +${also}` : ""}
+            </span>
+          )}
+          {(event.factors || []).slice(0, 2).map((f, idx) => (
             <span
               key={idx}
-              className="chip"
+              className="chip chip--quiet"
               title={f.by_model ? "Тема определена моделью" : undefined}
             >
               {f.label}
@@ -196,11 +198,12 @@ export function RadarEventCard({
           ))}
         </div>
         <div className="item__foot-btns">
-          <a className="btn btn--ghost btn--small" href={`#/event/${event.id}`}>
+          <a className="btn btn--small" href={`#/event/${event.id}`}>
             Разобрать
           </a>
         </div>
       </div>
+
     </article>
   );
 }

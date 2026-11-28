@@ -11,6 +11,7 @@ import {
   Clock,
   Download,
   RefreshCw,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -43,6 +44,7 @@ export const CalendarPage: React.FC = () => {
   const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
   const demo = useAppStore((s) => s.demo);
+  const openChat = useAppStore((s) => s.openChat);
   const showToast = useAppStore((s) => s.showToast);
 
   const [monthOffset, setMonthOffset] = useState(0);
@@ -355,7 +357,7 @@ export const CalendarPage: React.FC = () => {
             type="button"
             className="btn btn--ghost btn--small"
             onClick={() => {
-              if (nextUpcoming.kind === "remind" || nextUpcoming.kind === "cbr") {
+              if (nextUpcoming.kind === "remind") {
                 setKindFilter(nextUpcoming.kind);
                 setSelectedDay(nextUpcoming.date);
                 const [year, month] = nextUpcoming.date.split("-").map(Number);
@@ -366,8 +368,16 @@ export const CalendarPage: React.FC = () => {
               if (href) navigate(href);
             }}
           >
-            {nextUpcoming.kind === "task" ? "Открыть задачу" : nextUpcoming.kind === "remind" ? "Показать напоминание" : nextUpcoming.kind === "cbr" ? "Показать в календаре" : "Открыть разбор"}
+            {nextUpcoming.kind === "task" ? "Открыть задачу" : nextUpcoming.kind === "remind" ? "Показать напоминание" : nextUpcoming.kind === "cbr" ? "Подробнее о заседании" : "Открыть разбор"}
             <ArrowUpRight size={14} aria-hidden="true" />
+          </button>
+        )}
+        {nextUpcoming && (
+          <button type="button" className="btn btn--ghost btn--small" onClick={() =>
+            openChat(`Что важно учесть нашей компании к ${fmtDay(nextUpcoming.date)} по событию «${unent(nextUpcoming.title)}»?`, true)
+          }>
+            <Sparkles size={14} aria-hidden="true" />
+            Подготовиться с AI
           </button>
         )}
       </section>
@@ -461,8 +471,14 @@ export const CalendarPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Двухмесячная сетка */}
+          {/* Двухмесячная сетка — сразу под фильтрами */}
           <section className="panel cal-card">
+            <div className="cal-hint-bar">
+              <span>
+                Нажмите на подсвеченную дату, чтобы раскрыть подробности.
+                Шаги из «Моих действий» и напоминания из разборов попадают сюда автоматически.
+              </span>
+            </div>
             <div className="cg-wrap">
               <CalendarMonth month={monthA} today={c.today} byDay={byDay} selectedDay={selectedDay} onSelectDay={selectDay} />
               <CalendarMonth month={monthB} today={c.today} byDay={byDay} selectedDay={selectedDay} onSelectDay={selectDay} />
@@ -564,6 +580,19 @@ export const CalendarPage: React.FC = () => {
           </p>
         </div>
       )}
+
+      {/* Интеграция с внешними календарями — внизу, чтобы не перекрывать сам календарь */}
+      <CalendarSyncCard
+        syncConfigOpen={syncConfigOpen}
+        setSyncConfigOpen={setSyncConfigOpen}
+        syncPrefs={syncPrefs}
+        toggleProvider={toggleProvider}
+        toggleLayer={toggleLayer}
+        updateSyncPrefs={updateSyncPrefs}
+        webcalUrl={webcalUrl}
+        handleCopyWebcal={handleCopyWebcal}
+        copiedFeed={copiedFeed}
+      />
     </div>
   );
 };

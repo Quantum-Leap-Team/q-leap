@@ -20,6 +20,7 @@ export interface PortfolioEventItem {
     label: string;
     relevance: number;
     impact: string;
+    why?: string | null;
   }>;
 }
 

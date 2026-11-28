@@ -8,6 +8,7 @@ import os
 import re
 import time
 from collections import Counter
+from html import unescape
 
 from ..core import triage_store
 from . import feed_work
@@ -45,7 +46,7 @@ def _choices(event: dict) -> list[str]:
 
 
 def _canonical(text: str) -> str:
-    return " ".join(re.findall(r"\w+", text.casefold()))
+    return " ".join(re.findall(r"\w+", unescape(text).casefold().replace("ё", "е")))
 
 
 def _parse_headlines(data: object, items: list[dict]) -> dict[str, str]:
@@ -122,7 +123,15 @@ def apply_headlines(
                     logger.exception("Не удалось обновить заголовки ленты")
 
     counts = Counter(_canonical(text) for text in cached.values())
-    source_titles = Counter(_canonical(item["event"].get("title") or "") for item in items)
+    source_titles = Counter(
+        title
+        for item in items
+        for title in {
+            _canonical(item["event"].get("title") or ""),
+            _canonical((item.get("business_signal") or {}).get("headline") or ""),
+        }
+        if title
+    )
     out = []
     for item in items:
         event = item["event"]

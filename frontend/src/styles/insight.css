@@ -1269,3 +1269,568 @@
   color: var(--ink-3);
   margin-top: 2px;
 }
+
+
+/* ==========================================================================
+   UX-апгрейд ленты, главной Альфа-Бизнеса, календаря, действий и чата
+   ========================================================================== */
+.item__date-muted {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-right: 4px;
+}
+
+.item__insight {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  margin: 4px 0 6px;
+}
+
+.item__insight--risk {
+  background: color-mix(in srgb, var(--red-tint) 32%, var(--surface));
+  border-color: color-mix(in srgb, var(--red) 16%, var(--line));
+}
+
+.item__insight--opportunity {
+  background: color-mix(in srgb, var(--green-tint) 36%, var(--surface));
+  border-color: color-mix(in srgb, var(--green) 18%, var(--line));
+}
+
+.item__insight--mixed {
+  background: color-mix(in srgb, var(--amber-tint, #fff4e0) 38%, var(--surface));
+  border-color: color-mix(in srgb, var(--amber, #d97706) 20%, var(--line));
+}
+
+.item__insight-kicker {
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.item__insight--risk .item__insight-kicker {
+  color: var(--red);
+}
+
+.item__insight--opportunity .item__insight-kicker {
+  color: var(--green);
+}
+
+.item__secondary-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+  min-width: 0;
+}
+
+.item__src-quiet {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.chip--quiet {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.item__ai-ask {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 5px 6px 5px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.item__ai-ask:focus-within {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px var(--red-glow);
+  background: var(--surface);
+}
+
+.item__ai-ask-ico {
+  color: var(--red);
+  flex: none;
+}
+
+.item__ai-ask-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.item__ai-ask-input::placeholder {
+  color: var(--ink-3);
+}
+
+.item__ai-ask-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--surface);
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.item__ai-ask-btn:hover {
+  background: var(--red);
+  color: #fff;
+}
+
+/* Главная Альфа-Бизнеса: инсайт-строка и «Уточнить у AI» */
+.w__ev-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.w__insight-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.35;
+}
+
+.w__ai-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--red);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.w__ai-link:hover {
+  background: var(--red-tint);
+}
+
+/* Виджет ближайшего важного события (чистый стиль Apple / Альфа-Бизнес) */
+.cal-spot {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--bg);
+}
+
+.cal-spot__tile {
+  flex: none;
+  width: 44px;
+  height: 46px;
+  border-radius: 11px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.cal-spot__day {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--red);
+  letter-spacing: -0.02em;
+}
+
+.cal-spot__mon {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+
+.cal-spot__body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cal-spot__meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.cal-spot__when {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.cal-spot__when.is-late {
+  color: var(--red);
+}
+
+.cal-spot__title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.cal-spot__title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.cal-spot__title a:hover {
+  color: var(--red);
+}
+
+.cal-spot__ai {
+  align-self: flex-start;
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--red);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+}
+
+.cal-spot__ai:hover {
+  text-decoration: underline;
+}
+
+.cal-mini-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cal-mini-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
+  min-width: 0;
+}
+
+.cal-mini-row__date {
+  flex: none;
+  width: 52px;
+  font-weight: 600;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.cal-mini-row__title {
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+
+.cal-mini-row__title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.cal-mini-row__title a:hover {
+  color: var(--red);
+}
+
+.cal-spotlight__acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+/* Периметр раздела «Мои действия» */
+.act-perimeter {
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
+.act-perimeter__sum {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  list-style: none;
+  color: var(--ink-2);
+}
+
+.act-perimeter__sum::-webkit-details-marker {
+  display: none;
+}
+
+.act-perimeter__hint {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--red);
+}
+
+.act-perimeter__body {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+
+.act-perimeter__body ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+
+/* Компактный просмотр длинных ответов в истории чата */
+.chat__a-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.chat__more-btn {
+  display: inline-block;
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+}
+
+.chat__more-btn:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+
+/* Подсказка и интуитивная точка на датах календаря */
+.cal-hint-bar {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cal-cell__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+  margin-left: auto;
+}
+
+
+/* Утренний вердикт в 1 строку (2-секундная оценка обстановки) */
+.verdict-bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 14px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.verdict-bar__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--green);
+}
+
+.verdict-bar--risk {
+  background: color-mix(in srgb, var(--red-tint) 36%, var(--surface));
+  border-color: color-mix(in srgb, var(--red) 24%, var(--line));
+}
+
+.verdict-bar--risk .verdict-bar__dot {
+  background: var(--red);
+  box-shadow: 0 0 0 3px var(--red-glow);
+}
+
+.verdict-bar--warn {
+  background: color-mix(in srgb, var(--amber-tint, #fff4e0) 42%, var(--surface));
+  border-color: color-mix(in srgb, var(--amber, #d97706) 28%, var(--line));
+}
+
+.verdict-bar--warn .verdict-bar__dot {
+  background: var(--amber, #d97706);
+}
+
+.verdict-bar--calm .verdict-bar__dot {
+  background: var(--green);
+}
+
+
+/* Компактная 2-колоночная шапка Бизнес-радара с встроенными счётчиками внимания */
+.hero--radar {
+  grid-template-columns: minmax(0, 1.85fr) minmax(260px, 1fr);
+}
+
+.hero__head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.hero__counts {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.hero__cnt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.hero__cnt b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.hero__cnt:hover {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.hero__cnt--risk b {
+  background: var(--red);
+  color: #fff;
+}
+
+.hero__cnt--opp b {
+  background: var(--green);
+  color: #fff;
+}
+
+.hero__cnt.is-zero {
+  opacity: 0.55;
+}
+
+@media (max-width: 900px) {
+  .hero--radar {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+.w__head-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.w__trigger-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+  min-width: 0;
+}
+
+
+/* Сбалансированная 2-колоночная сетка нижней части главной страницы (без пустой левой дыры) */
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: var(--sp-5, 20px);
+  align-items: start;
+}
+
+.home-grid__col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4, 16px);
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .home-grid {
+    grid-template-columns: 1fr;
+  }
+}

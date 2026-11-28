@@ -1,43 +1,33 @@
 import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Download, Radar } from "lucide-react";
+import { CheckCircle2, Download, Radar, Sparkles } from "lucide-react";
+import { fetchCalendar } from "../api/calendar";
+import { WeeklyBriefCard } from "../features/home/WeeklyBriefCard";
+import { HomePriorities } from "../components/Widgets/HomePriorities";
 import { api } from "../api/client";
 import type { FeedResponse } from "../types/api";
-import {
-  fmtDate,
-  PERIOD_GEN,
-  plural,
-  scoredEventHeadline,
-  short,
-  WEAK_RELEVANCE,
-  whyLine,
-} from "../utils/format";
+import { daysTo, fmtDay, plural, short, unent } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
-import { ImpactTag } from "../components/Widgets/Badges";
 import { RiskGauge } from "../components/Widgets/RiskGauge";
 import { BankStoriesWidget } from "../components/Widgets/BankStoriesWidget";
-import { SectorBenchmarkWidget } from "../components/Widgets/SectorBenchmarkWidget";
-import { TodoAttentionCard } from "../components/Widgets/TodoAttentionCard";
-import { BusinessSignalCard } from "../features/radar/BusinessSignalCard";
-import { WeeklyBriefCard } from "../features/home/WeeklyBriefCard";
-import { UpcomingDatesWidget } from "../components/Widgets/UpcomingDatesWidget";
 
 export const HomePage: React.FC = () => {
   const companyId = useAppStore((s) => s.companyId);
   const role = useAppStore((s) => s.role);
-  const period = useAppStore((s) => s.period);
-  const setPeriod = useAppStore((s) => s.setPeriod);
+  const period = useAppStore((s) => s.period === "day" ? "day" : "week");
   const demo = useAppStore((s) => s.demo);
   const checkNewRisks = useAppStore((s) => s.checkNewRisks);
   const applyHidden = useAppStore((s) => s.applyHidden);
   const hiddenRevision = useAppStore((s) => s.hiddenRevision);
+  const openChat = useAppStore((s) => s.openChat);
+  const tasks = useAppStore((s) => s.tasks);
+  const requests = useAppStore((s) => s.requests);
 
-  const feedQuery = useQuery<FeedResponse>({
+  const { data: feed, isPending: feedLoading, isError: feedError, refetch: retryFeed } = useQuery<FeedResponse>({
     queryKey: ["feed", companyId, role, demo, period, false],
     enabled: Boolean(companyId),
-    refetchInterval: (query) =>
-      query.state.data?.selection?.headlines_pending || query.state.data?.selection?.rerank_pending ? 1000 : false,
+    refetchInterval: (query) => query.state.data?.selection?.headlines_pending || query.state.data?.selection?.rerank_pending ? 1000 : false,
     queryFn: ({ signal }) =>
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
@@ -46,184 +36,165 @@ export const HomePage: React.FC = () => {
       ),
   });
 
-  const contextQuery = useCompanyContext(companyId, role);
-  const { data: ctx } = contextQuery;
-  const { data: feed } = feedQuery;
-  const companyName = useAppStore((s) => s.me?.companies.find((c) => c.id === companyId)?.demo_label);
+  const { data: ctx } = useCompanyContext(companyId, role);
+  const calendar = useQuery({
+    queryKey: ["calendar-widget", companyId, demo],
+    enabled: Boolean(companyId),
+    queryFn: () => fetchCalendar(companyId, 90, demo),
+  });
 
   useEffect(() => {
-    if (feed) {
-      checkNewRisks(feed);
-    }
+    if (feed) checkNewRisks(feed);
   }, [feed, checkNewRisks]);
 
-  if (contextQuery.isError && !ctx) {
-    return (
-      <div className="state" role="alert">
-        Не удалось загрузить компанию.
-        <button type="button" className="btn" onClick={() => void contextQuery.refetch()}>Повторить</button>
-      </div>
-    );
-  }
-  if (!ctx) {
-    return (
-      <div>
-        <div className="skeleton-row skeleton-row--s" />
-        <div className="skeleton-row skeleton-row--l" />
-        <div className="skeleton-row" />
-        <div className="skeleton-row" />
-      </div>
-    );
-  }
-
-  const c = ctx.company;
-  const p = ctx.payments;
-  void hiddenRevision;
-  const items = applyHidden(
-    (feed?.items || []).filter((x) => x.relevance >= WEAK_RELEVANCE),
-    companyId
+  const c = ctx?.company;
+  const p = ctx?.payments;
+  const items = React.useMemo(
+    () => applyHidden(feed?.items || [], companyId),
+    [applyHidden, companyId, feed, hiddenRevision]
   );
-  const top = items.find((item) => item.business_signal);
-  const otherEvents = c.is_large_business ? items.filter((item) => item !== top) : items;
+
+  const openTasks = tasks.filter(
+    (t) => (!companyId || t.company_id === companyId) && t.status !== "done"
+  );
+  const activeReqs = requests.filter(
+    (r) =>
+      (!companyId || r.company_id === companyId) &&
+      r.status !== "resolved" &&
+      r.status !== "cancelled"
+  );
 
   return (
     <div>
+      <HomePriorities
+        items={items}
+        period={period}
+        hasCompany={Boolean(companyId)}
+        profileFlags={c?.profile_flags}
+        loading={feedLoading}
+        failed={feedError && !feed}
+        retry={() => void retryFeed()}
+        calendar={calendar.data}
+        calendarLoading={calendar.isPending}
+        calendarFailed={calendar.isError && !calendar.data}
+      />
       <div className="actions actions--scroll">
         <a className="act" href="#/radar">
           <Radar size={16} aria-hidden="true" /> Бизнес-радар
         </a>
+        <button
+          className="act"
+          type="button"
+          onClick={() => openChat()}
+        >
+          <Sparkles size={16} aria-hidden="true" /> Уточнить у AI
+        </button>
         <a className="act" href="#/history">
           <Download size={16} aria-hidden="true" /> Отчёты в PDF
         </a>
       </div>
 
-      <section className="hero">
-        <div className="hero__card">
-          <div className="hero__kicker">
-            Выручка компании
-            {c.group?.size > 1
-              ? `, в группе ${c.group.size} ${plural(
-                  c.group.size,
-                  "юрлицо",
-                  "юрлица",
-                  "юрлиц"
-                )}`
-              : ""}
-          </div>
-          <div className="hero__big">{c.revenue_fmt}</div>
-          {c.group?.size > 1 ? (
-            <div className="hero__sub">
-              ↳ {c.group.revenue_fmt} суммарно по группе
+      <div className="home-grid">
+        <div className="home-grid__col">
+          {c && p && (
+            <div className="hero__card">
+              <div className="hero__kicker">
+                Выручка компании
+                {c.group?.size > 1
+                  ? `, в группе ${c.group.size} ${plural(
+                      c.group.size,
+                      "юрлицо",
+                      "юрлица",
+                      "юрлиц"
+                    )}`
+                  : ""}
+              </div>
+              <div className="hero__big">{c.revenue_fmt}</div>
+              {c.group?.size > 1 ? (
+                <div className="hero__sub">
+                  ↳ {c.group.revenue_fmt} суммарно по группе
+                </div>
+              ) : (
+                <div className="hero__sub">{short(c.okved, 70)}</div>
+              )}
+              <div className="hero__tiles">
+                <div className="hero__tile">
+                  <div>
+                    <b>{p.incoming_fmt}</b>
+                    <small>
+                      Поступления, {p.unique_payers}{" "}
+                      {plural(
+                        p.unique_payers,
+                        "плательщик",
+                        "плательщика",
+                        "плательщиков"
+                      )}
+                    </small>
+                  </div>
+                </div>
+                <div className="hero__tile">
+                  <div>
+                    <b>{p.outgoing_fmt}</b>
+                    <small>
+                      Платежи, {p.unique_beneficiaries}{" "}
+                      {plural(
+                        p.unique_beneficiaries,
+                        "получатель",
+                        "получателя",
+                        "получателей"
+                      )}
+                    </small>
+                  </div>
+                </div>
+              </div>
             </div>
-          ) : (
-            <div className="hero__sub">{short(c.okved, 70)}</div>
           )}
-          <div className="hero__tiles">
-            <div className="hero__tile">
-              <div>
-                <b>{p.incoming_fmt}</b>
-                <small>
-                  Поступления, {p.unique_payers}{" "}
-                  {plural(
-                    p.unique_payers,
-                    "плательщик",
-                    "плательщика",
-                    "плательщиков"
-                  )}
-                </small>
-              </div>
+          {companyId && <WeeklyBriefCard companyId={companyId} role={role} demo={demo} />}
+          <section className="w">
+            <div className="w__head">
+              <h3>Мои действия в работе</h3>
+              <a href="#/actions" aria-label="Все действия">
+                ›
+              </a>
             </div>
-            <div className="hero__tile">
-              <div>
-                <b>{p.outgoing_fmt}</b>
-                <small>
-                  Платежи, {p.unique_beneficiaries}{" "}
-                  {plural(
-                    p.unique_beneficiaries,
-                    "получатель",
-                    "получателя",
-                    "получателей"
-                  )}
-                </small>
+            {openTasks.length > 0 ? (
+              <ul className="w__list">
+                {openTasks.slice(0, 3).map((t) => {
+                  const late = Boolean(t.due && daysTo(t.due) < 0);
+                  return (
+                    <li key={t.id} className="w__ev-row">
+                      <a className="w__title" href={`#/actions?task=${t.id}`}>
+                        {short(unent(t.text), 95)}
+                      </a>
+                      <div className="w__meta">
+                        <span>{t.owner || "Без исполнителя"}</span>
+                        {t.due && (
+                          <span className={late ? "bad" : ""}>
+                            {late ? `просрочено (${fmtDay(t.due)})` : `до ${fmtDay(t.due)}`}
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="small muted" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <CheckCircle2 size={15} aria-hidden="true" />
+                <span>
+                  Активных задач нет
+                  {activeReqs.length > 0
+                    ? ` · обращений в банк: ${activeReqs.length}`
+                    : " — добавляйте шаги кнопкой «В задачи» в разборах"}
+                </span>
               </div>
-            </div>
-          </div>
+            )}
+          </section>
         </div>
 
-        {c.is_large_business ? (
-          <BusinessSignalCard
-            company={companyName || c.id}
-            item={feedQuery.isError ? undefined : top}
-            pending={feedQuery.isPending}
-            failed={feedQuery.isError}
-            retry={() => void feedQuery.refetch()}
-          />
-        ) : (c.revenue == null || c.group.revenue == null) && (
-          <p className="small muted">Сегмент компании не определён</p>
-        )}
-      </section>
-
-      <WeeklyBriefCard companyId={companyId} role={role} demo={demo} />
-
-      {feed && <TodoAttentionCard items={items} asLinks />}
-
-      <div className="board">
-        <section className="w">
-          <div className="w__head">
-            <h3>Главные события за {PERIOD_GEN[period]}</h3>
-            <a href="#/radar" aria-label="Вся лента">
-              Вся лента{items.length ? <sup>{items.length}</sup> : null}
-            </a>
-          </div>
-          {feedQuery.isPending ? (
-            <p role="status" className="small muted">Подбираем новости для вашей компании…</p>
-          ) : feedQuery.isError && !feed ? (
-            <p role="status">
-              Не удалось загрузить новости.{" "}
-              <button type="button" className="linklike" onClick={() => void feedQuery.refetch()}>Повторить</button>
-            </p>
-          ) : otherEvents.length > 0 ? (
-            <ul className="w__list">
-              {otherEvents.slice(0, 5).map((x) => (
-                <li key={x.event.id}>
-                  <a className="w__title" href={`#/event/${x.event.id}`}>
-                    {scoredEventHeadline(x)}
-                  </a>
-                  {!x.business_signal && <p className="small muted">{whyLine(x)}</p>}
-                  <div className="w__meta">
-                    <span>
-                      {x.event.is_synthetic
-                        ? "Демо"
-                        : x.event.source_tag || ""},
-{fmtDate(x.event.published)}
-                    </span>
-                    <span>
-                      <ImpactTag impact={x.impact} />
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="state">
-              <h3>{top ? "Других значимых событий нет" : `За ${PERIOD_GEN[period]} значимых событий нет`}</h3>
-              <p>Расширьте период, чтобы увидеть более ранние события.</p>
-              <button
-                className="btn"
-                type="button"
-                onClick={() => setPeriod("month")}
-              >
-                Показать за месяц
-              </button>
-            </div>
-          )}
-        </section>
-
-        <aside className="widgets">
+        <aside className="home-grid__col">
           {feed && <RiskGauge risk={feed.risk} />}
-          <SectorBenchmarkWidget companyId={companyId} />
-          <UpcomingDatesWidget />
-          <BankStoriesWidget ctx={ctx} />
+          {ctx && <BankStoriesWidget ctx={ctx} />}
         </aside>
       </div>
     </div>

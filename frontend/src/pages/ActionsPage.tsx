@@ -122,7 +122,12 @@ export const ActionsPage: React.FC = () => {
     }
   };
 
-  const mineSet = new Set((me?.companies || []).map((c) => c.id));
+  const mineCompanies = me?.companies || [];
+  const mineSet = new Set(mineCompanies.map((company) => company.id));
+  const activeTaskCompanies = new Set(tasks.filter((task) => task.status !== "done").map((task) => task.company_id));
+  const companiesWithoutTasks = mineCompanies.filter((company) => !activeTaskCompanies.has(company.id));
+  const externalTaskCompanies = Array.from(activeTaskCompanies).filter((id) => !mineSet.has(id));
+  const hiddenByFilterCount = selectedCompany ? tasks.filter((task) => task.company_id !== selectedCompany).length : 0;
   const multi = companyLabels.size > 1;
   const xs = tasks.filter(
     (x) => !selectedCompany || x.company_id === selectedCompany
@@ -151,10 +156,55 @@ export const ActionsPage: React.FC = () => {
           <p>
             Шаги из разборов, которые вы взяли в работу, с исполнителем и
             сроком, и обращения в банк. Видны всем пользователям компании.
-            Добавляются кнопкой «＋ В мои действия» в разборе события.
+            Шаги добавляются кнопкой «В задачи» в разборе события.
           </p>
         </div>
       </div>
+
+      {/* Явное уточнение периметра: какие компании и задачи входят, а какие выпадают */}
+      <details className="act-perimeter">
+        <summary className="act-perimeter__sum">
+          <span>
+            <b>Периметр раздела:</b>{" "}
+            {mineCompanies.length}{" "}
+            {plural(mineCompanies.length, "компания", "компании", "компаний")} в доступе
+            {companiesWithoutTasks.length > 0
+              ? ` · без задач сейчас: ${companiesWithoutTasks.length}`
+              : " · задачи есть по всем компаниям"}
+            {hiddenByFilterCount > 0
+              ? ` · скрыто фильтром: ${hiddenByFilterCount}`
+              : ""}
+          </span>
+          <span className="act-perimeter__hint">Что не попадает сюда ▾</span>
+        </summary>
+        <div className="act-perimeter__body">
+          <ul>
+            <li>
+              <b>В периметре:</b> шаги, добавленные из «Бизнес-радара», и обращения в банк
+              по компаниям, к которым у вас есть права в Альфа-Бизнесе.
+            </li>
+            {companiesWithoutTasks.length > 0 && (
+              <li>
+                <b>Компании без активных задач ({companiesWithoutTasks.length}):</b>{" "}
+                {companiesWithoutTasks
+                  .map((c) => c.demo_label || c.id)
+                  .join(", ")}. Эти компании доступны в фильтре.
+              </li>
+            )}
+            {externalTaskCompanies.length > 0 && (
+              <li>
+                <b>Компании вне вашего основного портфеля:</b>{" "}
+                {externalTaskCompanies.join(", ")} (видны в рамках прав сессии).
+              </li>
+            )}
+            <li>
+              <b>Выпадают из периметра:</b> банковские платежи на подпись, черновики платёжек
+              и отклонённые операции (они находятся в блоке «Дела в работе» на главной Альфа-Бизнеса),
+              а также внешние поручения в почте, Jira и других таск-трекерах.
+            </li>
+          </ul>
+        </div>
+      </details>
 
       {multi && (
         <div

@@ -17,13 +17,15 @@ type InsightRouteMode = "event" | "insight";
 export function useInsightReport(
   id: string | undefined,
   mode: InsightRouteMode,
-  resetInteractions: () => void
+  resetInteractions: () => void,
+  scopedCompanyId?: string
 ) {
   const navigate = useNavigate();
   const company = useAppStore((state) => state.companyId);
   const role = useAppStore((state) => state.role);
   const scope = useAppStore((state) => state.scope);
-  const eventCompany = mode === "event" ? company : undefined;
+  const eventCompany = mode === "event" ? scopedCompanyId ?? company : undefined;
+  const reportCompany = eventCompany ?? company;
   const eventRole = mode === "event" ? role : undefined;
   const showToast = useAppStore((state) => state.showToast);
 
@@ -32,7 +34,7 @@ export function useInsightReport(
   const [report, setReport] = useState<InsightReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const current = report?.company_id === company
+  const current = report?.company_id === reportCompany
     && (mode === "event" ? report.event_id === id && report.role === role : report.id === id)
     ? report : null;
   const isComposing = loading || Boolean(report && !current);
@@ -83,8 +85,8 @@ export function useInsightReport(
         if (abort.signal.aborted) return;
         if (mode === "event") {
           const selected = useAppStore.getState();
-          if (selected.companyId !== eventCompany || selected.role !== eventRole) return;
-          window.history.replaceState(null, "", `#/insight/${res.id}`);
+          if ((!scopedCompanyId && selected.companyId !== eventCompany) || selected.role !== eventRole) return;
+          if (!scopedCompanyId) window.history.replaceState(window.history.state, "", `#/insight/${res.id}`);
         } else if (res.company_id !== companyId) {
           targetCompany = res.company_id;
           setCompanyId(targetCompany);
@@ -102,7 +104,7 @@ export function useInsightReport(
       stop();
       abort.abort();
     };
-  }, [id, mode, eventCompany, eventRole, scope, navigate, resetInteractions]);
+  }, [id, mode, eventCompany, eventRole, scopedCompanyId, scope, navigate, resetInteractions]);
 
   const draftId = current?.status === "draft" ? current.id : undefined;
   useEffect(() => {
@@ -112,7 +114,8 @@ export function useInsightReport(
     const poll = async () => {
       try {
         const next = await api<InsightReport>(`/api/v2/insights/${encodeURIComponent(draftId)}`, { signal: abort.signal });
-        if (abort.signal.aborted || useAppStore.getState().companyId !== company) return;
+        if (abort.signal.aborted || (!scopedCompanyId && useAppStore.getState().companyId !== reportCompany)) return;
+        if (next.company_id !== reportCompany) return;
         if (next.status !== "draft") {
           setReport((visible) => visible?.id === draftId ? next : visible);
           if (next.mode === "llm") showToast("Разбор уточнён AI");
@@ -128,7 +131,7 @@ export function useInsightReport(
       clearTimeout(timer);
       abort.abort();
     };
-  }, [draftId, company, showToast]);
+  }, [draftId, reportCompany, scopedCompanyId, showToast]);
 
   return { report: current, error, stageIdx, elapsedSec, isComposing };
 }

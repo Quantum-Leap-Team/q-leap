@@ -7,6 +7,7 @@ import { InsightPage } from "../pages/InsightPage";
 import { BriefPage } from "../pages/BriefPage";
 import { ActionsPage } from "../pages/ActionsPage";
 import { CalendarPage } from "../pages/CalendarPage";
+import { RateMeetingPage } from "../pages/RateMeetingPage";
 import { ChatPage } from "../pages/ChatPage";
 import { HistoryPage } from "../pages/HistoryPage";
 import { SourcesPage } from "../pages/SourcesPage";
@@ -27,6 +28,7 @@ export function AppRoutes() {
         <Route path="/forecasts" element={<Navigate to="/radar" replace />} />
         <Route path="/actions" element={<ActionsPage />} />
         <Route path="/calendar" element={<CalendarPage />} />
+        <Route path="/calendar/rate/:date" element={<RateMeetingPage />} />
         <Route path="/chat" element={<ChatPage />} />
         <Route path="/search" element={<Navigate to="/radar" replace />} />
         <Route path="/history" element={<HistoryPage />} />

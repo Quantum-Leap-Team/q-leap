@@ -51,6 +51,9 @@ class UserAccessTests(unittest.TestCase):
         for it in p["items"]:
             ids = [c["id"] for c in it["companies"]]
             self.assertEqual(len(ids), len(set(ids)))
+        affected = [c for item in p["items"] for c in item["companies"]]
+        self.assertTrue(any(c.get("why") for c in affected))
+        self.assertTrue(all("why" in c for c in affected))
 
 
 class LoginTests(unittest.TestCase):

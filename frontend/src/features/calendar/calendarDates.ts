@@ -19,6 +19,7 @@ export function calWhen(iso: string): string {
 
 export function calHref(x: CalendarEventItem): string {
   if (x.kind === "task") return x.task_id ? `/actions?task=${x.task_id}` : "/actions";
+  if (x.kind === "cbr") return `/calendar/rate/${x.date}`;
   if (x.event_id) return `/event/${x.event_id}`;
   return "";
 }

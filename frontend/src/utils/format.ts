@@ -235,11 +235,73 @@ const REASON_TEXT: Record<string, string> = {
   semantic: "Тема близка профилю вашего бизнеса",
 };
 
-// Чекпоинт жюри: в заголовке карточки — суть изменения, направление влияния
-// на компанию и дата вступления в силу. Детерминированная склейка полей ядра,
-// без LLM; подробности раскрывает страница разбора.
-export function scoredEventHeadline(item: ScoredEventItem): string {
-  return unent(item.business_signal?.headline || item.ai_headline || item.event.title);
+export function morningVerdict(
+  items: ScoredEventItem[],
+  period: string
+): { tone: "risk" | "warn" | "calm"; text: string } {
+  const periodText = PERIOD_GEN[period] || "период";
+  const highRisks = items.filter(
+    (x) =>
+      (x.impact === "risk" || x.impact === "mixed") &&
+      (x.priority_level === "high" || x.relevance >= 55)
+  );
+  const allRisks = items.filter((x) => x.impact === "risk" || x.impact === "mixed");
+  const opps = items.filter((x) => x.impact === "opportunity");
+
+  const topTopics = Array.from(
+    new Set(
+      (highRisks.length ? highRisks : allRisks)
+        .flatMap((x) => [
+          ...(x.reasons || []).filter((r) => r.type === "factor" && r.label).map((r) => r.label!),
+          ...(x.event?.factors || []).map((f) => f.label),
+        ])
+        .filter(Boolean)
+    )
+  ).slice(0, 2);
+  const topicNote = topTopics.length ? ` (${topTopics.join(", ")})` : "";
+  const oppNote = opps.length
+    ? `, ${opps.length} ${plural(opps.length, "возможность", "возможности", "возможностей")}`
+    : "";
+
+  if (highRisks.length > 0) {
+    return {
+      tone: "risk",
+      text: `За ${periodText}: ${highRisks.length} ${plural(
+        highRisks.length,
+        "критичный риск",
+        "критичных риска",
+        "критичных рисков"
+      )}${topicNote}${oppNote}`,
+    };
+  }
+  if (allRisks.length > 0) {
+    return {
+      tone: "warn",
+      text: `За ${periodText}: ${allRisks.length} ${plural(
+        allRisks.length,
+        "умеренный риск",
+        "умеренных риска",
+        "умеренных рисков"
+      )}${topicNote}${oppNote}`,
+    };
+  }
+  return {
+    tone: "calm",
+    text: `За ${periodText} критичных рисков нет — ситуация под контролем${oppNote}`,
+  };
+}
+
+export function newsHeadline(item: ScoredEventItem): string {
+  const contextual = unent(item.business_signal?.headline).trim() || unent(item.ai_headline).trim();
+  if (contextual) return contextual;
+
+  const title = unent(item.event.title).trim();
+  const reason = item.reasons?.find(
+    (r) => r.type === "factor" && r.channel_kind === "user_profile" &&
+      (r.impact === "risk" || r.impact === "opportunity") && r.text?.trim()
+  );
+  const basis = unent(reason?.text).replace(/^[^:]+:\s*/, "").trim();
+  return basis ? `${title} — ${basis}` : title;
 }
 
 export function whyLine(item: Partial<ScoredEventItem>): string {
