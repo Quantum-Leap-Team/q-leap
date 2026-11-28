@@ -1,5 +1,4 @@
 import { useId } from "react";
-import type { ReactNode } from "react";
 import type { BriefSignal, PeriodBriefResponse } from "../../types/api";
 import { BRIEF_LABEL, fmtDate, OWNER, unent } from "../../utils/format";
 import { ImpactTag } from "./Badges";
@@ -14,40 +13,34 @@ interface PeriodBriefPanelProps {
   brief?: PeriodBriefResponse;
   failed?: boolean;
   retry: () => void;
-  compact?: boolean;
-  shortcut?: ReactNode;
 }
 
 const NO_SIGNALS = "За период существенных сигналов нет";
 
-export function PeriodBriefPanel({ period, company, brief, failed, retry, compact, shortcut }: PeriodBriefPanelProps) {
+export function PeriodBriefPanel({ period, company, brief, failed, retry }: PeriodBriefPanelProps) {
   const headingId = useId();
   const ready = brief?.status !== "draft" ? brief?.executive : undefined;
   const title = period && BRIEF_LABEL[period] ? `Сводка за ${BRIEF_LABEL[period]}` : "Сводка";
-  const Heading = compact ? "h3" : "h1";
-  const signalLimit = compact ? 1 : 3;
+  const signalLimit = 3;
   const signals = ready?.signals.slice(0, signalLimit) || [];
   const cards = brief && signals.length > 0 && <div className="executive-brief__signals">
-    {signals.map((signal) => <SignalCard key={signal.id} signal={signal} brief={brief} compact={compact} />)}
+    {signals.map((signal) => <SignalCard key={signal.id} signal={signal} brief={brief} />)}
   </div>;
   return (
-    <section className={`panel executive-brief${compact ? " executive-brief--compact" : ""}`}
-      aria-labelledby={headingId}>
+    <section className="panel executive-brief" aria-labelledby={headingId}>
       <header className="executive-brief__header">
         <div>
-          <Heading id={headingId}>{title}</Heading>
+          <h1 id={headingId}>{title}</h1>
           {(company || brief?.window) && <div className="executive-brief__meta">
             {company && <span className="executive-brief__company">{company}</span>}
             {brief?.window && <span>{fmtDate(brief.window.from)} — {fmtDate(brief.window.to)}</span>}
           </div>}
         </div>
-        {shortcut}
       </header>
       {ready && brief ? (
         <>
-          {!compact && !brief.empty ? <FullBriefContent brief={brief} signals={cards} /> : <>
-            {cards || <p className="executive-brief__takeaway">{NO_SIGNALS}</p>}
-          </>}
+          {brief.empty ? <p className="executive-brief__takeaway">{NO_SIGNALS}</p>
+            : <FullBriefContent brief={brief} signals={cards} />}
           {!brief?.empty && brief?.mode === "deterministic" && <p className="executive-brief__mode small muted">Сводка составлена на правилах</p>}
         </>
       ) : failed ? (
@@ -72,14 +65,12 @@ export function PeriodBriefPanel({ period, company, brief, failed, retry, compac
   );
 }
 
-function SignalCard({ signal, brief, compact }: {
+function SignalCard({ signal, brief }: {
   signal: BriefSignal;
   brief: PeriodBriefResponse;
-  compact?: boolean;
 }) {
   const bank = brief.bank || {};
   const promoted = signal.prominent_bank ? bank[signal.prominent_bank] : undefined;
-  const Heading = compact ? "h4" : "h2";
   return (
     <article className="executive-brief__signal" data-impact={signal.impact}>
       <div className="executive-brief__tags">
@@ -88,19 +79,19 @@ function SignalCard({ signal, brief, compact }: {
           Изменение с {fmtDate(signal.effective_date + "T00:00:00")}
         </span>}
       </div>
-      <Heading>{unent(signal.headline)}</Heading>
-      {!compact && signal.explanation && <p>{unent(signal.explanation)}</p>}
-      {signal.next_step && (compact || !brief.actions?.length) && <p className="executive-brief__step">
+      <h2>{unent(signal.headline)}</h2>
+      {signal.explanation && <p>{unent(signal.explanation)}</p>}
+      {signal.next_step && !brief.actions?.length && <p className="executive-brief__step">
         <b>{OWNER[signal.next_step.owner_role || ""] || "Что поручить"}</b> {unent(signal.next_step.text)}
       </p>}
-      {!compact && promoted && !brief.bank_view?.length && <BriefBankQuote report={promoted} />}
-      {!compact && <BriefDisclosure label="Подробнее и источники">
+      {promoted && !brief.bank_view?.length && <BriefBankQuote report={promoted} />}
+      <BriefDisclosure label="Подробнее и источники">
         {signal.evidence?.map((evidence) => <p key={evidence}>{unent(evidence)}</p>)}
         <BriefSources brief={brief} events={signal.events}
           bank={signal.bank.filter((ref) => ref !== signal.prominent_bank || Boolean(brief.bank_view?.length))}
           excerpts />
         {signal.limitations?.map((item) => <p key={item} className="small muted">{unent(item)}</p>)}
-      </BriefDisclosure>}
+      </BriefDisclosure>
     </article>
   );
 }

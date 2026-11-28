@@ -3,7 +3,7 @@ import React, { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Download, Radar, Sparkles } from "lucide-react";
 import { fetchCalendar } from "../api/calendar";
-import { WeeklyBriefCard } from "../features/home/WeeklyBriefCard";
+import { briefReportPath, briefStartPath, usePeriodBrief } from "../features/brief/usePeriodBrief";
 import { HomePriorities } from "../components/Widgets/HomePriorities";
 import { api } from "../api/client";
 import type { FeedResponse } from "../types/api";
@@ -35,6 +35,10 @@ export const HomePage: React.FC = () => {
         )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=false&weak_limit=100&warm_weekly=true`, { signal }
       ),
   });
+
+  const weeklyInput = { company_id: companyId, role, demo, period: "week" };
+  const { data: weeklyBrief } = usePeriodBrief(weeklyInput);
+  const weeklyReportPath = weeklyBrief?.id ? briefReportPath(weeklyBrief.id) : briefStartPath(weeklyInput);
 
   const { data: ctx } = useCompanyContext(companyId, role);
   const calendar = useQuery({
@@ -77,7 +81,8 @@ export const HomePage: React.FC = () => {
         calendar={calendar.data}
         calendarLoading={calendar.isPending}
         calendarFailed={calendar.isError && !calendar.data}
-        weeklyBrief={companyId ? <WeeklyBriefCard companyId={companyId} role={role} demo={demo} /> : undefined}
+        weeklyBrief={weeklyBrief}
+        weeklyReportPath={weeklyBrief?.empty ? undefined : weeklyReportPath}
       />
       <div className="actions actions--scroll">
         <a className="act" href="#/radar">

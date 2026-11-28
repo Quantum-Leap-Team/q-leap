@@ -1,12 +1,13 @@
-import type { ReactNode } from "react";
 import { ArrowRight, CalendarDays, ChevronRight, CircleAlert, TrendingUp } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import type { CalendarResponse, CompanyDetail, ScoredEventItem } from "../../types/api";
+import type { CalendarResponse, CompanyDetail, PeriodBriefResponse, ScoredEventItem } from "../../types/api";
 import { rateMeetingImpact } from "../../api/calendar";
 import { calHref, selectCalendarFocus } from "../../features/calendar/calendarDates";
 import { calItemKey, loadHiddenMap } from "../../features/calendar/hiddenCalendarItems";
 import { useAppStore } from "../../store/useAppStore";
-import { fmtDay, newsHeadline, unent, WEAK_RELEVANCE } from "../../utils/format";
+import { fmtDay, newsHeadline, OWNER, unent } from "../../utils/format";
+import { homeSummarySignals } from "../../features/home/homeSummarySignals";
+import type { HomeSummarySignal } from "../../features/home/homeSummarySignals";
 import styles from "./HomePriorities.module.css";
 
 interface Props {
@@ -20,7 +21,8 @@ interface Props {
   calendar?: CalendarResponse;
   calendarLoading: boolean;
   calendarFailed: boolean;
-  weeklyBrief?: ReactNode;
+  weeklyBrief?: PeriodBriefResponse;
+  weeklyReportPath?: string;
 }
 
 const NEXT_STEPS: Record<string, string> = {
@@ -36,38 +38,32 @@ const NEXT_STEPS: Record<string, string> = {
   consumer_demand: "Сверить динамику продаж по затронутым категориям.",
 };
 
-function distinctSignals(items: ScoredEventItem[]) {
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    const headline = newsHeadline(item).trim().toLocaleLowerCase("ru-RU").replace(/\s+/g, " ");
-    const key = JSON.stringify([headline, item.business_signal?.effective_date ?? null]);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-function SignalRow({ item }: { item: ScoredEventItem }) {
+function SignalRow({ row, featured = false }: { row: HomeSummarySignal; featured?: boolean }) {
+  const { item, brief, deadline } = row;
   const signal = item.business_signal;
   const reason = item.reasons?.find((reason) => reason.type === "factor" && reason.impact === item.impact)
     || item.reasons?.find((reason) => reason.type === "factor");
-  const process = signal?.process || reason?.label;
-  const date = signal?.effective_date;
+  const process = brief?.next_step ? undefined : signal?.process || reason?.label;
+  const date = deadline?.date || brief?.effective_date || signal?.effective_date;
   // The sanctions headline already offers the same action when there is no business signal.
-  const next = reason?.factor === "sanctions" && !item.ai_headline && !signal?.headline
-    ? undefined : NEXT_STEPS[reason?.factor || ""];
+  const next = brief?.next_step?.text ?? (
+    reason?.factor === "sanctions" && !item.ai_headline && !signal?.headline
+      ? undefined : NEXT_STEPS[reason?.factor || ""]
+  ) ?? (deadline ? "Проверить применимость требования." : undefined);
+  const owner = OWNER[brief?.next_step?.owner_role || ""];
   return (
     <li className={styles.signal}>
-      <Link className={styles.row} to={`/event/${encodeURIComponent(item.event.id)}`}>
+      <Link className={featured ? `${styles.row} ${styles.featured}` : styles.row}
+        to={deadline ? calHref(deadline) : `/event/${encodeURIComponent(item.event.id)}`}>
         <div className={styles.rowCopy}>
-          <strong className={styles.title}>{newsHeadline(item)}</strong>
+          <strong className={styles.title}>{unent(brief?.headline) || newsHeadline(item)}</strong>
           {(process || next) && <div className={styles.context}>
-            {process && <span className={styles.meta}>{unent(process)}</span>}
-            {next && <span className={styles.next}>{next}</span>}
+            {(owner || process) && <span className={styles.meta}>{owner || unent(process)}</span>}
+            {next && <span className={styles.next}>{unent(next)}</span>}
           </div>}
         </div>
         <div className={styles.rowEnd}>
-          {date && <time dateTime={date} className={styles.date}>{fmtDay(date)}</time>}
+          {date && <time dateTime={date} className={styles.date} aria-label={deadline ? `Ближайший срок, ${fmtDay(date)}` : undefined}>{fmtDay(date)}</time>}
           <ChevronRight size={16} aria-hidden="true" />
         </div>
       </Link>
@@ -75,18 +71,16 @@ function SignalRow({ item }: { item: ScoredEventItem }) {
   );
 }
 
-export function HomePriorities({ items, hasCompany, period, profileFlags, loading, failed, retry, calendar, calendarLoading, calendarFailed, weeklyBrief }: Props) {
+export function HomePriorities({ items, hasCompany, period, profileFlags, loading, failed, retry, calendar, calendarLoading, calendarFailed, weeklyBrief, weeklyReportPath }: Props) {
   const navigate = useNavigate();
   const companyId = useAppStore((s) => s.companyId);
   const setPeriod = useAppStore((s) => s.setPeriod);
   const setFilter = useAppStore((s) => s.setFilter);
-  const relevant = items.filter((item) => item.relevance >= WEAK_RELEVANCE);
-  const risks = distinctSignals(relevant.filter((item) => item.impact === "risk" || item.impact === "mixed"));
-  const opportunities = distinctSignals(relevant.filter((item) => item.impact === "opportunity"));
   const hiddenDates = new Set(loadHiddenMap()[companyId] || []);
   const visibleDates = calendar?.items.filter((item) => !hiddenDates.has(calItemKey(item))) || [];
   const nearest = calendar && (selectCalendarFocus(visibleDates, calendar.today).next
     || visibleDates.find((item) => item.kind === "cbr" && item.date >= calendar.today));
+  const { risks, opportunities, hasNearestInSummary } = homeSummarySignals(items, nearest, period === "week" ? weeklyBrief : undefined);
   const decisionLink = nearest ? calHref(nearest) || "/calendar" : "/calendar";
   const decisionSignal = nearest?.event_id ? items.find((item) => item.event.id === nearest.event_id) : undefined;
   const rateImpact = rateMeetingImpact(profileFlags);
@@ -107,7 +101,7 @@ export function HomePriorities({ items, hasCompany, period, profileFlags, loadin
     <section className={styles.overview} aria-label="Приоритеты компании">
       {!hasCompany ? <p className={styles.empty}>Выберите компанию.</p> : (
         <>
-          <section className={styles.decision} aria-labelledby="home-decision">
+          {!hasNearestInSummary && <section className={styles.decision} aria-labelledby="home-decision">
             <div className={styles.decisionCopy}>
               <h2 id="home-decision"><CalendarDays size={16} aria-hidden="true" /> {decisionLabel}</h2>
               {nearest ? (
@@ -124,30 +118,35 @@ export function HomePriorities({ items, hasCompany, period, profileFlags, loadin
                 <ArrowRight size={15} aria-hidden="true" />
               </Link>
             </div>
-          </section>
-          {weeklyBrief && <div className={styles.weeklyBrief}>{weeklyBrief}</div>}
-          <div className={styles.inbox}>
+          </section>}
+          <section className={styles.inbox} aria-labelledby="home-summary">
             <header className={styles.header}>
-              <h2>Что важно для компании</h2>
-              <div className={styles.period} role="group" aria-label="Период сигналов">
-                <button type="button" aria-pressed={period === "day"} onClick={() => setPeriod("day")}>День</button>
-                <button type="button" aria-pressed={period === "week"} onClick={() => setPeriod("week")}>Неделя</button>
+              <h2 id="home-summary">{period === "week" ? "Сводка за неделю" : "Сводка за день"}</h2>
+              <div className={styles.headerActions}>
+                <div className={styles.period} role="group" aria-label="Период сводки">
+                  <button type="button" aria-pressed={period === "day"} onClick={() => setPeriod("day")}>День</button>
+                  <button type="button" aria-pressed={period === "week"} onClick={() => setPeriod("week")}>Неделя</button>
+                </div>
+                {weeklyReportPath && <Link className={styles.reportLink} to={weeklyReportPath}>
+                  {period === "week" ? "Открыть отчёт" : "Отчёт за неделю"}
+                  <ArrowRight size={15} aria-hidden="true" />
+                </Link>}
               </div>
             </header>
             <section className={styles.group}>
               <h2><button type="button" onClick={() => openRadar("risk")}><CircleAlert className={styles.risk} size={17} aria-hidden="true" /> Риски <ArrowRight className={styles.groupArrow} size={15} aria-hidden="true" /></button></h2>
               {loading ? <p className={styles.empty} role="status">Загружаем…</p> : failed ? <p className={styles.empty}>Риски не загрузились.</p> : risks.length ? (
-                <ul>{risks.slice(0, 3).map((item) => <SignalRow key={item.event.id} item={item} />)}</ul>
+                <ul>{risks.map((row, index) => <SignalRow key={row.item.event.id} row={row} featured={index === 0} />)}</ul>
               ) : <p className={styles.empty}>Нет рисков за выбранный период.</p>}
             </section>
             <section className={styles.group}>
               <h2><button type="button" onClick={() => openRadar("opportunity")}><TrendingUp className={styles.opportunity} size={17} aria-hidden="true" /> Возможности <ArrowRight className={styles.groupArrow} size={15} aria-hidden="true" /></button></h2>
               {loading ? <p className={styles.empty} role="status">Загружаем…</p> : failed ? <p className={styles.empty}>Возможности не загрузились.</p> : opportunities.length ? (
-                <ul>{opportunities.slice(0, 2).map((item) => <SignalRow key={item.event.id} item={item} />)}</ul>
+                <ul>{opportunities.map((row) => <SignalRow key={row.item.event.id} row={row} featured={Boolean(row.deadline)} />)}</ul>
               ) : <p className={styles.empty}>Нет возможностей за выбранный период.</p>}
             </section>
             {failed && <button className="btn btn--small" type="button" onClick={retry}>Повторить загрузку</button>}
-          </div>
+          </section>
         </>
       )}
     </section>
