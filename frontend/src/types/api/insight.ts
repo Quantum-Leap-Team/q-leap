@@ -159,6 +159,21 @@ export interface BriefSignal {
   next_step?: { owner_role?: string; text: string } | null;
 }
 
+export interface BriefClaim {
+  text: string;
+  title?: string;
+  impact?: string;
+  severity?: string;
+  events?: string[];
+  bank?: string[];
+}
+
+export interface BriefAction extends BriefClaim {
+  owner_role?: string;
+  priority?: string;
+  effective_date?: string | null;
+}
+
 export interface PeriodBriefResponse {
   id?: string;
   company_id: string;
@@ -169,9 +184,19 @@ export interface PeriodBriefResponse {
   empty?: boolean;
   window: { from: string; to: string };
   executive?: { takeaway: string; signals: BriefSignal[] };
+  headline?: string;
+  overview?: string;
+  themes?: BriefClaim[];
+  risks?: BriefClaim[];
+  opportunities?: BriefClaim[];
+  actions?: BriefAction[];
+  bank_view?: BriefClaim[];
+  caveats?: string[];
+  counts?: { in_window?: number; considered?: number };
   events?: Record<string, {
     id: string;
     title: string;
+    summary?: string;
     source_tag?: string;
     published?: string;
     synthetic?: boolean;

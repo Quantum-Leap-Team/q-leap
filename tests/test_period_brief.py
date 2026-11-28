@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 import helpers
 
 from backend.src.agent import period_brief
-from backend.src.agent.brief_signals import legacy_summary
+from backend.src.agent.brief_signals import expand_saved_brief, legacy_summary
 from backend.src.api.routes.v2 import reports
 from backend.src.core.pdf_report import brief_pdf
 from backend.src.repositories.file_store import AtomicJsonStore
@@ -111,6 +111,28 @@ class PeriodBriefTests(unittest.TestCase):
         card = final["executive"]["signals"][0]
         self.assertEqual(card["prominent_bank"], "B1")
         self.assertEqual(list(period_brief.iter_briefs())[0]["id"], pending["id"])
+
+    def test_short_selection_retains_other_stories_and_actions_in_full_report(self):
+        model = Mock(available=True, json_call=Mock(return_value=({"signals": ["E1"]}, {})))
+        final = period_brief.build_period_brief("company", "cfo", "week", llm=model)
+        self.assertEqual(final["mode"], "llm")
+        self.assertEqual(len(final["executive"]["signals"]), 1)
+        self.assertEqual(len(final["themes"]), 2)
+        self.assertEqual(len(final["risks"]), 2)
+        self.assertEqual(len(final["actions"]), 2)
+        self.assertEqual(final["bank_view"][0]["bank"], ["B1"])
+        self.assertTrue(brief_pdf(final).startswith(b"%PDF-"))
+
+    def test_short_saved_report_expands_without_overwriting_existing_content(self):
+        original = self.build(Mock(available=False))
+        saved = {**original, "overview": original["headline"], "risks": [], "bank_view": [],
+                 "caveats": ["Архивное допущение"]}
+        expanded = expand_saved_brief(saved)
+        self.assertEqual(expanded["executive"], saved["executive"])
+        self.assertEqual(expanded["caveats"], ["Архивное допущение"])
+        self.assertNotEqual(expanded["overview"], saved["overview"])
+        self.assertEqual(expanded["risks"], original["risks"])
+        self.assertEqual(expanded["bank_view"], original["bank_view"])
 
     def test_deadline_publishes_rules_and_late_model_cannot_replace_them(self):
         release = threading.Event()

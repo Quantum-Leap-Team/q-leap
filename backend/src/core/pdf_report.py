@@ -236,7 +236,7 @@ def brief_pdf(d: dict) -> bytes:
         S[k] = {"title": b.get("title"), "date": b.get("date"), "source": "Аналитика Альфа-Банка"}
     w = d.get("window") or {}
     ref = lambda x: cites((x.get("events") or []) + (x.get("bank") or []))  # noqa: E731
-    if executive := d.get("executive"):
+    if (executive := d.get("executive")) and not any(d.get(section) for section in ("risks", "opportunities", "bank_view", "caveats")):
         story = [
             Paragraph("Короткая сводка", st["title"]),
             Paragraph(_p(f"{d.get('company_id', '')} · {str(d.get('period_label') or '')} · "
@@ -271,7 +271,9 @@ def brief_pdf(d: dict) -> bytes:
     story = [Paragraph(_p(d.get("headline")), st["title"]),
              Paragraph(_p(f"Сводка за период: {str(d.get('period_label') or '').lower()} · {d.get('company_id', '')} · "
                           f"{str(w.get('from', ''))[:16].replace('T', ' ')} — {str(w.get('to', ''))[:16].replace('T', ' ')}"), st["meta"]),
-             Paragraph(f"{_origin('ai')}{_p(d.get('overview'))}", st["body"])]
+             Paragraph(_p(d.get("overview")), st["body"])]
+    if d.get("mode") == "deterministic":
+        story.append(Paragraph("Сводка составлена на правилах", st["small"]))
     for t in d.get("themes") or []:
         imp = IMPACT.get(t.get("impact"), IMPACT["watch"])
         story.append(KeepTogether([Spacer(1, 4), _badges([(imp[0], imp[1], imp[2])]), Spacer(1, 3),

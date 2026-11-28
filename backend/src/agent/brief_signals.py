@@ -170,6 +170,52 @@ def executive_summary(cards: list[dict]) -> dict:
     return {"takeaway": f"{label} за период — {first['process']}.", "signals": visible}
 
 
+def report_sections(cards: list[dict], bank: dict) -> dict:
+    """Сохраняет все обоснованные сюжеты и поручения за короткой выжимкой."""
+    themes, risks, opportunities = [], [], []
+    actions: dict[tuple, dict] = {}
+    limits = []
+    related_reports = []
+    for index, card in enumerate(cards):
+        refs = {"events": card["events"], "bank": card["bank"]}
+        evidence = card.get("evidence") or []
+        text = " ".join([card["explanation"], *(fact.rstrip(".") + "." for fact in evidence)])
+        themes.append({"title": card["headline"], "impact": card["impact"], "text": text, **refs})
+        if card["impact"] in {"risk", "mixed", "opportunity"}:
+            entries = opportunities if card["impact"] == "opportunity" else risks
+            entries.append({"title": card["headline"], "text": card["explanation"], "impact": card["impact"], **refs})
+
+        if step := card.get("next_step"):
+            key = step.get("owner_role"), step["text"]
+            action = actions.setdefault(key, {
+                **step, "priority": "high" if index == 0 else "medium", "events": [],
+                "effective_date": card.get("effective_date"),
+            })
+            action["events"] = list(dict.fromkeys(action["events"] + card["events"]))
+        related_reports.extend(card["bank"])
+        limits.extend(card.get("limitations") or [])
+
+    references = dict.fromkeys(ref for ref in related_reports if ref in bank)
+    return {
+        "themes": themes, "risks": risks, "opportunities": opportunities, "actions": list(actions.values()),
+        "bank_view": [
+            {"text": bank[ref]["quote"], "bank": [ref]} for ref in references if bank[ref].get("quote")
+        ],
+        "caveats": list(dict.fromkeys(limits)),
+    }
+
+
+def expand_saved_brief(brief: dict) -> dict:
+    """Восстанавливает разделы коротких сохранённых сводок из уже записанных данных."""
+    cards = (brief.get("executive") or {}).get("signals") or []
+    if not cards or brief.get("headline") != brief.get("overview"):
+        return brief
+    sections = report_sections(cards, brief.get("bank") or {})
+    return {**brief, "overview": cards[0]["explanation"], **{
+        key: brief.get(key) or value for key, value in sections.items()
+    }}
+
+
 def legacy_summary(brief: dict) -> dict:
     """Сохраняет ссылки старых отчётов и оставляет один блок на сюжет."""
     events, bank = brief.get("events") or {}, brief.get("bank") or {}

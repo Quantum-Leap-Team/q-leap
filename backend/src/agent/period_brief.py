@@ -29,7 +29,7 @@ from ..core.taxonomy import FACTORS, ROLE_LENSES
 from ..core.text_utils import tidy_quote
 from ..repositories.file_store import AtomicJsonStore
 from . import feed_work
-from .brief_signals import EMPTY_MESSAGE, MAX_SIGNALS, build_signal, executive_summary
+from .brief_signals import EMPTY_MESSAGE, MAX_SIGNALS, build_signal, executive_summary, report_sections
 from .llm import AgentLLM, sanitize_external
 from .prompts import PERIOD_BRIEF_SYSTEM as SYSTEM, PERIOD_BRIEF_TASK as TASK
 
@@ -187,21 +187,20 @@ def _model_order(data, cards: list[dict], today: str) -> list[dict] | None:
     return [by_id[ref] for ref in ids]
 
 
-def _final_result(common: dict, cards: list[dict], mode: str, meta: dict) -> dict:
-    executive = executive_summary(cards)
-    # Поля старого контракта сохраняются для потребителей и открытых отчётов.
+def _final_result(common: dict, cards: list[dict], mode: str, meta: dict, *, preferred: list[dict] | None = None) -> dict:
+    executive = executive_summary(preferred or cards)
+    picked = {card["id"] for card in preferred or []}
+    ordered = [*(preferred or []), *(card for card in cards if card["id"] not in picked)]
+    first = ordered[0]
+    contrasting = next((card for card in ordered[1:] if
+                        card["impact"] in {"risk", "opportunity"} and card["impact"] != first["impact"]), None)
+    overview = first["explanation"].rstrip(".") + "."
+    if contrasting:
+        overview += " " + contrasting["headline"].rstrip(".") + "."
     return {
         **common, "executive": executive, "status": "final", "mode": mode,
-        "headline": executive["takeaway"], "overview": executive["takeaway"],
-        "themes": [
-            {"title": card["headline"], "impact": card["impact"], "text": card["explanation"],
-             "events": card["events"], "bank": card["bank"]} for card in executive["signals"]
-        ],
-        "risks": [], "opportunities": [], "bank_view": [], "caveats": [],
-        "actions": [
-            {**card["next_step"], "events": card["events"]}
-            for card in executive["signals"] if card["next_step"]
-        ],
+        "headline": executive["takeaway"], "overview": overview,
+        **report_sections(ordered, common["bank"]),
         "usage": {
             "model": meta.get("model"), "cost_rub": meta.get("cost_rub_est", 0.0),
             "cached": meta.get("cached", False), "elapsed_sec": meta.get("elapsed_sec", 0.0),
@@ -347,7 +346,7 @@ def build_period_brief(
             data, meta = llm.json_call("period_brief", _prompt(role, period, cards), SYSTEM,
                                        fast=True, max_tokens=160, temperature=0.0)
             ordered = _model_order(data, cards, today.isoformat())
-            result = _final_result(common, ordered or cards, "llm" if ordered else "deterministic", meta)
+            result = _final_result(common, cards, "llm" if ordered else "deterministic", meta, preferred=ordered)
             _finish(bid, result if time.time() < deadline_at else fallback, key)
         except Exception:
             logger.exception("Фоновый синтез сводки %s не удался", bid)

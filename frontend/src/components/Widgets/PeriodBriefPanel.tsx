@@ -1,9 +1,10 @@
 import { useId } from "react";
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import type { BriefSignal, PeriodBriefResponse } from "../../types/api";
-import { BRIEF_LABEL, fmtDate, OWNER, safeUrl, unent } from "../../utils/format";
+import { BRIEF_LABEL, fmtDate, OWNER, unent } from "../../utils/format";
 import { ImpactTag } from "./Badges";
+import { FullBriefContent } from "../../features/brief/FullBriefContent";
+import { BriefBankQuote, BriefSources } from "../../features/brief/BriefSources";
 import "../../features/brief/brief.css";
 
 interface PeriodBriefPanelProps {
@@ -23,6 +24,10 @@ export function PeriodBriefPanel({ period, company, brief, failed, retry, compac
   const ready = brief?.status !== "draft" ? brief?.executive : undefined;
   const title = period && BRIEF_LABEL[period] ? `Сводка за ${BRIEF_LABEL[period]}` : "Сводка";
   const Heading = compact ? "h3" : "h1";
+  const signals = ready?.signals.slice(0, 3) || [];
+  const cards = brief && signals.length > 0 && <div className="executive-brief__signals">
+    {signals.map((signal) => <SignalCard key={signal.id} signal={signal} brief={brief} compact={compact} />)}
+  </div>;
   return (
     <section className={`panel executive-brief${compact ? " executive-brief--compact" : ""}`}
       aria-labelledby={headingId}>
@@ -37,10 +42,10 @@ export function PeriodBriefPanel({ period, company, brief, failed, retry, compac
       </header>
       {ready && brief ? (
         <>
-          <p className="executive-brief__takeaway">{ready.signals.length ? unent(ready.takeaway) : NO_SIGNALS}</p>
-          {ready.signals.length > 0 && <div className="executive-brief__signals">
-            {ready.signals.slice(0, 3).map((signal) => <SignalCard key={signal.id} signal={signal} brief={brief} compact={compact} />)}
-          </div>}
+          {!compact && !brief.empty ? <FullBriefContent brief={brief} signals={cards} /> : <>
+            <p className="executive-brief__takeaway">{signals.length ? unent(ready.takeaway) : NO_SIGNALS}</p>
+            {cards}
+          </>}
           {!brief?.empty && brief?.mode === "deterministic" && <p className="small muted">Сводка составлена на правилах</p>}
         </>
       ) : failed ? (
@@ -78,47 +83,23 @@ function SignalCard({ signal, brief, compact }: {
       <div className="executive-brief__tags">
         <ImpactTag impact={signal.impact} />
         {signal.effective_date && <span className="small muted">
-          Срок {fmtDate(signal.effective_date + "T00:00:00")}
+          Изменение с {fmtDate(signal.effective_date + "T00:00:00")}
         </span>}
       </div>
       <Heading>{unent(signal.headline)}</Heading>
       {signal.explanation && <p>{unent(signal.explanation)}</p>}
-      {signal.next_step && <p className="executive-brief__step">
+      {signal.next_step && (compact || !brief.actions?.length) && <p className="executive-brief__step">
         <b>{OWNER[signal.next_step.owner_role || ""] || "Что поручить"}</b> {unent(signal.next_step.text)}
       </p>}
-      {promoted && <BankView report={promoted} />}
+      {promoted && (compact || !brief.bank_view?.length) && <BriefBankQuote report={promoted} />}
       <details className="executive-brief__sources">
         <summary>Подробнее и источники</summary>
         {signal.evidence?.map((evidence) => <p key={evidence}>{unent(evidence)}</p>)}
-        <ul>
-          {signal.events.map((ref) => {
-            const event = brief.events?.[ref];
-            if (!event) return null;
-            const url = safeUrl(event.link);
-            return <li key={ref}>
-              <Link to={`/event/${encodeURIComponent(event.id)}`}>{unent(event.title)}</Link>
-              <div className="small muted">
-                {[event.source_tag, fmtDate(event.published), event.synthetic ? "Демо" : ""].filter(Boolean).join(" · ")}
-                {event.link && url !== "#" && <> · <a href={url} target="_blank" rel="noreferrer">Первоисточник</a></>}
-              </div>
-            </li>;
-          })}
-        </ul>
-        {signal.bank.filter((ref) => ref !== signal.prominent_bank && bank[ref]).map((ref) => <BankView key={ref} report={bank[ref]} />)}
+        <BriefSources brief={brief} events={signal.events}
+          bank={signal.bank.filter((ref) => ref !== signal.prominent_bank || (!compact && Boolean(brief.bank_view?.length)))}
+          excerpts={!compact} />
         {signal.limitations?.map((item) => <p key={item} className="small muted">{unent(item)}</p>)}
       </details>
     </article>
-  );
-}
-
-function BankView({ report }: { report: NonNullable<PeriodBriefResponse["bank"]>[string] }) {
-  return (
-    <aside className="executive-brief__bank">
-      <b>Позиция Альфа-Банка</b>
-      <p>{unent(report.quote)}</p>
-      <small className="muted">
-        {unent(report.title)} · {fmtDate(report.date)}{report.stale && " · архивный прогноз"}
-      </small>
-    </aside>
   );
 }
