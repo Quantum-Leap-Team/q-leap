@@ -1,9 +1,12 @@
-import { Mail } from "lucide-react";
+import { Mail, X } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { track } from "../../../api/client";
 import { daysTo, fmtDateTime, plural, short } from "../../../utils/format";
 import { useAppStore } from "../../../store/useAppStore";
 
-export function NotificationsDrawer() {
+// Компактный тёмный поповер уведомлений: ~треть экрана внизу справа,
+// без модального фона — ленту под ним можно листать и кликать как обычно.
+export function NotificationsPopover() {
   const deliveryPrefs = useAppStore((state) => state.deliveryPrefs);
   const openDrawer = useAppStore((state) => state.openDrawer);
   const showToast = useAppStore((state) => state.showToast);
@@ -12,6 +15,42 @@ export function NotificationsDrawer() {
   const tasks = useAppStore((state) => state.tasks);
   const pendingInsights = useAppStore((state) => state.pendingInsights);
   const closeDrawer = useAppStore((state) => state.closeDrawer);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  // Привязка к колокольчику: поповер «падает» из кнопки, как AI-тултип
+  useEffect(() => {
+    const align = () => {
+      const el = popRef.current;
+      const bell = document.getElementById("bellBtn");
+      if (!el) return;
+      if (bell) {
+        const r = bell.getBoundingClientRect();
+        el.style.top = `${Math.round(r.bottom + 6)}px`;
+        // левый край панели — у левого края колокольчика, раскрывается вправо
+        const w = el.offsetWidth;
+        el.style.left = `${Math.max(
+          8,
+          Math.min(Math.round(r.left), Math.round(window.innerWidth - w - 8))
+        )}px`;
+        el.style.bottom = "auto";
+        el.style.right = "auto";
+      }
+    };
+    align();
+    window.addEventListener("resize", align);
+    return () => window.removeEventListener("resize", align);
+  }, []);
+
+  // Клик мимо поповера (и мимо колокольчика) закрывает его
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (popRef.current?.contains(t) || t.closest("#bellBtn")) return;
+      closeDrawer();
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [closeDrawer]);
 
   const pendingList = Object.values(pendingInsights);
   const perm = "Notification" in window ? Notification.permission : "unsupported";
@@ -21,40 +60,43 @@ export function NotificationsDrawer() {
   const delivActive = deliveryPrefs.telegramEnabled || deliveryPrefs.emailEnabled;
 
   return (
-    <div>
-      <div className="small muted">Альфа-Бизнес</div>
-      <h2 id="drawerTitle">Уведомления</h2>
-      <div className="deliv__banner">
-        <div>
-          <b>Telegram и почта (демо)</b>
-          <div className="small muted">
-            {delivActive
-              ? `Утренняя сводка в ${deliveryPrefs.briefTime}${
-                  deliveryPrefs.telegramEnabled
-                    ? `, Telegram ${deliveryPrefs.telegramHandle}`
-                    : ""
-                }`
-              : "Настройте утренний брифинг и срочные риски"}
-          </div>
-        </div>
+    <div className="notes-pop" ref={popRef} role="dialog" aria-label="Уведомления">
+      <div className="notes-pop__head">
+        <b>Уведомления</b>
         <button
-          className="btn btn--ghost btn--small"
+          className="notes-pop__close"
           type="button"
-          onClick={() =>
-            openDrawer({
-              kind: "delivery",
-              title: "Telegram и почта",
-            })
-          }
+          aria-label="Закрыть"
+          onClick={closeDrawer}
         >
-          <Mail size={14} aria-hidden="true" />
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="notes-pop__row">
+        <span className="notes-pop__row-text">
+          {delivActive
+            ? `Утренняя сводка в ${deliveryPrefs.briefTime}${
+                deliveryPrefs.telegramEnabled
+                  ? ` · Telegram ${deliveryPrefs.telegramHandle}`
+                  : ""
+              }`
+            : "Утренний брифинг и срочные риски — Telegram и почта"}
+        </span>
+        <button
+          className="btn btn--text small notes-pop__link"
+          type="button"
+          onClick={() => openDrawer({ kind: "delivery", title: "Telegram и почта" })}
+        >
+          <Mail size={13} aria-hidden="true" />
           <span>Настроить</span>
         </button>
       </div>
+
       {perm === "default" && (
-        <p>
+        <div className="notes-pop__row">
           <button
-            className="btn btn--ghost btn--small"
+            className="btn btn--text small notes-pop__link"
             type="button"
             onClick={async () => {
               const r = await Notification.requestPermission();
@@ -67,44 +109,24 @@ export function NotificationsDrawer() {
             }}
           >
             🔔 Включить уведомления в браузере
-          </button>{" "}
-          <span className="small muted">о готовых отчётах и новых сильных рисках</span>
-        </p>
-      )}
-      {perm === "granted" && (
-        <p className="small muted">
-          Уведомления в браузере включены: придут, когда вкладка в фоне.{" "}
-          <button
-            className="btn btn--text small"
-            type="button"
-            onClick={() => {
-              try {
-                new Notification("Бизнес-радар", {
-                  body: "Тестовое уведомление: всё работает",
-                });
-              } catch {
-                showToast("Браузер не показал уведомление", true);
-              }
-            }}
-          >
-            Отправить тестовое
           </button>
-        </p>
+        </div>
       )}
 
       {pendingList.length > 0 && (
-        <div className="banner">
+        <div className="notes-pop__row notes-pop__pending">
           <span className="spinner" />
-          <div>
-            AI готовит {pendingList.length > 1 ? `отчёты: ${pendingList.length}` : "разбор"}
-            . Можно продолжать работу: сообщим, когда будет готово.
-          </div>
+          <span>
+            AI готовит{" "}
+            {pendingList.length > 1 ? `отчёты: ${pendingList.length}` : "разбор"} —
+            можно листать ленту
+          </span>
         </div>
       )}
 
       {due.length > 0 && (
         <>
-          <div className="panel__title">Сроки по моим действиям</div>
+          <div className="notes-pop__label">Сроки по моим действиям</div>
           <ul className="notes">
             {due.map((x) => {
               const n = daysTo(x.due);
@@ -118,7 +140,7 @@ export function NotificationsDrawer() {
                         {short(x.text, 100)}
                       </a>
                     </div>
-                    <div className={`small ${isLate ? "bad" : "muted"}`}>
+                    <div className="small notes-pop__muted">
                       {n < 0
                         ? `срок прошёл ${-n} ${plural(-n, "день", "дня", "дней")} назад`
                         : n === 0
@@ -131,44 +153,45 @@ export function NotificationsDrawer() {
               );
             })}
           </ul>
-          <div className="panel__title">Уведомления</div>
         </>
       )}
 
+      <div className="notes-pop__label">
+        <span>Уведомления</span>
+        {notes.length > 0 && (
+          <button
+            className="btn btn--text small notes-pop__link"
+            type="button"
+            onClick={() => {
+              clearNotes();
+              showToast("Уведомления очищены");
+            }}
+          >
+            Очистить
+          </button>
+        )}
+      </div>
+
       {notes.length > 0 ? (
-        <>
-          <p className="notes-clear">
-            <button
-              className="btn btn--text small"
-              type="button"
-              onClick={() => {
-                clearNotes();
-                showToast("Уведомления очищены");
-              }}
-            >
-              Очистить уведомления
-            </button>
-          </p>
-          <ul className="notes">
-            {notes.map((x, i) => (
-              <li key={i} className={x.unread ? "is-new" : ""}>
-                <span className="notes__dot" />
-                <div>
-                  <div className="notes__t">
-                    <a href={x.href} onClick={closeDrawer}>
-                      {x.title}
-                    </a>
-                  </div>
-                  <div className="small muted">{fmtDateTime(x.t)}</div>
+        <ul className="notes">
+          {notes.map((x, i) => (
+            <li key={i} className={x.unread ? "is-new" : ""}>
+              <span className="notes__dot" />
+              <div>
+                <div className="notes__t">
+                  <a href={x.href} onClick={closeDrawer}>
+                    {x.title}
+                  </a>
                 </div>
-              </li>
-            ))}
-          </ul>
-        </>
+                <div className="small notes-pop__muted">{fmtDateTime(x.t)}</div>
+              </div>
+            </li>
+          ))}
+        </ul>
       ) : (
-        <p className="muted">
-          Пока ничего нет. Когда AI закончит разбор или сводку в фоне, уведомление появится
-          здесь.
+        <p className="small notes-pop__muted">
+          Пока ничего нет — когда AI закончит разбор или сводку в фоне,
+          уведомление появится здесь.
         </p>
       )}
     </div>
