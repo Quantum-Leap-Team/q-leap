@@ -29,10 +29,6 @@
 .item:hover {
   box-shadow: var(--shadow-hover);
   border-color: var(--line-strong);
-  transform: translateY(-1px);
-  /* transform создаёт стекинг-контекст: без явного z-index тултипы
-     (например, подсказка значка AI) прячутся за соседними карточками
-     и за sticky-панелью .widgets */
   z-index: 96;
 }
 
@@ -432,7 +428,7 @@ h3.col-title {
   gap: var(--sp-3);
   margin-top: var(--sp-3);
   padding: var(--sp-3) var(--sp-4);
-  background: linear-gradient(90deg, var(--red-tint), var(--bg));
+  background: var(--red-tint);
   border: 1px solid color-mix(in srgb, var(--red) 22%, transparent);
   border-radius: var(--r-md);
 }

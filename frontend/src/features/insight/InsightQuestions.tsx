@@ -56,25 +56,6 @@ export function InsightQuestions({
         </button>
       </div>
 
-      <div className="ins-qa-chips">
-        {[
-          "Объясни проще в 3 пунктах",
-          "Что это значит для собственника?",
-          "Какие контрагенты затронуты?",
-          "Какой прогноз у Альфа-Банка?",
-        ].map((prompt) => (
-          <button
-            key={prompt}
-            type="button"
-            className="ins-ask-chip"
-            disabled={qaBusy}
-            onClick={() => handleAskInline(prompt)}
-          >
-            {prompt}
-          </button>
-        ))}
-      </div>
-
       {qaItems.length > 0 && (
         <div className="ins-qa-log" aria-live="polite">
           {qaItems.map((entry) => (

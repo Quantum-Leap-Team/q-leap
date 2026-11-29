@@ -8,7 +8,6 @@ import {
   FolderOpen,
   FolderPlus,
   MessageSquare,
-  MoreHorizontal,
   Pencil,
   Plus,
   Search,
@@ -151,7 +150,7 @@ export function ChatLibrary({
                   setMenuThreadId(menuOpen ? null : t.id);
                 }}
               >
-                <MoreHorizontal size={15} aria-hidden="true" />
+                <ChevronDown size={15} aria-hidden="true" />
               </button>
 
               {menuOpen && (

@@ -4,64 +4,58 @@ import { useAppStore } from "../../store/useAppStore";
 // ---------------------------------------------------------------- Service Tour Overlay
 const TOUR_STEPS = [
   {
-    hash: "#/home",
+    hash: "#/radar",
     sel: '.side-nav [data-route="radar"]',
-    t: "Точка входа",
-    x: "Бизнес-радар — пункт меню интернет-банка Альфа-Бизнес с пометкой «Новое» и числом важных событий.",
-  },
-  {
-    hash: "#/home",
-    sel: ".hero",
-    t: "Главная",
-    x: "Выручка компании и группы, что требует внимания и промо радара.",
+    t: "Бизнес-радар",
+    x: "Главный экран мониторинга: важные события, риски и возможности под профиль вашей компании.",
   },
   {
     hash: "#/radar",
-    sel: "#strip",
-    t: "Ваши компании",
-    x: "Пользователь — физлицо с доступом к нескольким компаниям. Переключение в один клик, у каждой — уровень риска.",
+    sel: "#companyToggle",
+    t: "Переключение компаний",
+    x: "Переключайтесь между компаниями в один клик. Для собственника доступен сводный режим холдинга.",
   },
   {
     hash: "#/radar",
-    sel: ".hero .todo",
-    t: "Требует внимания",
-    x: "Только сильные события (значимость от 60): по замерам 1–4 риска в неделю на компанию.",
+    sel: "#radar-priorities",
+    t: "Главное за период",
+    x: "Сводка ключевых рисков, возможностей, кнопка готовой сводки и ближайшее важное событие из календаря.",
+  },
+  {
+    hash: "#/radar",
+    sel: ".radar-bar",
+    t: "Поиск и фильтры",
+    x: "Отбирайте события по ключевым словам, категории (риски, возможности, избранное) и периоду.",
   },
   {
     hash: "#/radar",
     sel: ".feed .item",
-    t: "Почему это про вас",
-    x: "Оценка связи с компанией, тип источника и объяснение: какой фактор и через какой признак компании. «×» — не про мой бизнес: похожие опустятся ниже.",
-  },
-  {
-    hash: "#/radar",
-    sel: ".gauge",
-    t: "Индикатор риска",
-    x: "Накопленный риск за период относительно крупных компаний. Кнопка «i» объясняет расчёт.",
-  },
-  {
-    hash: "#/radar",
-    sel: "#briefBtn",
-    t: "Сводка за период",
-    x: "Черновик за секунду, AI-синтез с позицией банка — в фоне. Можно скачать PDF.",
-  },
-  {
-    hash: "#/portfolio",
-    sel: ".hits",
-    t: "Все компании",
-    x: "Одно событие — один раз, с влиянием на каждую компанию группы.",
+    t: "Карточка события",
+    x: "Сразу видна суть влияния на бизнес. Можно добавить в избранное, уточнить у AI или открыть полный разбор.",
   },
   {
     hash: "#/actions",
     sel: ".kanban, .state",
     t: "Мои действия",
-    x: "Сроки, поручения ролям, перетаскивание, все сроки в календарь одним кликом, отчёт для руководителя и статусы обращений в банк.",
+    x: "Поручения из разборов с исполнителями и сроками, перетаскивание по статусам и обращения в банк.",
+  },
+  {
+    hash: "#/calendar",
+    sel: ".cal-toolbar, .cal-page",
+    t: "Деловой календарь",
+    x: "Сроки вступления законов в силу, заседания ЦБ и дедлайны задач. Можно выгрузить в .ics.",
+  },
+  {
+    hash: "#/history",
+    sel: ".radar-bar, .hist",
+    t: "История отчётов",
+    x: "Все разборы новостей и сводки за период сохраняются автоматически — любой отчёт можно открыть снова или скачать в PDF.",
   },
   {
     hash: null,
     sel: "#fab",
     t: "AI-ассистент",
-    x: "Вопросы о компании со ссылками на источники; история — в разделе «Чаты».",
+    x: "Задавайте любые вопросы по компании и новостям со ссылками на источники; история — в разделе «Чаты».",
   },
 ];
 
@@ -93,25 +87,38 @@ export const ServiceTourOverlay: React.FC = () => {
       window.location.hash = st.hash;
     }
     let cancelled = false;
+    let activeEl: Element | null = null;
+    const syncRect = () => {
+      if (!activeEl || cancelled) return;
+      const r = activeEl.getBoundingClientRect();
+      setRect({
+        left: r.left,
+        top: r.top,
+        width: r.width,
+        height: r.height,
+      });
+    };
     const locate = async () => {
+      if (st.hash) {
+        await new Promise((r) => setTimeout(r, 80));
+      }
       let el: Element | null = null;
       for (let k = 0; k < 25; k++) {
-        el = document.querySelector(st.sel);
-        if (el) break;
-        await new Promise((r) => setTimeout(r, 150));
+        const candidate = document.querySelector(st.sel);
+        if (candidate) {
+          const cr = candidate.getBoundingClientRect();
+          if (cr.width > 0 && cr.height > 0) {
+            el = candidate;
+            break;
+          }
+        }
+        await new Promise((r) => setTimeout(r, 120));
       }
       if (cancelled) return;
       if (el) {
-        el.scrollIntoView({ block: "center", behavior: "smooth" });
-        await new Promise((r) => setTimeout(r, 250));
-        if (cancelled) return;
-        const r = el.getBoundingClientRect();
-        setRect({
-          left: r.left,
-          top: r.top,
-          width: r.width,
-          height: r.height,
-        });
+        activeEl = el;
+        el.scrollIntoView({ block: "center", behavior: "auto" });
+        requestAnimationFrame(syncRect);
       } else {
         setRect({
           left: window.innerWidth / 2 - 100,
@@ -122,8 +129,12 @@ export const ServiceTourOverlay: React.FC = () => {
       }
     };
     locate();
+    window.addEventListener("scroll", syncRect, true);
+    window.addEventListener("resize", syncRect);
     return () => {
       cancelled = true;
+      window.removeEventListener("scroll", syncRect, true);
+      window.removeEventListener("resize", syncRect);
     };
   }, [tourActive, tourStep, stopTour]);
 

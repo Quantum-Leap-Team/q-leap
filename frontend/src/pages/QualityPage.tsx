@@ -1,3 +1,5 @@
+import { DataTable } from "../components/ui/DataTable";
+import { PageHeader } from "../components/ui/PageHeader";
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -131,15 +133,13 @@ export const QualityPage: React.FC = () => {
 
   return (
     <div>
-      <div className="page-head">
-        <div>
-          <h1>Качество и бюджет</h1>
-          <p>
+      <PageHeader
+        title="Качество и бюджет"
+        description={<>
             Бюджет моделей, метрики контента, персонализации и AI-компонентов,
             обратная связь пользователей, инструменты агента и журнал обращений.
-          </p>
-        </div>
-      </div>
+          </>}
+      />
 
       {llm && (
         <div className="panel budget">
@@ -279,7 +279,7 @@ export const QualityPage: React.FC = () => {
             <b>{pct(m.blind_eval.agreement.binary_relevant)}</b> (Cohen&apos;s κ
             = <b>{m.blind_eval.agreement.cohens_kappa_binary ?? "—"}</b>).
           </p>
-          <table className="t">
+          <DataTable>
             <thead>
               <tr>
                 <th>Метод ранжирования</th>
@@ -306,14 +306,14 @@ export const QualityPage: React.FC = () => {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       )}
 
       {prov && (
         <div className="panel" style={{ marginTop: 16 }}>
           <div className="panel__title">Откуда модель и как она проверена</div>
-          <table className="t">
+          <DataTable>
             <thead>
               <tr>
                 <th>Что</th>
@@ -348,7 +348,7 @@ export const QualityPage: React.FC = () => {
                 </td>
               </tr>
             </tbody>
-          </table>
+          </DataTable>
         </div>
       )}
 
@@ -361,7 +361,7 @@ export const QualityPage: React.FC = () => {
               {plural(m.judges.insights, "разбор", "разбора", "разборов")},{" "}
               {m.judges.generated_at}, {m.judges.cost_rub} ₽. Оценки 1–5.
             </p>
-            <table className="t">
+            <DataTable>
               <thead>
                 <tr>
                   <th>Ось</th>
@@ -380,7 +380,7 @@ export const QualityPage: React.FC = () => {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
             {m.judges.issues?.length > 0 && (
               <details className="fold">
                 <summary>Замечания судей</summary>
@@ -405,7 +405,7 @@ export const QualityPage: React.FC = () => {
       <div className="panel" style={{ marginTop: 16 }}>
         <div className="panel__title">Замечания критика</div>
         {Object.keys(m.content_quality?.critic_issues || {}).length > 0 ? (
-          <table className="t">
+          <DataTable>
             <thead>
               <tr>
                 <th>Код</th>
@@ -420,7 +420,7 @@ export const QualityPage: React.FC = () => {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         ) : (
           <p className="muted small">Замечаний нет.</p>
         )}
@@ -431,7 +431,7 @@ export const QualityPage: React.FC = () => {
           Аналитика Альфа-Банка в базе знаний
         </div>
         <p className="small muted">Режим поиска: {reports.mode}</p>
-        <table className="t">
+        <DataTable>
           <thead>
             <tr>
               <th>Отчёт</th>
@@ -458,13 +458,13 @@ export const QualityPage: React.FC = () => {
               </tr>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       </div>
 
       <div className="panel" style={{ marginTop: 16 }}>
         <div className="panel__title">Инструменты агента</div>
         <p className="small muted">{tools.policy}</p>
-        <table className="t">
+        <DataTable>
           <thead>
             <tr>
               <th>Инструмент</th>
@@ -481,12 +481,12 @@ export const QualityPage: React.FC = () => {
               </tr>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       </div>
 
       <div className="panel" style={{ marginTop: 16 }}>
         <div className="panel__title">Журнал обращений к инструментам</div>
-        <table className="t">
+        <DataTable>
           <thead>
             <tr>
               <th>Время</th>
@@ -519,7 +519,7 @@ export const QualityPage: React.FC = () => {
               </tr>
             )}
           </tbody>
-        </table>
+        </DataTable>
       </div>
 
       {p && (

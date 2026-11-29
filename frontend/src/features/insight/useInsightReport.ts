@@ -39,7 +39,7 @@ export function useInsightReport(
   const current = report?.company_id === reportCompany
     && (mode === "event" ? report.event_id === id && report.role === role : report.id === id)
     ? report : null;
-  const isComposing = loading || Boolean(report && !current);
+  const isComposing = loading || Boolean(report && !current) || current?.status === "draft";
 
   // Живая смена этапов мышления и таймер секунд, пока готовится финальный AI-разбор
   useEffect(() => {

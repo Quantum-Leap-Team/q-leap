@@ -3,7 +3,6 @@ import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search } from "lucide-react";
 import { api } from "../api/client";
 import type {
   EventCard,
@@ -18,16 +17,18 @@ import {
   WEAK_RELEVANCE,
 } from "../utils/format";
 import { useAppStore } from "../store/useAppStore";
-import { RiskGauge } from "../components/Widgets/RiskGauge";
 import { BankStoriesWidget } from "../components/Widgets/BankStoriesWidget";
+import { RiskGauge } from "../components/Widgets/RiskGauge";
+import { companyInfoDrawerState } from "../features/radar/companyInfoDrawerState";
 import { RadarOptions } from "../features/radar/RadarOptions";
-import { RadarSummary } from "../features/radar/RadarSummary";
+import { fetchCalendar } from "../api/calendar";
+import { HomePriorities } from "../components/Widgets/HomePriorities";
+import { briefStartPath } from "../features/brief/usePeriodBrief";
+import styles from "./RadarPage.module.css";
 import { EvaluateNewsForm } from "../features/radar/EvaluateNewsForm";
 import { RadarFilters } from "../features/radar/RadarFilters";
-import { RadarWeakFeed } from "../features/radar/RadarWeakFeed";
 import { RadarPreview } from "../features/radar/RadarPreview";
 import { RadarEventCard } from "../features/radar/RadarEventCard";
-import { RadarSetup } from "../features/radar/RadarSetup";
 
 export const RadarPage: React.FC = () => {
   const navigate = useNavigate();
@@ -78,8 +79,6 @@ export const RadarPage: React.FC = () => {
   const [ownSubmitting, setOwnSubmitting] = useState(false);
   const [ownResult, setOwnResult] = useState("");
   const [refreshingNews, setRefreshingNews] = useState(false);
-  const [includeWeak, setIncludeWeak] = useState(false);
-  const [weakShown, setWeakShown] = useState(20);
 
   useEffect(() => {
     if (!requestedEvent) return;
@@ -94,8 +93,6 @@ export const RadarPage: React.FC = () => {
   const splitRef = useRef<HTMLDivElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
-  const weakSectionRef = useRef<HTMLDivElement | null>(null);
-  const wasWeakOpen = useRef(false);
 
   useEffect(() => {
     if (!moreMenuOpen) return;
@@ -149,7 +146,7 @@ export const RadarPage: React.FC = () => {
   }, [previewEventId, setPreviewEventId]);
 
   const { data: feed, isLoading: feedLoading } = useQuery<FeedResponse>({
-    queryKey: ["feed", companyId, role, demo, period, includeWeak],
+    queryKey: ["feed", companyId, role, demo, period],
     enabled: Boolean(companyId),
     // LLM-заголовки догенерируются в фоне: добираем ленту, когда они готовы
     refetchInterval: (query) =>
@@ -158,11 +155,16 @@ export const RadarPage: React.FC = () => {
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100`, { signal }
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}`, { signal }
       ),
   });
 
   const { data: ctx, isLoading: ctxLoading } = useCompanyContext(companyId, role);
+  const calendar = useQuery({
+    queryKey: ["calendar-widget", companyId, demo],
+    enabled: Boolean(companyId),
+    queryFn: () => fetchCalendar(companyId, 90, demo),
+  });
 
   useEffect(() => {
     if (feed) {
@@ -190,25 +192,6 @@ export const RadarPage: React.FC = () => {
     }
   }, [feed, status, companyId, period, role, applyHidden]);
 
-  // Смена периода/компании или повторное включение фона — секция слабых с нуля
-  useEffect(() => {
-    setWeakShown(20);
-  }, [period, companyId, includeWeak]);
-
-  // Плавный переход к секции слабого фона после включения «Показать отсеянные»:
-  // срабатывает, когда данные с include_weak уже пришли и секция смонтирована
-  useEffect(() => {
-    if (includeWeak && !wasWeakOpen.current && weakSectionRef.current) {
-      wasWeakOpen.current = true;
-      weakSectionRef.current.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
-    } else if (!includeWeak) {
-      wasWeakOpen.current = false;
-    }
-  }, [includeWeak, feed]);
-
   if (feedLoading || ctxLoading || !feed || !ctx) {
     return (
       <div>
@@ -223,28 +206,13 @@ export const RadarPage: React.FC = () => {
   const c = ctx.company;
   // Re-evaluate when hiddenRevision changes
   void hiddenRevision;
-  // Основная лента — только значимые события (>= WEAK_RELEVANCE): счётчики, hero
-  // и категории не «разбавляются» слабым фоном. Слабые события (< 20/100) при
-  // includeWeak сервер возвращает отдельным списком weak_items (weak_limit не
-  // делит лимит основной ленты) — поэтому кнопка «Показать отсеянные» даёт видимый
-  // эффект даже когда значимых событий больше лимита выдачи.
   const all = applyHidden(feed.items, companyId);
-  const weakItems = includeWeak
-    ? applyHidden(feed.weak_items || [], companyId)
-    : [];
-  const weakFilteredCount =
-    feed.selection?.filtered_weak ?? feed.summary?.weak ?? 0;
-  const weakTotal =
-    feed.selection?.weak_total ?? feed.selection?.filtered_weak ?? 0;
-  const weakReturned =
-    feed.selection?.weak_returned ?? (includeWeak ? weakItems.length : 0);
-  const lead = all.find((item) => !item._lowered && item.risk_explanation?.severity === "high") ?? all[0];
   const asOf = status?.news_as_of;
   const lastAt = status?.news_refresh?.last_at;
   const hiddenCount = Object.keys(getHidden(companyId).events).length;
 
-  const { isNew, categories, q, filteredItems, shownItems, weakFilteredItems, weakShownItems, previewItem } =
-    getRadarFeedView({ all, weakItems, savedEvents, seenPrev, filter, search, shown, weakShown, previewEventId });
+  const { isNew, categories, q, filteredItems, shownItems, previewItem } =
+    getRadarFeedView({ all, savedEvents, seenPrev, filter, search, shown, previewEventId });
 
   const handleRefreshNews = async () => {
     setRefreshingNews(true);
@@ -322,27 +290,28 @@ export const RadarPage: React.FC = () => {
 
   return (
     <div>
-      {asOf && (
-        <div className="note" role="status">
-          Нет связи с источниками новостей — показан собранный архив на{" "}
-          {fmtDate(asOf)}. Периоды «час / сутки / неделя / месяц» отсчитываются
-          от этой даты.
+      <HomePriorities
+        items={all}
+        period={period}
+        company={c}
+        onOpenCompany={() => openDrawer(companyInfoDrawerState(ctx, feed, lastAt))}
+        calendar={calendar.data}
+        calendarLoading={calendar.isPending}
+        calendarFailed={calendar.isError && !calendar.data}
+        onOpenCategory={(category) => {
+          setSearch("");
+          setPreviewEventId(null);
+          setFilter(category);
+          filterBarRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }}
+        onRunBrief={() => navigate(briefStartPath({ company_id: companyId, role, demo, period }))}
+      />
+
+      <header className={styles.feedHeader}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
+          <h2 className={styles.feedTitle}>Лента событий</h2>
+          {asOf && <span className="muted small">Архив на {fmtDate(asOf)}</span>}
         </div>
-      )}
-
-      <div className="actions actions--bar">
-        <button
-          className="act"
-          id="ownToggle"
-          type="button"
-          aria-expanded={ownOpen}
-          onClick={() => setOwnOpen(!ownOpen)}
-        >
-          <Search size={16} aria-hidden="true" />
-          <span className="act__lbl-full">Проверить свою новость</span>
-          <span className="act__lbl-short">Своя новость</span>
-        </button>
-
         <RadarOptions
           moreMenuRef={moreMenuRef}
           moreMenuOpen={moreMenuOpen}
@@ -354,24 +323,14 @@ export const RadarPage: React.FC = () => {
           companyId={companyId}
           c={c}
           deliveryPrefs={deliveryPrefs}
-          ctx={ctx}
-          feed={feed}
           hiddenCount={hiddenCount}
           resetHidden={resetHidden}
           showToast={showToast}
           setDemo={setDemo}
           demo={demo}
+          onToggleOwn={() => setOwnOpen(!ownOpen)}
         />
-      </div>
-
-      <RadarSummary
-        c={c}
-        period={period}
-        all={all}
-        risk={feed.risk}
-        lead={lead}
-        splitRef={splitRef}
-      />
+      </header>
 
       {<EvaluateNewsForm
         ownOpen={ownOpen}
@@ -483,41 +442,15 @@ export const RadarPage: React.FC = () => {
                 </div>
               )}
 
-              {<RadarWeakFeed
-                includeWeak={includeWeak}
-                weakSectionRef={weakSectionRef}
-                weakFilteredItems={weakFilteredItems}
-                weakTotal={weakTotal}
-                weakReturned={weakReturned}
-                q={q}
-                weakShownItems={weakShownItems}
-                handleCardClick={handleCardClick}
-                setWeakShown={setWeakShown}
-              />}
-
-              {(weakFilteredCount > 0 || includeWeak) && (
-                <div className="radar-weak-bar">
-                  <span>
-                    {includeWeak
-                      ? "Показана полная лента, включая слабый информационный фон"
-                      : `Отсеяно фоновых новостей со слабой связью с бизнесом: ${weakFilteredCount}`}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--small"
-                    onClick={() => setIncludeWeak((v) => !v)}
-                  >
-                    {includeWeak
-                      ? "Скрыть слабый фон"
-                      : `Показать отсеянные (${weakFilteredCount})`}
-                  </button>
-                </div>
-              )}
             </>
           )}
         </div>
 
-        <aside className="widgets" id="sideBox">
+        <aside
+          className={previewItem ? "widgets" : `widgets ${styles.feedWidgets}`}
+          id="sideBox"
+          aria-label={previewItem ? "Разбор события" : "Риск и аналитика банка"}
+        >
           {previewItem ? (
             <RadarPreview
               key={previewItem.event.id}
@@ -529,14 +462,6 @@ export const RadarPage: React.FC = () => {
           ) : (
             <>
               <RiskGauge risk={feed.risk} />
-
-              <RadarSetup
-                openDrawer={openDrawer}
-                companyId={companyId}
-                c={c}
-                deliveryPrefs={deliveryPrefs}
-              />
-
               <BankStoriesWidget ctx={ctx} />
             </>
           )}

@@ -1,8 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "../components/Layout/AppLayout";
-import { HomePage } from "../pages/HomePage";
+import { HoldingHome } from "../features/home/HoldingHome";
 import { RadarPage } from "../pages/RadarPage";
-import { PortfolioPage } from "../pages/PortfolioPage";
 import { InsightPage } from "../pages/InsightPage";
 import { BriefPage } from "../pages/BriefPage";
 import { ActionsPage } from "../pages/ActionsPage";
@@ -16,18 +15,19 @@ import { useAppStore } from "../store/useAppStore";
 
 function RadarRoute() {
   const homeMode = useAppStore((state) => state.homeMode);
-  return homeMode === "holding" ? <PortfolioPage /> : <RadarPage />;
+  const role = useAppStore((state) => state.role);
+  return homeMode === "holding" && role === "owner" ? <HoldingHome /> : <RadarPage />;
 }
 
 export function AppRoutes() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
-        <Route index element={<Navigate to="/home" replace />} />
-        <Route path="/home" element={<HomePage />} />
+        <Route index element={<Navigate to="/radar" replace />} />
+        <Route path="/home" element={<Navigate to="/radar" replace />} />
         <Route path="/home/rate/:date" element={<RateMeetingPage section="home" />} />
         <Route path="/radar" element={<RadarRoute />} />
-        <Route path="/portfolio" element={<PortfolioPage />} />
+        <Route path="/portfolio" element={<Navigate to="/radar" replace />} />
         <Route path="/event/:id" element={<InsightPage mode="event" />} />
         <Route path="/insight/:id" element={<InsightPage mode="insight" />} />
         <Route path="/brief/:id" element={<BriefPage />} />

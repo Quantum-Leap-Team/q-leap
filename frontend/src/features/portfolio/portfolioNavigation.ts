@@ -30,6 +30,8 @@ export interface HoldingHomeView {
   path: "/home";
   userId: string;
   period: "day" | "week";
+  search?: string;
+  filter?: "all" | "risk" | "opportunity";
   openSignalId: string | null;
   scrollY: number;
 }

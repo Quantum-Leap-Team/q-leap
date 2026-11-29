@@ -1,3 +1,5 @@
+import { DataTable } from "../components/ui/DataTable";
+import { PageHeader } from "../components/ui/PageHeader";
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -72,19 +74,17 @@ export const SourcesPage: React.FC = () => {
 
   return (
     <div>
-      <div className="page-head">
-        <div>
-          <h1>Источники новостей</h1>
-          <p>
+      <PageHeader
+        title="Источники новостей"
+        description={<>
             Живой поток из публичных RSS: регуляторы, информагентства, деловые и
             отраслевые СМИ. Сохраняем заголовок, лид, ссылку и дату — карточка
             всегда ведёт на первоисточник. Автообновление — каждые{" "}
             {r.interval_min ?? "—"} мин, последнее —{" "}
             {r.last_at ? when(r.last_at) : "ещё не было"}
             {r.last_error ? ` (ошибка: ${r.last_error})` : ""}.
-          </p>
-        </div>
-      </div>
+          </>}
+      />
 
       <div className="kpis">
         {kpis.map(([v, l]) => (
@@ -105,7 +105,7 @@ export const SourcesPage: React.FC = () => {
               </span>{" "}
               {trustDesc}
             </h2>
-            <table className="t">
+            <DataTable>
               <thead>
                 <tr>
                   <th>Источник</th>
@@ -172,7 +172,7 @@ export const SourcesPage: React.FC = () => {
                   );
                 })}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         );
       })}

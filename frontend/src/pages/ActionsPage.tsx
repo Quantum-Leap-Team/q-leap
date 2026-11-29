@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/ui/PageHeader";
 import { fetchTasksAndRequests } from "../api/tasks";
 import React, { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -37,16 +38,11 @@ export const ActionsPage: React.FC = () => {
     queryKey: ["tasks-requests", me?.user.id, scope],
     queryFn: fetchTasksAndRequests,
   });
-  const tasks = query.data?.tasks;
-  const requests = query.data?.requests;
+  const allowedIds = new Set((me?.companies || []).map((c) => c.id));
+  const tasks = query.data?.tasks.filter((t) => !allowedIds.size || allowedIds.has(t.company_id));
+  const requests = query.data?.requests.filter((r) => !allowedIds.size || allowedIds.has(r.company_id));
   const companyLabels = new Map((me?.companies || []).map((company) => [company.id, company.demo_label || company.id]));
-  if (scope === "all") {
-    for (const id of [companyId, ...(query.data?.tasks || []).map((task) => task.company_id),
-      ...(query.data?.requests || []).map((request) => request.company_id)]) {
-      if (id && !companyLabels.has(id)) companyLabels.set(id, id);
-    }
-  }
-  const focusTask = query.data?.tasks.find((task) => String(task.id) === requestedTask);
+  const focusTask = tasks?.find((task) => String(task.id) === requestedTask);
   const selectedCompany = focusTask?.company_id ?? (actCompany !== null && (actCompany === "" || companyLabels.has(actCompany))
     ? actCompany : companyId);
 
@@ -125,10 +121,6 @@ export const ActionsPage: React.FC = () => {
 
   const mineCompanies = me?.companies || [];
   const mineSet = new Set(mineCompanies.map((company) => company.id));
-  const activeTaskCompanies = new Set(tasks.filter((task) => task.status !== "done").map((task) => task.company_id));
-  const companiesWithoutTasks = mineCompanies.filter((company) => !activeTaskCompanies.has(company.id));
-  const externalTaskCompanies = Array.from(activeTaskCompanies).filter((id) => !mineSet.has(id));
-  const hiddenByFilterCount = selectedCompany ? tasks.filter((task) => task.company_id !== selectedCompany).length : 0;
   const multi = companyLabels.size > 1;
   const xs = tasks.filter(
     (x) => !selectedCompany || x.company_id === selectedCompany
@@ -151,61 +143,14 @@ export const ActionsPage: React.FC = () => {
 
   return (
     <div>
-      <div className="page-head">
-        <div>
-          <h1>Мои действия</h1>
-          <p>
+      <PageHeader
+        title="Мои действия"
+        description={<>
             Шаги из разборов, которые вы взяли в работу, с исполнителем и
             сроком, и обращения в банк. Видны всем пользователям компании.
             Шаги добавляются кнопкой «В задачи» в разборе события.
-          </p>
-        </div>
-      </div>
-
-      {/* Явное уточнение периметра: какие компании и задачи входят, а какие выпадают */}
-      <details className="act-perimeter">
-        <summary className="act-perimeter__sum">
-          <span>
-            <b>Периметр раздела:</b>{" "}
-            {mineCompanies.length}{" "}
-            {plural(mineCompanies.length, "компания", "компании", "компаний")} в доступе
-            {companiesWithoutTasks.length > 0
-              ? ` · без задач сейчас: ${companiesWithoutTasks.length}`
-              : " · задачи есть по всем компаниям"}
-            {hiddenByFilterCount > 0
-              ? ` · скрыто фильтром: ${hiddenByFilterCount}`
-              : ""}
-          </span>
-          <span className="act-perimeter__hint">Что не попадает сюда ▾</span>
-        </summary>
-        <div className="act-perimeter__body">
-          <ul>
-            <li>
-              <b>В периметре:</b> шаги, добавленные из «Бизнес-радара», и обращения в банк
-              по компаниям, к которым у вас есть права в Альфа-Бизнесе.
-            </li>
-            {companiesWithoutTasks.length > 0 && (
-              <li>
-                <b>Компании без активных задач ({companiesWithoutTasks.length}):</b>{" "}
-                {companiesWithoutTasks
-                  .map((c) => c.demo_label || c.id)
-                  .join(", ")}. Эти компании доступны в фильтре.
-              </li>
-            )}
-            {externalTaskCompanies.length > 0 && (
-              <li>
-                <b>Компании вне вашего основного портфеля:</b>{" "}
-                {externalTaskCompanies.join(", ")} (видны в рамках прав сессии).
-              </li>
-            )}
-            <li>
-              <b>Выпадают из периметра:</b> банковские платежи на подпись, черновики платёжек
-              и отклонённые операции (они находятся в блоке «Дела в работе» на главной Альфа-Бизнеса),
-              а также внешние поручения в почте, Jira и других таск-трекерах.
-            </li>
-          </ul>
-        </div>
-      </details>
+          </>}
+      />
 
       {multi && (
         <div

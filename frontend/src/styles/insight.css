@@ -64,8 +64,8 @@
 
 .ins-doc-head {
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 20px;
+  border: var(--panel-border);
+  border-radius: var(--r-lg);
   padding: 26px 28px;
   box-shadow: var(--shadow-card);
   display: grid;
@@ -1946,5 +1946,424 @@
 .ins-exec-card__draft-body {
   margin: 0;
   white-space: pre-line;
+  color: var(--ink);
+}
+
+/* =================== 2-COLUMN EXECUTIVE BRIEF MIX =================== */
+.ins-page--brief {
+  max-width: 1180px;
+}
+
+.ins-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 20px;
+  align-items: start;
+}
+
+.ins-doc {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ins-brief-head {
+  padding: 20px 22px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.ins-brief-head__top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ins-tldr {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.ins-tldr li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.ins-tldr li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--red, #ef3124);
+}
+
+.ins-tldr b {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.ins-sec--clean {
+  margin: 0;
+}
+
+.ins-rail {
+  position: sticky;
+  top: 76px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ins-rail-card {
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ins-rail-card--primary {
+  border-color: color-mix(in srgb, var(--red, #ef3124) 28%, var(--line));
+  border-top: 3px solid var(--red, #ef3124);
+}
+
+.ins-rail-card__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--red, #ef3124);
+}
+
+.ins-rail-card:not(.ins-rail-card--primary) .ins-rail-card__eyebrow {
+  color: var(--ink-2);
+}
+
+.ins-rail-card__step {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--ink);
+}
+
+.ins-rail-card__cond {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.ins-rail-actions,
+.ins-rail-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ins-rail-tools {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.ins-rail-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.ins-rail-btn:hover:not(:disabled) {
+  background: var(--fill);
+  border-color: var(--line-strong);
+}
+
+.ins-rail-btn--primary {
+  background: var(--red, #ef3124);
+  border-color: var(--red, #ef3124);
+  color: #fff;
+}
+
+.ins-rail-btn--primary:hover:not(:disabled) {
+  filter: brightness(0.94);
+  background: var(--red, #ef3124);
+}
+
+.ins-rail-btn.is-done {
+  background: color-mix(in srgb, var(--green, #16a34a) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--green, #16a34a) 35%, var(--line));
+  color: var(--green, #15803d);
+  cursor: default;
+}
+
+.ins-passport {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ins-passport__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.ins-passport__row dt {
+  color: var(--ink-2);
+  flex-shrink: 0;
+}
+
+.ins-passport__row dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: right;
+}
+
+@media (max-width: 980px) {
+  .ins-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ins-rail {
+    position: static;
+    order: -1;
+  }
+}
+
+.ins-brief-head__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+.ins-brief-head__comp {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.ins-rail-src-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.ins-rail-src-link:hover {
+  background: var(--fill-hover, var(--line));
+}
+
+.ins-rail-sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ins-rail-source-btn {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ins-rail-source-btn:hover {
+  background: var(--fill);
+  border-color: var(--line);
+}
+
+.ins-rail-source-num {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--blue-tint);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ins-rail-source-txt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Компактная адаптация блока «Уточнить у AI» внутри правой колонки */
+.ins-rail-qa {
+  min-width: 0;
+}
+
+.ins-rail-qa .ins-qa-card {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.ins-rail-qa .ins-qa-card__head {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ins-rail-qa .ins-qa-card__title {
+  width: 100%;
+  min-width: 0;
+}
+
+.ins-rail-qa .ins-qa-card__title > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.ins-rail-qa .ins-qa-card__title p {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ins-rail-qa .ins-qa-chips {
+  gap: 6px;
+}
+
+.ins-rail-qa .ins-ask-chip {
+  font-size: 12px;
+  padding: 5px 10px;
+  text-align: left;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.ins-rail-qa .ins-qa-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.ins-rail-qa .ins-qa-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+}
+
+.ins-rail-qa .ins-qa-form button {
+  width: 100%;
+  justify-content: center;
+}
+
+.ins-topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+/* Цветные карточки риска / возможности в 3-й колонке цепочки влияния (стиль RateMeetingPage) */
+.ins-chain__scens {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ins-chain__scen {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--fill);
+  border: 1px solid var(--line);
+}
+
+.ins-chain__scen--risk {
+  background: rgba(239, 49, 36, 0.06);
+  border-color: rgba(239, 49, 36, 0.24);
+}
+
+.ins-chain__scen--opp {
+  background: rgba(22, 163, 74, 0.06);
+  border-color: rgba(22, 163, 74, 0.24);
+}
+
+.ins-chain__scen-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.ins-chain__scen--risk .ins-chain__scen-head {
+  color: var(--red, #ef3124);
+}
+
+.ins-chain__scen--opp .ins-chain__scen-head {
+  color: var(--green, #16a34a);
+}
+
+.ins-chain__scen p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
   color: var(--ink);
 }

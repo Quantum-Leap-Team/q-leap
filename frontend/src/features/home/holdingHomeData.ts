@@ -32,7 +32,7 @@ export function holdingDeadline(calendars: Array<{ companyId: string; data: Cale
   const deadlines = calendars.flatMap(({ companyId, data }) => {
     const hidden = new Set(hiddenByCompany[companyId] ?? []);
     return data.items.filter((item) => item.date >= data.today && !item.late && !hidden.has(calItemKey(item))
-      && (item.kind === "task" || (item.kind === "norm" && item.applicability_confirmed)))
+      && ((item.kind === "norm" && item.applicability_confirmed) || item.kind === "cbr"))
       .map((item) => ({ companyId, item }));
   });
   return deadlines.sort((a, b) => a.item.date.localeCompare(b.item.date)

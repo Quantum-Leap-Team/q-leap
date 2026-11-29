@@ -1,0 +1,11 @@
+.header {
+  padding: 16px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--blue-tint);
+}
+
+.header h2 { margin: 4px 0; font-size: 22px; }
+.header p { margin: 0; color: var(--ink-2); }
+.sources { margin-block: 16px; border-block: 1px solid var(--line); }
+.sources summary { padding-block: 12px; font-weight: 650; cursor: pointer; }

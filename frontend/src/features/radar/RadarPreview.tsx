@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import { ArrowUp, Sparkles } from "lucide-react";
 import { MODEL_LEVEL, fmtDate, safeUrl, newsHeadline, short, unent, whyLine } from "../../utils/format";
 import { ImpactTag } from "../../components/Widgets/Badges";
+import { useAppStore } from "../../store/useAppStore";
 import type { ScoredEventItem } from "../../types/api";
 
 interface RadarPreviewProps {
@@ -18,7 +20,38 @@ export function RadarPreview({
 }: RadarPreviewProps) {
   const [summaryFull, setSummaryFull] = useState(false);
   const [evidenceFull, setEvidenceFull] = useState(false);
-  const summary = previewItem.event.summary || "";
+  const [aiQuestion, setAiQuestion] = useState("");
+  const openChat = useAppStore((s) => s.openChat);
+
+  const handleAskAi = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = aiQuestion.trim();
+    const prompt = trimmed
+      ? `По новости «${short(unent(previewItem.event.title), 100)}»: ${trimmed}`
+      : `Объясни коротко, как новость «${short(unent(previewItem.event.title), 100)}» повлияет на нашу компанию и что сделать в первую очередь?`;
+    openChat(prompt, true);
+    setAiQuestion("");
+  };
+  const rawTitle = unent(previewItem.event.title || "").trim();
+  const headline = newsHeadline(previewItem);
+  const rawSummary = unent(previewItem.event.summary || "").replace(/\s+/g, " ").trim();
+  // Убираем дублирование заголовка в начале «Сути»
+  let cleanSummary = rawSummary;
+  for (const dup of [rawTitle, headline]) {
+    if (!dup) continue;
+    const normDup = dup.replace(/[.!?…]+$/, "").trim();
+    if (normDup.length > 15 && cleanSummary.toLowerCase().startsWith(normDup.toLowerCase())) {
+      cleanSummary = cleanSummary.slice(normDup.length).replace(/^[\s.:;—–-]+/, "").trim();
+    }
+  }
+  const extraDetail = unent(
+    previewItem.business_signal?.effect ||
+    previewItem.priority_justification ||
+    ""
+  ).trim();
+  const summary = [cleanSummary, extraDetail && !cleanSummary.includes(extraDetail) ? extraDetail : ""]
+    .filter(Boolean)
+    .join(" ");
   const evidence = previewItem.model_importance?.evidence || [];
   return (
     <div className="preview">
@@ -119,8 +152,8 @@ export function RadarPreview({
       {summary && (
         <div className="preview__block">
           <div className="preview__label">Суть</div>
-          <p>{summaryFull ? summary : short(summary, 220)}</p>
-          {summary.length > 220 && (
+          <p>{summaryFull ? summary : short(summary, 420)}</p>
+          {summary.length > 420 && (
             <button
               type="button"
               className="preview__more"
@@ -131,6 +164,26 @@ export function RadarPreview({
           )}
         </div>
       )}
+
+      <form className="item__ai-ask" onSubmit={handleAskAi}>
+        <Sparkles size={13} className="item__ai-ask-ico" aria-hidden="true" />
+        <input
+          type="text"
+          className="item__ai-ask-input"
+          value={aiQuestion}
+          onChange={(e) => setAiQuestion(e.target.value)}
+          placeholder="Уточнить у AI по этой новости…"
+          aria-label="Уточнить у AI по этой новости"
+        />
+        <button
+          type="submit"
+          className="item__ai-ask-btn"
+          title="Спросить у AI-ассистента"
+          aria-label="Спросить у AI"
+        >
+          <ArrowUp size={13} aria-hidden="true" />
+        </button>
+      </form>
     </div>
   );
 }

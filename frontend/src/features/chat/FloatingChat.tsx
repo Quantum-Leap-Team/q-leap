@@ -1,3 +1,4 @@
+import { MessageCircle } from "lucide-react";
 import React, { useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useAppStore } from "../../store/useAppStore";
@@ -132,10 +133,10 @@ export const FloatingChat: React.FC = () => {
           id="fab"
           type="button"
           aria-label="Спросить AI о вашей компании"
+          title="Спросить AI"
           onClick={() => openChat()}
         >
-          <span aria-hidden="true">✦</span>
-          <span className="fab__label">Спросить AI</span>
+          <MessageCircle size={25} fill="currentColor" strokeWidth={0} aria-hidden="true" />
         </button>
       )}
     </>

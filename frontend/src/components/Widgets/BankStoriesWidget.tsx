@@ -8,15 +8,17 @@ import { useAppStore } from "../../store/useAppStore";
 // ---------------------------------------------------------------- "Позиция Альфа-Банка" Stories Widget
 export const BankStoriesWidget: React.FC<{
   ctx?: CompanyContextResponse | null;
-}> = ({ ctx }) => {
+  topics?: { label: string; short?: string }[];
+}> = ({ ctx, topics }) => {
   const openDrawer = useAppStore((s) => s.openDrawer);
   const companyId = ctx?.company?.id || "";
 
+  const factors = (topics ?? ctx?.exposures ?? []).slice(0, 4);
+
   const { data: stories, isLoading } = useQuery({
-    queryKey: ["bank-stories", companyId],
-    enabled: Boolean(ctx && ctx.exposures?.length),
+    queryKey: ["bank-stories", companyId, factors],
+    enabled: factors.length > 0,
     queryFn: async () => {
-      const factors = (ctx?.exposures || []).slice(0, 4);
       const res = await Promise.all(
         factors.map((f) =>
           api<SearchCorpusResponse>(

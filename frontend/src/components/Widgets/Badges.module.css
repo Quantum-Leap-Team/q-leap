@@ -21,14 +21,15 @@
   left: 50%;
   transform: translateX(-50%);
   width: 280px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-radius: 12px;
-  background: var(--inv);
-  color: #ffffff;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
   font-size: 12px;
   font-weight: 400;
-  line-height: 1.4;
-  box-shadow: var(--shadow-pop);
+  line-height: 1.45;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
   z-index: 250;
   pointer-events: none;
   text-align: left;
@@ -39,51 +40,17 @@
   display: block;
   font-weight: 700;
   margin-bottom: 4px;
-  color: #ffffff;
+  color: var(--ink);
 }
 
 .tooltipQuote {
   display: block;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--ink-2);
   margin-bottom: 6px;
 }
 
 .tooltipHint {
   display: block;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.55);
-}
-
-/* Тултип, открывающийся вниз (для значка AI в шапке карточки) */
-.tooltipBoxDown {
-  bottom: auto;
-  top: calc(100% + 8px);
-  left: 0;
-  transform: none;
-}
-
-/* Буква «AI» в шапке карточки: наведение — краткое объяснение подбора */
-.aiBadge {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 18px;
-  padding: 0 5px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: transparent;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
   color: var(--ink-3);
-  cursor: help;
-  user-select: none;
-}
-
-.aiBadge:hover,
-.aiBadge:focus-visible,
-.aiBadge[aria-expanded="true"] {
-  color: var(--ink);
-  border-color: var(--ink-3);
 }

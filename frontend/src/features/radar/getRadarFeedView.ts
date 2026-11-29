@@ -6,25 +6,21 @@ export type RadarCategory = [filter: RadarFilter, label: string, count: number];
 
 interface RadarFeedViewInput {
   all: ScoredEventItem[];
-  weakItems: ScoredEventItem[];
   savedEvents: Record<string, ScoredEventItem>;
   seenPrev: string | null;
   filter: RadarFilter;
   search: string;
   shown: number;
-  weakShown: number;
   previewEventId: string | null;
 }
 
 export function getRadarFeedView({
   all,
-  weakItems,
   savedEvents,
   seenPrev,
   filter,
   search,
   shown,
-  weakShown,
   previewEventId,
 }: RadarFeedViewInput) {
   const isNew = (x: ScoredEventItem) =>
@@ -96,12 +92,8 @@ export function getRadarFeedView({
       : searched;
 
   const shownItems = filteredItems.slice(0, shown);
-  // Секция слабого фона применяет тот же поиск, что и основная лента
-  const weakFilteredItems = q ? weakItems.filter(matchesQuery) : weakItems;
-  const weakShownItems = weakFilteredItems.slice(0, weakShown);
   const previewItem = previewEventId
     ? all.find((x) => x.event.id === previewEventId) ||
-      weakItems.find((x) => x.event.id === previewEventId) ||
       byCat.find((x) => x.event.id === previewEventId) ||
       null
     : null;
@@ -112,8 +104,6 @@ export function getRadarFeedView({
     q,
     filteredItems,
     shownItems,
-    weakFilteredItems,
-    weakShownItems,
     previewItem,
   };
 }
