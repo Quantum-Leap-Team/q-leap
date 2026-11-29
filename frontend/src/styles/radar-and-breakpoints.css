@@ -1,4 +1,4 @@
-/* ==================== SIDEBAR JURY FOLD, BANK REVISIONS & WEAK AUDIT ==================== */
+/* ==================== SIDEBAR JURY FOLD & BANK REVISIONS ==================== */
 .side-jury {
   margin-top: auto;
   padding-top: 8px;
@@ -29,101 +29,6 @@
 .side-jury__tour {
   margin-top: 6px;
   width: 100%;
-}
-
-.radar-weak-section {
-  margin-top: 12px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px dashed var(--line-strong);
-  background: var(--surface);
-}
-
-.radar-weak-section__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-.radar-weak-section__title {
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.radar-weak-section__note {
-  font-size: 12px;
-  color: var(--ink-3);
-}
-
-.feed--weak .item {
-  border: none;
-  border-left: 4px solid var(--line);
-  box-shadow: none;
-  background: transparent;
-  opacity: 0.9;
-}
-
-.feed--weak .item:hover {
-  background: var(--fill);
-}
-
-.radar-weak-section {
-  margin-top: 12px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px dashed var(--line-strong);
-  background: var(--surface);
-}
-
-.radar-weak-section__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-.radar-weak-section__title {
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.radar-weak-section__note {
-  font-size: 12px;
-  color: var(--ink-3);
-}
-
-.feed--weak .item {
-  border: none;
-  border-left: 4px solid var(--line);
-  box-shadow: none;
-  background: transparent;
-  opacity: 0.9;
-}
-
-.feed--weak .item:hover {
-  background: var(--fill);
-}
-
-.radar-weak-bar {
-  margin-top: 12px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px dashed var(--line-strong);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: 12.5px;
-  color: var(--ink-3);
 }
 
 .hero__role-lens {

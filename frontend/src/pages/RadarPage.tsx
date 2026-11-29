@@ -27,7 +27,6 @@ import { briefStartPath } from "../features/brief/usePeriodBrief";
 import styles from "./RadarPage.module.css";
 import { EvaluateNewsForm } from "../features/radar/EvaluateNewsForm";
 import { RadarFilters } from "../features/radar/RadarFilters";
-import { RadarWeakFeed } from "../features/radar/RadarWeakFeed";
 import { RadarPreview } from "../features/radar/RadarPreview";
 import { RadarEventCard } from "../features/radar/RadarEventCard";
 
@@ -80,8 +79,6 @@ export const RadarPage: React.FC = () => {
   const [ownSubmitting, setOwnSubmitting] = useState(false);
   const [ownResult, setOwnResult] = useState("");
   const [refreshingNews, setRefreshingNews] = useState(false);
-  const [includeWeak, setIncludeWeak] = useState(false);
-  const [weakShown, setWeakShown] = useState(20);
 
   useEffect(() => {
     if (!requestedEvent) return;
@@ -96,8 +93,6 @@ export const RadarPage: React.FC = () => {
   const splitRef = useRef<HTMLDivElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
-  const weakSectionRef = useRef<HTMLDivElement | null>(null);
-  const wasWeakOpen = useRef(false);
 
   useEffect(() => {
     if (!moreMenuOpen) return;
@@ -151,7 +146,7 @@ export const RadarPage: React.FC = () => {
   }, [previewEventId, setPreviewEventId]);
 
   const { data: feed, isLoading: feedLoading } = useQuery<FeedResponse>({
-    queryKey: ["feed", companyId, role, demo, period, includeWeak],
+    queryKey: ["feed", companyId, role, demo, period],
     enabled: Boolean(companyId),
     // LLM-заголовки догенерируются в фоне: добираем ленту, когда они готовы
     refetchInterval: (query) =>
@@ -160,7 +155,7 @@ export const RadarPage: React.FC = () => {
       api<FeedResponse>(
         `/api/v2/feed?company_id=${encodeURIComponent(
           companyId
-        )}&role=${role}&limit=80&demo=${demo}&period=${period}&include_weak=${includeWeak}&weak_limit=100`, { signal }
+        )}&role=${role}&limit=80&demo=${demo}&period=${period}`, { signal }
       ),
   });
 
@@ -197,25 +192,6 @@ export const RadarPage: React.FC = () => {
     }
   }, [feed, status, companyId, period, role, applyHidden]);
 
-  // Смена периода/компании или повторное включение фона — секция слабых с нуля
-  useEffect(() => {
-    setWeakShown(20);
-  }, [period, companyId, includeWeak]);
-
-  // Плавный переход к секции слабого фона после включения «Показать отсеянные»:
-  // срабатывает, когда данные с include_weak уже пришли и секция смонтирована
-  useEffect(() => {
-    if (includeWeak && !wasWeakOpen.current && weakSectionRef.current) {
-      wasWeakOpen.current = true;
-      weakSectionRef.current.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
-    } else if (!includeWeak) {
-      wasWeakOpen.current = false;
-    }
-  }, [includeWeak, feed]);
-
   if (feedLoading || ctxLoading || !feed || !ctx) {
     return (
       <div>
@@ -230,27 +206,13 @@ export const RadarPage: React.FC = () => {
   const c = ctx.company;
   // Re-evaluate when hiddenRevision changes
   void hiddenRevision;
-  // Основная лента — только значимые события (>= WEAK_RELEVANCE): счётчики, hero
-  // и категории не «разбавляются» слабым фоном. Слабые события (< 20/100) при
-  // includeWeak сервер возвращает отдельным списком weak_items (weak_limit не
-  // делит лимит основной ленты) — поэтому кнопка «Показать отсеянные» даёт видимый
-  // эффект даже когда значимых событий больше лимита выдачи.
   const all = applyHidden(feed.items, companyId);
-  const weakItems = includeWeak
-    ? applyHidden(feed.weak_items || [], companyId)
-    : [];
-  const weakFilteredCount =
-    feed.selection?.filtered_weak ?? feed.summary?.weak ?? 0;
-  const weakTotal =
-    feed.selection?.weak_total ?? feed.selection?.filtered_weak ?? 0;
-  const weakReturned =
-    feed.selection?.weak_returned ?? (includeWeak ? weakItems.length : 0);
   const asOf = status?.news_as_of;
   const lastAt = status?.news_refresh?.last_at;
   const hiddenCount = Object.keys(getHidden(companyId).events).length;
 
-  const { isNew, categories, q, filteredItems, shownItems, weakFilteredItems, weakShownItems, previewItem } =
-    getRadarFeedView({ all, weakItems, savedEvents, seenPrev, filter, search, shown, weakShown, previewEventId });
+  const { isNew, categories, q, filteredItems, shownItems, previewItem } =
+    getRadarFeedView({ all, savedEvents, seenPrev, filter, search, shown, previewEventId });
 
   const handleRefreshNews = async () => {
     setRefreshingNews(true);
@@ -480,36 +442,6 @@ export const RadarPage: React.FC = () => {
                 </div>
               )}
 
-              {<RadarWeakFeed
-                includeWeak={includeWeak}
-                weakSectionRef={weakSectionRef}
-                weakFilteredItems={weakFilteredItems}
-                weakTotal={weakTotal}
-                weakReturned={weakReturned}
-                q={q}
-                weakShownItems={weakShownItems}
-                handleCardClick={handleCardClick}
-                setWeakShown={setWeakShown}
-              />}
-
-              {(weakFilteredCount > 0 || includeWeak) && (
-                <div className="radar-weak-bar">
-                  <span>
-                    {includeWeak
-                      ? "Показана полная лента, включая слабый информационный фон"
-                      : `Отсеяно фоновых новостей со слабой связью с бизнесом: ${weakFilteredCount}`}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--small"
-                    onClick={() => setIncludeWeak((v) => !v)}
-                  >
-                    {includeWeak
-                      ? "Скрыть слабый фон"
-                      : `Показать отсеянные (${weakFilteredCount})`}
-                  </button>
-                </div>
-              )}
             </>
           )}
         </div>
