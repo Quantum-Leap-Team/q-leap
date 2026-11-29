@@ -100,7 +100,7 @@ export function CompanyPicker() {
   const curStat = companyId ? statById(companyId) : undefined;
   const curLabel = curKnown?.demo_label || curKnown?.okved || "";
   const curDisplayName = curLabel ? short(curLabel, 32) : companyId;
-  const companyContext = showHolding && !isHoldingOverview && companyId ? `Компания · ${curLabel || companyId}` : null;
+  const companyContext = showHolding && !isHoldingOverview && companyId ? `Компания: ${curLabel || companyId}` : null;
   const curSub =
     [
       companyId,
@@ -247,7 +247,7 @@ export function CompanyPicker() {
                           <span
                             className={`company-item__risk ${st.risks ? "" : "is-zero"}`}
                           >
-                            {RISK_LVL[st.risk.level]?.[0]} · {fmtRisks(st.risks)}
+                            {RISK_LVL[st.risk.level]?.[0]}, {fmtRisks(st.risks)}
                           </span>
                         )}
                       </span>

@@ -36,13 +36,14 @@
 }
 
 .badgeLoss {
-  background: var(--red-tint);
-  color: var(--red);
+  background: rgba(239, 49, 36, 0.09);
+  color: #C81E1E;
 }
 
 .badgeGain {
-  background: var(--green-tint);
-  color: var(--green);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
 }
 
 .badgeQual {

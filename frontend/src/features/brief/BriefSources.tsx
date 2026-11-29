@@ -19,8 +19,8 @@ export function BriefSources({ brief, events = [], bank = [], excerpts = false }
           return <li key={ref}>
             <Link to={`/event/${encodeURIComponent(event.id)}`}>{unent(event.title)}</Link>
             <div className="small muted">
-              {[event.source_tag, fmtDate(event.published), event.synthetic ? "Демо" : ""].filter(Boolean).join(" · ")}
-              {url !== "#" && <> · <a href={url} target="_blank" rel="noreferrer">Первоисточник</a></>}
+              {[event.source_tag, fmtDate(event.published), event.synthetic ? "Демо" : ""].filter(Boolean).join(", ")}
+              {url !== "#" && <>, <a href={url} target="_blank" rel="noreferrer">Первоисточник</a></>}
             </div>
             {excerpts && event.summary && <p>{unent(event.summary)}</p>}
           </li>;
@@ -39,7 +39,7 @@ export function BriefBankQuote({ report, showQuote = true }: {
     <aside className="executive-brief__bank">
       {showQuote && <><b>Аналитика Альфа-Банка</b><p>{unent(report.quote)}</p></>}
       <small className="muted">
-        {[unent(report.title), fmtDate(report.date), report.stale ? "Архивный прогноз" : ""].filter(Boolean).join(" · ")}
+        {[unent(report.title), fmtDate(report.date), report.stale ? "Архивный прогноз" : ""].filter(Boolean).join(", ")}
       </small>
     </aside>
   );

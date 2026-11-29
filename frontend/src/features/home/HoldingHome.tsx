@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
+  BarChart3,
   Calendar,
   CalendarDays,
   ChevronDown,
@@ -110,7 +111,7 @@ export function HoldingHome() {
     <div className={styles.page}>
       <div className={`${radarStyles.overview} ${styles.overview}`}>
         <section className={styles.companyPanel} aria-labelledby="holding-companies">
-          <h1 id="holding-companies">Холдинг <span>· {companies.length} {plural(companies.length, "юрлицо", "юрлица", "юрлиц")}</span></h1>
+          <h1 id="holding-companies">Холдинг <span style={{ marginLeft: 6, fontWeight: 500 }}>{companies.length} {plural(companies.length, "юрлицо", "юрлица", "юрлиц")}</span></h1>
           <div className={styles.metrics}>
             {revenue !== null && <div><span>Выручка юрлиц</span><strong>{REVENUE_FORMAT.format(revenue)}</strong></div>}
           </div>
@@ -124,6 +125,20 @@ export function HoldingHome() {
                 </li>
               ))}
             </ul> : <p className={styles.notice}>Нет доступных компаний</p>}
+
+          <div className={styles.holdingFoot}>
+            <button
+              type="button"
+              className={styles.holdingAnalyticsBtn}
+              onClick={() => navigate("/portfolio")}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <BarChart3 size={14} aria-hidden="true" />
+                <span>Аналитика и матрица холдинга</span>
+              </span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          </div>
         </section>
         <RadarNewsSummary period={period} onChangePeriod={setPeriod}
           risks={risks} opportunities={opportunities} riskCount={data?.risk_count ?? risks.length} opportunityCount={opportunities.length}
@@ -164,6 +179,7 @@ export function HoldingHome() {
           };
         })}
       />
+
       <section className={styles.section} aria-labelledby="holding-feed" ref={feedRef}>
         <div className={styles.sectionHead}>
           <h2 id="holding-feed">Лента событий</h2>
@@ -377,7 +393,7 @@ function HoldingDeadline({ calendar, next, labels }: {
   const decisionLabel = "Ближайшее событие";
   const companyLabel = next ? labels.get(next.companyId) : undefined;
   const stepText = item?.kind === "norm"
-    ? `${companyLabel ? `${companyLabel} · ` : ""}Проверить применимость требования.`
+    ? `${companyLabel ? `${companyLabel}: ` : ""}Проверить применимость требования.`
     : item?.kind === "cbr"
       ? "Сверить планы заимствований перед заседанием ЦБ."
       : companyLabel;
@@ -428,7 +444,7 @@ function HoldingTasks({ companyIds, labels }: { companyIds: string[]; labels: Ma
         : tasks.length ? <ul className={styles.taskList}>
           {tasks.map((task) => <li key={task.id}>
             <Link to={`/actions?task=${task.id}`}>{unent(task.text)}</Link>
-            <small>{labels.get(task.company_id)}{task.due && <> · до {fmtDay(task.due)}</>}</small>
+            <small>{labels.get(task.company_id)}{task.due && <>, до {fmtDay(task.due)}</>}</small>
           </li>)}
         </ul> : <p className={styles.notice}>Открытых задач нет</p>}
     </section>

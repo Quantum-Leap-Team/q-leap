@@ -79,7 +79,7 @@ export function RateMeetingPage({ section }: { section: RateMeetingSection }) {
       <header className={styles.hero}>
         <div>
           <div className={styles.label}>
-            <Landmark size={16} aria-hidden="true" /> Банк России · {compName}
+            <Landmark size={16} aria-hidden="true" /> Банк России, {compName}
           </div>
           <h1>Заседание по ключевой ставке</h1>
         </div>
@@ -89,7 +89,7 @@ export function RateMeetingPage({ section }: { section: RateMeetingSection }) {
               <CalendarDays size={17} aria-hidden="true" />
               <span>
                 {fmtDay(meeting.date)} {meeting.date.slice(0, 4)}
-                {countdown ? ` · ${countdown}` : ""}
+                {countdown ? `, ${countdown}` : ""}
               </span>
             </time>
           )}

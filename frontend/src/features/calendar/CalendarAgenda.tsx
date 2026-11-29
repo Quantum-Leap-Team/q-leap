@@ -1,6 +1,5 @@
 import { ArrowUpRight, Trash2 } from "lucide-react";
 import { CAL_KIND, safeUrl, short, unent } from "../../utils/format";
-import type { Dispatch, SetStateAction } from "react";
 import type { CalendarEventItem, CalendarResponse } from "../../types/api";
 import { calCls, calHref, calWhen } from "./calendarDates";
 
@@ -8,8 +7,6 @@ interface CalendarAgendaProps {
   selectedDay: string | null;
   hiddenCount: number;
   restoreHiddenItems: () => void;
-  setSelectedDay: Dispatch<SetStateAction<string | null>>;
-  filteredItems: CalendarEventItem[];
   groupedByMonth: { monthTitle: string; items: CalendarEventItem[] }[];
   c: CalendarResponse;
   removeEventTitle: (item: CalendarEventItem) => string;
@@ -20,8 +17,6 @@ export function CalendarAgenda({
   selectedDay,
   hiddenCount,
   restoreHiddenItems,
-  setSelectedDay,
-  filteredItems,
   groupedByMonth,
   c,
   removeEventTitle,
@@ -31,7 +26,7 @@ export function CalendarAgenda({
     <section className="panel cal-agenda">
       <div className="cal-agenda__head">
         <div className="panel__title" style={{ marginBottom: 0 }}>
-          {selectedDay ? "События выбранного дня" : "Расписание по датам"}
+          Расписание по датам
         </div>
         <div className="cal-item__actions">
           {hiddenCount > 0 && (
@@ -41,15 +36,6 @@ export function CalendarAgenda({
               onClick={restoreHiddenItems}
             >
               Вернуть скрытые ({hiddenCount})
-            </button>
-          )}
-          {selectedDay && (
-            <button
-              type="button"
-              className="btn btn--ghost btn--small"
-              onClick={() => setSelectedDay(null)}
-            >
-              Все даты ({filteredItems.length})
             </button>
           )}
         </div>
@@ -63,10 +49,13 @@ export function CalendarAgenda({
               {grp.items.map((x, idx) => {
                 const d = new Date(x.date + "T00:00:00");
                 const href = calHref(x);
+                const isSelected = selectedDay === x.date;
                 return (
                   <li
                     key={`${x.date}-${idx}`}
-                    className={`cal-item cal-item--modern ${calCls(x)}`}
+                    className={`cal-item cal-item--modern ${calCls(x)}${
+                      isSelected ? " is-highlighted" : ""
+                    }`}
                     data-cdate={x.date}
                   >
                     <div className="cal-item__date">
@@ -90,7 +79,6 @@ export function CalendarAgenda({
                           {x.late ? "просрочено, " : ""}
                           {calWhen(x.date)}
                         </span>
-                        {x.demo && <span className="demo-tag">Демо</span>}
                       </div>
                       {href ? (
                         <a className="cal-item__t" href={`#${href}`}>

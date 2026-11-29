@@ -385,7 +385,7 @@ export function FinancialDecision({
       {answer && (
         <div className={styles.aiBox} role={answer.error ? "alert" : "status"}>
           <div className={styles.aiBoxHead}>
-            Прогноз последствий · сценарий «{cleanScenarioTitle(activeScenario?.label || "")}»
+            Прогноз последствий (сценарий «{cleanScenarioTitle(activeScenario?.label || "")}»)
           </div>
           <p className={styles.aiAnswer}>{answer.text}</p>
         </div>

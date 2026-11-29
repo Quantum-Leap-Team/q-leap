@@ -29,6 +29,6 @@ export function BusinessSignalCard({ companyId, company, item, risk, period, dea
     </>}
     reportLink={() => <>
       <Link to={`/event/${encodeURIComponent(item.event.id)}`}>Открыть разбор</Link>
-      {deadline && <> · <Link to="/calendar">Календарь, {fmtDay(deadline)}</Link></>}
+      {deadline && <> <Link to="/calendar" style={{ marginLeft: 10 }}>Календарь, {fmtDay(deadline)}</Link></>}
     </>} />;
 }

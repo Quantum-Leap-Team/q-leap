@@ -108,7 +108,7 @@ export function CompanyOverviewWidgets({ ctx }: { ctx: CompanyContextResponse })
           <span>
             Активных задач нет
             {activeReqs.length > 0
-              ? ` · обращений в банк: ${activeReqs.length}`
+              ? `, обращений в банк: ${activeReqs.length}`
               : " — добавляйте шаги кнопкой «В задачи» в разборах"}
           </span>
         </div>

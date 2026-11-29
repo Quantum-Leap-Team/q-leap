@@ -1,16 +1,13 @@
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { fetchCalendar } from "../api/calendar";
-import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Download,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -22,7 +19,12 @@ import { CalendarSyncCard } from "../features/calendar/CalendarSyncCard";
 import { CalendarAgenda } from "../features/calendar/CalendarAgenda";
 
 import { CalendarMonth } from "../features/calendar/CalendarMonth";
-import { calCls, calHref, calWhen, selectCalendarFocus } from "../features/calendar/calendarDates";
+import {
+  calCls,
+  calHref,
+  calWhen,
+  selectCalendarFocus,
+} from "../features/calendar/calendarDates";
 import { buildIcsContent } from "../features/calendar/calendarExport";
 import {
   PROVIDERS,
@@ -38,21 +40,30 @@ import {
   saveHiddenMap,
 } from "../features/calendar/hiddenCalendarItems";
 
+interface PopoverPos {
+  top: number;
+  left: number;
+  placeAbove: boolean;
+  bottomOffset: number;
+}
+
 export const CalendarPage: React.FC = () => {
-  const navigate = useNavigate();
   const me = useAppStore((s) => s.me);
   const companyId = useAppStore((s) => s.companyId);
   const demo = useAppStore((s) => s.demo);
-  const openChat = useAppStore((s) => s.openChat);
   const showToast = useAppStore((s) => s.showToast);
 
   const [monthOffset, setMonthOffset] = useState(0);
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [popPos, setPopPos] = useState<PopoverPos | null>(null);
   const [syncPrefs, setSyncPrefs] = useState<CalendarSyncPrefs>(loadSyncPrefs);
   const [syncConfigOpen, setSyncConfigOpen] = useState(false);
   const [copiedFeed, setCopiedFeed] = useState(false);
   const [hiddenMap, setHiddenMap] = useState<Record<string, string[]>>(loadHiddenMap);
+
+  const cardRef = useRef<HTMLElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const qc = useQueryClient();
   const { data: c, isLoading } = useQuery({
@@ -60,6 +71,26 @@ export const CalendarPage: React.FC = () => {
     enabled: Boolean(companyId),
     queryFn: () => fetchCalendar(companyId, 120, demo),
   });
+
+  useEffect(() => {
+    if (!selectedDay) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedDay(null);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (popoverRef.current?.contains(target)) return;
+      if ((target as HTMLElement).closest?.(".cal-cell--has")) return;
+      setSelectedDay(null);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [selectedDay]);
 
   const deleteReminder = async (id: number) => {
     try {
@@ -148,7 +179,7 @@ export const CalendarPage: React.FC = () => {
     });
     showToast(
       nextVal
-        ? `${p?.name || "Календарь"} подключён (демо-синхронизация активна)`
+        ? `${p?.name || "Календарь"} подключён`
         : `Синхронизация с ${p?.name || "календарём"} отключена`
     );
   };
@@ -183,8 +214,19 @@ export const CalendarPage: React.FC = () => {
 
   const visibleItems = useMemo(() => {
     if (!c) return [];
-    if (!hiddenKeys.size) return c.items;
-    return c.items.filter((x) => !hiddenKeys.has(calItemKey(x)));
+    const seen = new Set<string>();
+    const deduped: CalendarEventItem[] = [];
+    for (const x of c.items) {
+      if (hiddenKeys.has(calItemKey(x))) continue;
+      const cleanTitle = x.title
+        .replace(/^(Риск|Возможность|Под наблюдением|Смешанное влияние)\s*·\s*/i, "")
+        .trim();
+      const sig = `${x.date}|${cleanTitle.toLowerCase().slice(0, 72)}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      deduped.push(cleanTitle === x.title ? x : { ...x, title: cleanTitle });
+    }
+    return deduped;
   }, [c, hiddenKeys]);
 
   const hiddenCount = c ? c.items.length - visibleItems.length : 0;
@@ -256,25 +298,52 @@ export const CalendarPage: React.FC = () => {
   const monthA = new Date(t.getFullYear(), t.getMonth() + monthOffset, 1);
   const monthB = new Date(t.getFullYear(), t.getMonth() + monthOffset + 1, 1);
 
-  const selectDay = (day: string) => setSelectedDay((previous) => (previous === day ? null : day));
+  const selectDay = (day: string, anchorEl: HTMLButtonElement) => {
+    if (selectedDay === day) {
+      setSelectedDay(null);
+      return;
+    }
+    const cardEl = cardRef.current;
+    if (cardEl) {
+      const cardRect = cardEl.getBoundingClientRect();
+      const cellRect = anchorEl.getBoundingClientRect();
+      const popWidth = Math.min(380, Math.max(280, cardRect.width - 24));
+      const rawLeft =
+        cellRect.left - cardRect.left + cellRect.width / 2 - popWidth / 2;
+      const clampedLeft = Math.max(
+        12,
+        Math.min(rawLeft, cardRect.width - popWidth - 12)
+      );
+      const cellTopRel = cellRect.top - cardRect.top;
+      const cellBottomRel = cellRect.bottom - cardRect.top;
+      const viewportSpaceBelow = window.innerHeight - cellRect.bottom;
+      const placeAbove = viewportSpaceBelow < 240 && cellRect.top > 260;
+
+      setPopPos({
+        top: cellBottomRel + 8,
+        left: clampedLeft,
+        placeAbove,
+        bottomOffset: cardRect.height - cellTopRel + 8,
+      });
+    } else {
+      setPopPos(null);
+    }
+    setSelectedDay(day);
+  };
 
   const counts = Object.keys(CAL_KIND).map(
     (k) =>
       [k, visibleItems.filter((x) => x.kind === k).length] as [string, number]
   );
 
-  const { next: nextUpcoming, overdue } = selectCalendarFocus(visibleItems, c.today);
-  const selectedDayEvents = selectedDay ? byDay[selectedDay] || [] : [];
+  const { overdue } = selectCalendarFocus(visibleItems, c.today);
 
-  const agendaItems = selectedDay
-    ? filteredItems.filter((x) => x.date === selectedDay)
-    : filteredItems;
-
+  // Повестка снизу всегда остаётся стабильной (без исчезновения остальных дат при клике на ячейку)
   const groupedByMonth: Array<{
     monthTitle: string;
     items: CalendarEventItem[];
   }> = [];
-  agendaItems.forEach((x) => {
+  filteredItems.forEach((x) => {
     const d = new Date(x.date + "T00:00:00");
     const mth = d.toLocaleDateString("ru-RU", {
       month: "long",
@@ -289,21 +358,32 @@ export const CalendarPage: React.FC = () => {
     }
   });
 
+  const selectedEvents = selectedDay ? byDay[selectedDay] || [] : [];
+  const selectedDateFormatted = selectedDay
+    ? new Date(selectedDay + "T00:00:00").toLocaleDateString("ru-RU", {
+        day: "numeric",
+        month: "long",
+        weekday: "long",
+      })
+    : "";
 
   return (
     <div className="cal-page">
-      {/* Шапка раздела */}
       <PageHeader
         title="Деловой календарь"
-        description={<>
+        description={
+          <>
             Ключевые даты для «{compName}» на {c.horizon_days}{" "}
             {plural(c.horizon_days, "день", "дня", "дней")}: заседания Банка
             России по ключевой ставке, вступление законов и норм, дедлайны задач
             и ваши напоминания.
-          </>}
-        status={c.source_available === false && (
+          </>
+        }
+        status={
+          c.source_available === false && (
             <p role="status">Расписание заседаний Банка России временно недоступно.</p>
-          )}
+          )
+        }
         actions={
           <Button
             type="button"
@@ -319,13 +399,15 @@ export const CalendarPage: React.FC = () => {
 
       {c.items.length > 0 ? (
         <>
-          {/* Фильтры категорий + управление сеткой — сразу наверху */}
           <div className="cal-toolbar">
             <div className="cal-filters" role="tablist" aria-label="Тип дат">
               <button
                 type="button"
                 className={`cal-fchip ${kindFilter === "all" ? "is-on" : ""}`}
-                onClick={() => setKindFilter("all")}
+                onClick={() => {
+                  setKindFilter("all");
+                  setSelectedDay(null);
+                }}
               >
                 <span>Все</span>
                 <b>{visibleItems.length}</b>
@@ -337,9 +419,10 @@ export const CalendarPage: React.FC = () => {
                   className={`cal-fchip cal--${k} ${
                     kindFilter === k ? "is-on" : ""
                   }`}
-                  onClick={() =>
-                    setKindFilter((prev) => (prev === k ? "all" : k))
-                  }
+                  onClick={() => {
+                    setKindFilter((prev) => (prev === k ? "all" : k));
+                    setSelectedDay(null);
+                  }}
                 >
                   <i className="cal-fchip__dot" aria-hidden="true" />
                   <span>{CAL_KIND[k][0]}</span>
@@ -354,7 +437,10 @@ export const CalendarPage: React.FC = () => {
                 type="button"
                 aria-label="Предыдущий месяц"
                 disabled={monthOffset <= minOff}
-                onClick={() => setMonthOffset(Math.max(minOff, monthOffset - 1))}
+                onClick={() => {
+                  setMonthOffset(Math.max(minOff, monthOffset - 1));
+                  setSelectedDay(null);
+                }}
               >
                 <ChevronLeft size={16} />
               </button>
@@ -373,170 +459,154 @@ export const CalendarPage: React.FC = () => {
                 type="button"
                 aria-label="Следующий месяц"
                 disabled={monthOffset >= maxOff}
-                onClick={() => setMonthOffset(Math.min(maxOff, monthOffset + 1))}
+                onClick={() => {
+                  setMonthOffset(Math.min(maxOff, monthOffset + 1));
+                  setSelectedDay(null);
+                }}
               >
                 <ChevronRight size={16} />
               </button>
             </div>
           </div>
 
-          {/* Двухмесячная сетка календаря — главный блок на первом экране */}
-          <section className="panel cal-card">
+          <section className="panel cal-card" ref={cardRef}>
             <div className="cal-hint-bar">
               <span>
-                Нажмите на подсвеченную дату, чтобы раскрыть подробности.
-                Шаги из «Моих действий» и напоминания из разборов попадают сюда автоматически.
+                Нажмите на подсвеченную дату в сетке — откроется всплывающая карточка с деталями и переходом к разбору.
               </span>
             </div>
             <div className="cg-wrap">
-              <CalendarMonth month={monthA} today={c.today} byDay={byDay} selectedDay={selectedDay} onSelectDay={selectDay} />
-              <CalendarMonth month={monthB} today={c.today} byDay={byDay} selectedDay={selectedDay} onSelectDay={selectDay} />
+              <CalendarMonth
+                month={monthA}
+                today={c.today}
+                byDay={byDay}
+                selectedDay={selectedDay}
+                onSelectDay={selectDay}
+              />
+              <CalendarMonth
+                month={monthB}
+                today={c.today}
+                byDay={byDay}
+                selectedDay={selectedDay}
+                onSelectDay={selectDay}
+              />
             </div>
 
-            {selectedDay && (
-              <div className="cal-selected-box">
-                <div className="cal-selected-box__head">
-                  <b>
-                    Выбрана дата:{" "}
-                    {new Date(selectedDay + "T00:00:00").toLocaleDateString(
-                      "ru-RU",
-                      {
-                        weekday: "long",
-                        day: "numeric",
-                        month: "long",
-                      }
-                    )}{" "}
-                    ({calWhen(selectedDay)})
-                  </b>
+            {selectedDay && selectedEvents.length > 0 && (
+              <div
+                ref={popoverRef}
+                role="dialog"
+                aria-label={`События на ${selectedDateFormatted}`}
+                className="cal-popover"
+                style={
+                  popPos
+                    ? popPos.placeAbove
+                      ? { left: popPos.left, bottom: popPos.bottomOffset }
+                      : { left: popPos.left, top: popPos.top }
+                    : undefined
+                }
+              >
+                <div className="cal-popover__head">
+                  <div>
+                    <div className="cal-popover__date">{selectedDateFormatted}</div>
+                    <div className="cal-popover__sub">
+                      {calWhen(selectedDay)}
+                      {selectedEvents.length > 1
+                        ? `, ${selectedEvents.length} ${plural(
+                            selectedEvents.length,
+                            "событие",
+                            "события",
+                            "событий"
+                          )}`
+                        : ""}
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    className="btn btn--ghost btn--small"
+                    className="cal-popover__close"
+                    aria-label="Закрыть карточку даты"
                     onClick={() => setSelectedDay(null)}
                   >
-                    <X size={14} aria-hidden="true" />
-                    <span>Показать все даты</span>
+                    <X size={15} strokeWidth={2} />
                   </button>
                 </div>
 
-                {selectedDayEvents.length > 0 && (
-                  <div className="cal-selected-box__list">
-                    {selectedDayEvents.map((ev, i) => {
-                      const href = calHref(ev);
-                      return (
-                        <div key={i} className={`cp ${calCls(ev)}`}>
-                          <div className="cp__band" />
-                          <div className="cp__body">
-                            <div className="cp__top">
-                              <span className="cal-pill">
-                                {(CAL_KIND[ev.kind] || [ev.kind])[0]}
-                              </span>
-                              <button
-                                type="button"
-                                className="cal-item__del"
-                                title={removeEventTitle(ev)}
-                                aria-label={removeEventTitle(ev)}
-                                onClick={() => handleRemoveEvent(ev)}
-                              >
-                                <Trash2 size={13} aria-hidden="true" />
-                              </button>
-                            </div>
-                            <b>{unent(ev.title)}</b>
-                            {ev.note && <p>{short(unent(ev.note), 240)}</p>}
-                            {href && (
-                              <button
-                                type="button"
-                                className="cp__cta-btn"
-                                onClick={() => navigate(href)}
-                              >
-                                {ev.kind === "task"
-                                  ? "Перейти к задаче →"
-                                  : "Открыть разбор события →"}
-                              </button>
-                            )}
-                          </div>
+                <div className="cal-popover__body">
+                  {selectedEvents.map((ev, i) => {
+                    const href = calHref(ev);
+                    return (
+                      <div
+                        key={`${ev.date}-${i}`}
+                        className={`cal-pop-item ${calCls(ev)}`}
+                      >
+                        <div className="cal-pop-item__top">
+                          <span className="cal-pill">
+                            {(CAL_KIND[ev.kind] || [ev.kind])[0]}
+                          </span>
+                          <button
+                            type="button"
+                            className="cal-pop-item__del"
+                            title={removeEventTitle(ev)}
+                            aria-label={removeEventTitle(ev)}
+                            onClick={() => {
+                              handleRemoveEvent(ev);
+                              if (selectedEvents.length <= 1) {
+                                setSelectedDay(null);
+                              }
+                            }}
+                          >
+                            <Trash2 size={13} strokeWidth={1.9} />
+                          </button>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
 
-          <section className={`cal-spotlight ${nextUpcoming ? calCls(nextUpcoming) : ""}`} aria-label="Ближайшее важное событие">
-            <div className="cal-spotlight__left">
-              <span className="cal-spotlight__badge">
-                <Clock size={13} aria-hidden="true" />
-                {nextUpcoming ? `${fmtDay(nextUpcoming.date)} · ${calWhen(nextUpcoming.date)}` : "Ближайшие сроки"}
-              </span>
-              <b className="cal-spotlight__title">
-                {nextUpcoming ? unent(nextUpcoming.title) : "Предстоящих важных сроков нет"}
-              </b>
-              {nextUpcoming && <p className="small muted">
-                {nextUpcoming.kind === "norm" ? "Подтверждённое требование для компании" : CAL_KIND[nextUpcoming.kind]?.[0]}
-                {(nextUpcoming.company_reason || nextUpcoming.note) && ` · ${unent(nextUpcoming.company_reason || nextUpcoming.note || "")}`}
-              </p>}
-            </div>
-            {nextUpcoming && (
-              <button
-                type="button"
-                className="btn btn--ghost btn--small"
-                onClick={() => {
-                  if (nextUpcoming.kind === "remind") {
-                    setKindFilter(nextUpcoming.kind);
-                    setSelectedDay(nextUpcoming.date);
-                    const [year, month] = nextUpcoming.date.split("-").map(Number);
-                    setMonthOffset((year - t.getFullYear()) * 12 + month - 1 - t.getMonth());
-                    return;
-                  }
-                  const href = calHref(nextUpcoming);
-                  if (href) navigate(href);
-                }}
-              >
-                {nextUpcoming.kind === "task" ? "Открыть задачу" : nextUpcoming.kind === "remind" ? "Показать напоминание" : nextUpcoming.kind === "cbr" ? "Подробнее о заседании" : "Открыть разбор"}
-                <ArrowUpRight size={14} aria-hidden="true" />
-              </button>
-            )}
-            {nextUpcoming && (
-              <button
-                type="button"
-                className="btn btn--ghost btn--small"
-                onClick={() =>
-                  openChat(
-                    `Что нужно подготовить компании к дате ${nextUpcoming.date} по событию «${short(
-                      unent(nextUpcoming.title),
-                      90
-                    )}»?`,
-                    true
-                  )
-                }
-              >
-                <Sparkles size={14} aria-hidden="true" />
-                <span>Уточнить у AI</span>
-              </button>
+                        <div className="cal-pop-item__title">{unent(ev.title)}</div>
+
+                        {ev.note && (
+                          <p className="cal-pop-item__note">
+                            {short(unent(ev.note), 200)}
+                          </p>
+                        )}
+
+                        {href && (
+                          <a className="cal-pop-item__cta" href={`#${href}`}>
+                            <span>
+                              {ev.kind === "task"
+                                ? "Перейти к поручению"
+                                : "Открыть полный разбор"}
+                            </span>
+                            <ArrowUpRight size={13} strokeWidth={2} />
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </section>
 
           {overdue.length > 0 && (
             <details className="cal-overdue">
-              <summary>Просрочено · {overdue.length}</summary>
+              <summary>Просрочено ({overdue.length})</summary>
               <ul>
                 {overdue.map((item) => (
                   <li key={item.task_id ? `task:${item.task_id}` : `remind:${item.reminder_id}`}>
-                    {fmtDay(item.date)} · {item.task_id ? <a href={`#${calHref(item)}`}>{unent(item.title)}</a> : unent(item.title)}
+                    {fmtDay(item.date)} —{" "}
+                    {item.task_id ? (
+                      <a href={`#${calHref(item)}`}>{unent(item.title)}</a>
+                    ) : (
+                      unent(item.title)
+                    )}
                   </li>
                 ))}
               </ul>
             </details>
           )}
 
-          {/* Хронологическая повестка */}
           <CalendarAgenda
             selectedDay={selectedDay}
             hiddenCount={hiddenCount}
             restoreHiddenItems={restoreHiddenItems}
-            setSelectedDay={setSelectedDay}
-            filteredItems={filteredItems}
             groupedByMonth={groupedByMonth}
             c={c}
             removeEventTitle={removeEventTitle}
@@ -554,7 +624,6 @@ export const CalendarPage: React.FC = () => {
         </div>
       )}
 
-      {/* Интеграция с внешними календарями — внизу */}
       <CalendarSyncCard
         syncConfigOpen={syncConfigOpen}
         setSyncConfigOpen={setSyncConfigOpen}

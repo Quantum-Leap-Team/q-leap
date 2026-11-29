@@ -41,7 +41,6 @@ export function CalendarSyncCard({
           <div>
             <div className="cal-sync-card__h">
               <b>Интеграция с внешними календарями</b>
-              <span className="demo-tag">Демо + экспорт .ics</span>
             </div>
             <p className="small muted">
               Подключите рабочий календарь руководителя или скачайте файл событий в формате

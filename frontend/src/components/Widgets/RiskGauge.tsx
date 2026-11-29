@@ -68,7 +68,7 @@ export function RiskIndexFactors({ risk, period }: { risk: RiskGaugeData; period
             <span>{c.label}</span>
             <span>
               {c.events} {plural(c.events, "событие", "события", "событий")}
-              {c.share != null && ` · ${Math.round(c.share * 100)}% вклада`}
+              {c.share != null && ` (${Math.round(c.share * 100)}% вклада)`}
             </span>
           </li>
         ))}
