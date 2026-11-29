@@ -18,7 +18,26 @@ export function RadarPreview({
 }: RadarPreviewProps) {
   const [summaryFull, setSummaryFull] = useState(false);
   const [evidenceFull, setEvidenceFull] = useState(false);
-  const summary = previewItem.event.summary || "";
+  const rawTitle = unent(previewItem.event.title || "").trim();
+  const headline = newsHeadline(previewItem);
+  const rawSummary = unent(previewItem.event.summary || "").replace(/\s+/g, " ").trim();
+  // Убираем дублирование заголовка в начале «Сути»
+  let cleanSummary = rawSummary;
+  for (const dup of [rawTitle, headline]) {
+    if (!dup) continue;
+    const normDup = dup.replace(/[.!?…]+$/, "").trim();
+    if (normDup.length > 15 && cleanSummary.toLowerCase().startsWith(normDup.toLowerCase())) {
+      cleanSummary = cleanSummary.slice(normDup.length).replace(/^[\s.:;—–-]+/, "").trim();
+    }
+  }
+  const extraDetail = unent(
+    previewItem.business_signal?.effect ||
+    previewItem.priority_justification ||
+    ""
+  ).trim();
+  const summary = [cleanSummary, extraDetail && !cleanSummary.includes(extraDetail) ? extraDetail : ""]
+    .filter(Boolean)
+    .join(" ");
   const evidence = previewItem.model_importance?.evidence || [];
   return (
     <div className="preview">
@@ -119,8 +138,8 @@ export function RadarPreview({
       {summary && (
         <div className="preview__block">
           <div className="preview__label">Суть</div>
-          <p>{summaryFull ? summary : short(summary, 220)}</p>
-          {summary.length > 220 && (
+          <p>{summaryFull ? summary : short(summary, 420)}</p>
+          {summary.length > 420 && (
             <button
               type="button"
               className="preview__more"
