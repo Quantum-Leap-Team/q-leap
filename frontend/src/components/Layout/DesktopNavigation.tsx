@@ -139,8 +139,22 @@ export function DesktopNavigation({
         </NavLink>
       </nav>
 
+      <button
+        className="side-nav__item"
+        id="tourBtn"
+        type="button"
+        style={{ width: "100%", border: 0, background: "transparent", cursor: "pointer", marginTop: "auto", marginBottom: 4 }}
+        onClick={() => startTour()}
+      >
+        <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 5v14l11-7z" />
+        </svg>
+        <span>Тур по сервису</span>
+      </button>
+
       <details
         className="side-jury"
+        style={{ marginTop: 0 }}
         open={location.pathname === "/sources" || location.pathname === "/quality"}
       >
         <summary className="side-jury__sum">Демо и метрики жюри</summary>
@@ -176,15 +190,6 @@ export function DesktopNavigation({
             </svg>
             <span>Качество и бюджет</span>
           </NavLink>
-
-          <button
-            className="tour-btn side-jury__tour"
-            id="tourBtn"
-            type="button"
-            onClick={() => startTour()}
-          >
-            ▶ Тур по сервису
-          </button>
         </div>
       </details>
     </aside>

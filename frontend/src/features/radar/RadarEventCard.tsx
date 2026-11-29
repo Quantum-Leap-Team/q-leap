@@ -1,4 +1,4 @@
-import { ArrowUp, ChevronDown, Layers, Sparkles, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Layers, Sparkles, Star, X } from "lucide-react";
 import { useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { track } from "../../api/client";
 import type { ScoredEventItem } from "../../types/api";
@@ -44,6 +44,8 @@ export function RadarEventCard({
   const companyId = useAppStore((state) => state.companyId);
   const hideEvent = useAppStore((state) => state.hideEvent);
   const unhideEvent = useAppStore((state) => state.unhideEvent);
+  const toggleSaved = useAppStore((state) => state.toggleSaved);
+  const saved = useAppStore((state) => Boolean(state.savedEvents[item.event.id]));
   const openChat = useAppStore((state) => state.openChat);
   const showToast = useAppStore((state) => state.showToast);
 
@@ -110,6 +112,25 @@ export function RadarEventCard({
             whyText={whyLine(item)}
             modelImportance={item.model_importance}
           />}
+          {!group && <button
+            type="button"
+            className="hide-btn"
+            title={saved ? "Убрать из избранного" : "Добавить в избранное"}
+            aria-label={saved ? "Убрать из избранного" : "Добавить в избранное"}
+            aria-pressed={saved}
+            onClick={(e) => {
+              e.stopPropagation();
+              const added = toggleSaved(item);
+              showToast(added ? "Добавлено в избранное" : "Убрано из избранного");
+            }}
+          >
+            <Star
+              size={15}
+              aria-hidden="true"
+              fill={saved ? "currentColor" : "none"}
+              style={saved ? { color: "#F59E0B" } : undefined}
+            />
+          </button>}
           {!group && <button
             type="button"
             className="hide-btn"

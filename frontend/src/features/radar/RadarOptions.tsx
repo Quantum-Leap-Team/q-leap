@@ -1,7 +1,5 @@
 import {
-  Eye,
   Settings2,
-  Play,
   RefreshCw,
   RotateCcw,
   Send,
@@ -47,8 +45,6 @@ export function RadarOptions({
   hiddenCount,
   resetHidden,
   showToast,
-  setDemo,
-  demo,
 }: RadarOptionsProps) {
   return (
     <div className="menu" ref={moreMenuRef}>
@@ -146,42 +142,6 @@ export function RadarOptions({
               <span className="muted small">{hiddenCount}</span>
             </button>
           )}
-
-          <div className="menu__sep" role="separator" />
-
-          <button
-            className="menu__item"
-            id="scenarioBtn"
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setMoreMenuOpen(false);
-              openDrawer({
-                kind: "scenario",
-                title: "Сценарий для эксперта",
-              });
-            }}
-          >
-            <span className="menu__item-main">
-              <Play size={15} aria-hidden="true" />
-              Сценарий для эксперта
-            </span>
-          </button>
-
-          <button
-            className="menu__item"
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setMoreMenuOpen(false);
-              setDemo(!demo);
-            }}
-          >
-            <span className="menu__item-main">
-              <Eye size={15} aria-hidden="true" />
-              {demo ? "Скрыть демо-события" : "Показать демо-события"}
-            </span>
-          </button>
         </div>
       )}
     </div>
