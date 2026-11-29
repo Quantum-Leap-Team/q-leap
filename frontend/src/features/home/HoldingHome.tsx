@@ -147,10 +147,14 @@ export function HoldingHome() {
 
       <AudioBriefing key={`${userId}:${period}`} scope="Главное для холдинга"
         nextStep={next ? briefingStep(next.item, labels.get(next.companyId)) : undefined}
-        entries={groupItems.filter(({ companies }) => companies.length > 0).slice(0, 3).map(({ event, companies }) => ({
-          id: event.id, title: unent(event.title), context: companies.slice(0, 2).map(({ label }) => label).join(", "),
-          open: () => openReport(companies[0].id, event.id, event.title),
-        }))} />
+        entries={groupItems.filter(({ companies }) => companies.length > 0).slice(0, 3).map(({ event, companies, impact }) => {
+          const signal = data?.priority_signals.find(({ event_id }) => event_id === event.id);
+          return {
+            event, title: event.title, impact,
+            context: companies.slice(0, 2).map(({ label }) => label).join(", "),
+            effect: signal?.effect, action: signal?.next_step,
+          };
+        })} />
 
       <section className={styles.section} aria-labelledby="holding-feed" ref={feedRef}>
         <div className={styles.sectionHead}>

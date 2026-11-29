@@ -24,7 +24,7 @@ def synthesize_brief(text: str, model_path: str, voice: BriefVoice) -> bytes:
         audio = _model.apply_tts(
             text=text, speaker=voice, sample_rate=_SAMPLE_RATE, put_accent=True, put_yo=True,
         )
-        pcm = (audio[:60 * _SAMPLE_RATE].detach().cpu().clamp(-1, 1) * 32767).to(torch.int16)
+        pcm = (audio[:120 * _SAMPLE_RATE].detach().cpu().clamp(-1, 1) * 32767).to(torch.int16)
 
     output = BytesIO()
     with wave.open(output, "wb") as wav:

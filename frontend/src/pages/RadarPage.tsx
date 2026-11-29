@@ -16,7 +16,6 @@ import type {
 import {
   fmtDate,
   IMPACT,
-  newsHeadline,
   PERIOD_GEN,
   WEAK_RELEVANCE,
 } from "../utils/format";
@@ -320,8 +319,8 @@ export const RadarPage: React.FC = () => {
       <AudioBriefing key={`${companyId}:${period}`} scope={`Главное для компании ${c.demo_label || c.okved || c.id}`}
         nextStep={briefingStep}
         entries={all.filter((item) => !item._lowered).slice(0, 3).map((item) => ({
-          id: item.event.id, title: newsHeadline(item),
-          open: () => navigate(`/event/${encodeURIComponent(item.event.id)}`),
+          event: item.event, title: item.event.title, impact: item.impact,
+          effect: item.business_signal?.effect, action: item.risk_explanation?.check,
         }))} />
 
       <header className={styles.feedHeader}>

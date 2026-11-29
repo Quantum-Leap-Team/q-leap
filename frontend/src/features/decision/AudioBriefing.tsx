@@ -4,12 +4,7 @@ import { fetchBriefAudio, type BriefVoice } from "../../api/client";
 import { Button } from "../../components/ui/Button";
 import styles from "./decision.module.css";
 
-export interface BriefingEntry {
-  id: string;
-  title: string;
-  context?: string;
-  open: () => void;
-}
+import { briefingScript, type BriefingEntry } from "./briefingScript";
 
 export function AudioBriefing({ scope, entries, nextStep }: {
   scope: string;
@@ -23,15 +18,7 @@ export function AudioBriefing({ scope, entries, nextStep }: {
   const audio = useRef<{ player: HTMLAudioElement; url: string } | null>(null);
   const [voice, setVoice] = useState<BriefVoice>("xenia");
   const timer = useRef<number | undefined>(undefined);
-  const visible = entries.slice(0, 3);
-  const clip = (value: string, limit: number) => value.trim().split(/\s+/).slice(0, limit).join(" ");
-  const script = [
-    clip(scope, 8),
-    nextStep && `Ближайший шаг: ${clip(nextStep, 14)}`,
-    ...visible.map(({ title, context }) => context
-      ? `${clip(title, 19)}. Затрагивает: ${clip(context, 9)}`
-      : clip(title, 24)),
-  ].filter(Boolean).join(". ");
+  const script = briefingScript(scope, entries, nextStep);
 
   function releaseAudio() {
     if (!audio.current) return;
@@ -66,20 +53,20 @@ export function AudioBriefing({ scope, entries, nextStep }: {
       await player.play();
       if (controller.signal.aborted) return;
       setPlaying(true);
-      timer.current = window.setTimeout(stop, 60_000);
+      timer.current = window.setTimeout(stop, 120_000);
     } catch {
       if (controller.signal.aborted) return;
       releaseAudio();
-      setStatus("Не удалось озвучить брифинг выбранным голосом. Ниже есть текст.");
+      setStatus("Не удалось озвучить брифинг выбранным голосом. Попробуйте ещё раз.");
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
   }
 
-  if (!visible.length) return null;
+  if (!entries.length) return null;
   return (
     <details className={`panel ${styles.audio}`}>
-      <summary>Аудиобрифинг до 60 секунд</summary>
+      <summary>Аудиобрифинг до 2 минут</summary>
       <div>
         <div className="seg" role="group" aria-label="Голос аудиобрифинга">
           {([["xenia", "Женский"], ["eugene", "Мужской"]] as const).map(([value, label]) => (
@@ -99,13 +86,6 @@ export function AudioBriefing({ scope, entries, nextStep }: {
         </Button>
         {status && <span className="small muted" role="status">{status}</span>}
       </div>
-      <ol>
-        {visible.map((entry) => <li key={entry.id}>
-          <button className="portfolio-link" type="button" onClick={entry.open}>{entry.title}</button>
-          {entry.context && <span className="small muted"> · {entry.context}</span>}
-        </li>)}
-      </ol>
-      {nextStep && <p><b>Ближайший шаг</b> · {nextStep}</p>}
     </details>
   );
 }

@@ -23,7 +23,7 @@ router = APIRouter()
 
 
 class BriefAudioIn(BaseModel):
-    text: str = Field(min_length=1, max_length=1800)
+    text: str = Field(min_length=1, max_length=4000)
     voice: BriefVoice | None = None
 
 
