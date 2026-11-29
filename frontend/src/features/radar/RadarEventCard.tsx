@@ -47,9 +47,35 @@ export function RadarEventCard({
   const openChat = useAppStore((state) => state.openChat);
   const showToast = useAppStore((state) => state.showToast);
 
+  const [askOpen, setAskOpen] = useState(false);
   const [aiQuestion, setAiQuestion] = useState("");
 
   const event = item.event;
+  const headline = newsHeadline(item);
+  const rawSummary = unent(
+    item.business_signal?.effect ||
+    item.model_importance?.reason ||
+    event.summary ||
+    ""
+  ).replace(/\s+/g, " ").trim();
+  const normTitle = unent(event.title || "").replace(/[.!?…]+$/, "").trim();
+  let cardSummary = rawSummary;
+  if (normTitle.length > 15 && cardSummary.toLowerCase().startsWith(normTitle.toLowerCase())) {
+    cardSummary = cardSummary.slice(normTitle.length).replace(/^[\s.:;—–-]+/, "").trim();
+  }
+  const showSummary = cardSummary.length > 20 && cardSummary.toLowerCase() !== headline.toLowerCase();
+
+  const handleAskAi = (e: FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const trimmed = aiQuestion.trim();
+    const prompt = trimmed
+      ? `По новости «${short(unent(event.title), 100)}»: ${trimmed}`
+      : `Объясни коротко, как новость «${short(unent(event.title), 100)}» повлияет на нашу компанию и что сделать в первую очередь?`;
+    openChat(prompt, true);
+    setAiQuestion("");
+    setAskOpen(false);
+  };
   const href = `#/event/${event.id}`;
   const handleReport = (click: MouseEvent) => {
     if (!onOpenReport || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return;
@@ -67,17 +93,6 @@ export function RadarEventCard({
         new Set((event.also_reported_by || []).map((a) => a.source_tag))
       ).join(", ")}`
     : undefined;
-
-  const handleAskAi = (e: FormEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const trimmed = aiQuestion.trim();
-    const prompt = trimmed
-      ? `По новости «${short(unent(event.title), 100)}»: ${trimmed}`
-      : `Объясни коротко, как новость «${short(unent(event.title), 100)}» повлияет на нашу компанию и что сделать в первую очередь?`;
-    openChat(prompt, true);
-    setAiQuestion("");
-  };
 
   return (
     <article
@@ -123,8 +138,14 @@ export function RadarEventCard({
       )}
 
       <a className="item__title" href={href} onClick={handleReport}>
-        {newsHeadline(item)}
+        {headline}
       </a>
+
+      {showSummary && (
+        <p className="item__why" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", margin: "6px 0 0" }}>
+          {short(cardSummary, 180)}
+        </p>
+      )}
 
       {affectedCompanies}
 
@@ -213,36 +234,52 @@ export function RadarEventCard({
           ))}
         </div>
         <div className="item__foot-btns">
+          {!group && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--small"
+              aria-expanded={askOpen}
+              onClick={(e) => {
+                e.stopPropagation();
+                setAskOpen((v) => !v);
+              }}
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              <span>Спросить AI</span>
+            </button>
+          )}
           <a className="btn btn--small" href={href} onClick={handleReport}>
             Разобрать
           </a>
         </div>
       </div>
 
-      {/* Точка входа в диалог «Уточнить у AI» сразу под новостью */}
-      {!group && <form
-        className="item__ai-ask"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={handleAskAi}
-      >
-        <Sparkles size={13} className="item__ai-ask-ico" aria-hidden="true" />
-        <input
-          type="text"
-          className="item__ai-ask-input"
-          value={aiQuestion}
-          onChange={(e) => setAiQuestion(e.target.value)}
-          placeholder="Уточнить у AI по этой новости…"
-          aria-label="Уточнить у AI по этой новости"
-        />
-        <button
-          type="submit"
-          className="item__ai-ask-btn"
-          title="Спросить у AI-ассистента"
-          aria-label="Спросить у AI"
+      {!group && askOpen && (
+        <form
+          className="item__ai-ask"
+          onClick={(e) => e.stopPropagation()}
+          onSubmit={handleAskAi}
         >
-          <ArrowUp size={13} aria-hidden="true" />
-        </button>
-      </form>}
+          <Sparkles size={13} className="item__ai-ask-ico" aria-hidden="true" />
+          <input
+            type="text"
+            className="item__ai-ask-input"
+            autoFocus
+            value={aiQuestion}
+            onChange={(e) => setAiQuestion(e.target.value)}
+            placeholder="Уточнить у AI по этой новости…"
+            aria-label="Уточнить у AI по этой новости"
+          />
+          <button
+            type="submit"
+            className="item__ai-ask-btn"
+            title="Спросить у AI-ассистента"
+            aria-label="Спросить у AI"
+          >
+            <ArrowUp size={13} aria-hidden="true" />
+          </button>
+        </form>
+      )}
     </article>
   );
 }

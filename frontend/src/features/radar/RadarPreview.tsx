@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import { ArrowUp, Sparkles } from "lucide-react";
 import { MODEL_LEVEL, fmtDate, safeUrl, newsHeadline, short, unent, whyLine } from "../../utils/format";
 import { ImpactTag } from "../../components/Widgets/Badges";
+import { useAppStore } from "../../store/useAppStore";
 import type { ScoredEventItem } from "../../types/api";
 
 interface RadarPreviewProps {
@@ -18,6 +20,18 @@ export function RadarPreview({
 }: RadarPreviewProps) {
   const [summaryFull, setSummaryFull] = useState(false);
   const [evidenceFull, setEvidenceFull] = useState(false);
+  const [aiQuestion, setAiQuestion] = useState("");
+  const openChat = useAppStore((s) => s.openChat);
+
+  const handleAskAi = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = aiQuestion.trim();
+    const prompt = trimmed
+      ? `По новости «${short(unent(previewItem.event.title), 100)}»: ${trimmed}`
+      : `Объясни коротко, как новость «${short(unent(previewItem.event.title), 100)}» повлияет на нашу компанию и что сделать в первую очередь?`;
+    openChat(prompt, true);
+    setAiQuestion("");
+  };
   const rawTitle = unent(previewItem.event.title || "").trim();
   const headline = newsHeadline(previewItem);
   const rawSummary = unent(previewItem.event.summary || "").replace(/\s+/g, " ").trim();
@@ -150,6 +164,26 @@ export function RadarPreview({
           )}
         </div>
       )}
+
+      <form className="item__ai-ask" onSubmit={handleAskAi}>
+        <Sparkles size={13} className="item__ai-ask-ico" aria-hidden="true" />
+        <input
+          type="text"
+          className="item__ai-ask-input"
+          value={aiQuestion}
+          onChange={(e) => setAiQuestion(e.target.value)}
+          placeholder="Уточнить у AI по этой новости…"
+          aria-label="Уточнить у AI по этой новости"
+        />
+        <button
+          type="submit"
+          className="item__ai-ask-btn"
+          title="Спросить у AI-ассистента"
+          aria-label="Спросить у AI"
+        >
+          <ArrowUp size={13} aria-hidden="true" />
+        </button>
+      </form>
     </div>
   );
 }

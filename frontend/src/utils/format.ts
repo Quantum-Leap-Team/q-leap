@@ -376,7 +376,9 @@ export function whyLine(item: Partial<ScoredEventItem>): string {
   const parts: string[] = [];
   if (f) {
     const sig =
-      f.event_signal && f.event_signal !== "направление не определено"
+      f.event_signal &&
+      f.event_signal !== "направление не определено" &&
+      !/stage\s*1|llm/i.test(f.event_signal)
         ? ` — ${f.event_signal}`
         : "";
     const more = rs
