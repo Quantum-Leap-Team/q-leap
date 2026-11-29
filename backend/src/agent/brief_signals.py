@@ -90,12 +90,22 @@ def _check(ctx: dict, role: str, factor: str | None, impact: str, confirmed: boo
     return {"owner_role": owner, "text": text}
 
 
-def build_signal(ctx: dict, role: str, item: dict, today: date, event_refs: list[str], bank: dict) -> dict | None:
+def build_signal(
+    ctx: dict,
+    role: str,
+    item: dict,
+    today: date,
+    event_refs: list[str],
+    bank: dict,
+    *,
+    allow_profile: bool = False,
+) -> dict | None:
     ev = item["event"]
     impact = item["impact"] if item["impact"] in IMPACTS else "watch"
     factors = [
         reason for reason in item.get("reasons", [])
-        if reason.get("type") == "factor" and reason.get("impact") in {impact, "risk", "opportunity", "mixed"}
+        if reason.get("type") == "factor"
+        and reason.get("impact") in {impact, "risk", "opportunity", "mixed", "uncertain", "watch"}
     ]
     factors.sort(key=lambda reason: (
         reason["impact"] in {impact, "mixed"} or impact == "mixed",
@@ -114,7 +124,9 @@ def build_signal(ctx: dict, role: str, item: dict, today: date, event_refs: list
     process = process[:1].lower() + process[1:]
     confirmed = bool(trusted) or bool(reason.get("evidence") and reason.get("channel_kind") in CONFIRMED_CHANNELS)
     financing = factor in {"key_rate", "bond_market"} and (flags.get("has_credit") or flags.get("has_deposits"))
-    if not (factor and (confirmed or financing or factor in _SOFT_FACTORS)):
+    if not allow_profile and not (factor and (confirmed or financing or factor in _SOFT_FACTORS)):
+        return None
+    if allow_profile and not (factor or item.get("why")):
         return None
     events = list(dict.fromkeys(event_refs))
     bank_refs = [ref for ref, entry in bank.items() if factor in entry["factors"]]

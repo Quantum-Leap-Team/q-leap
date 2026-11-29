@@ -284,22 +284,26 @@ def build_period_brief(
                 [(event["id"], event["relevance"], event["impact"]) for event in events.values()],
                 [item["id"] for item in bank.values()])
     key = hashlib.sha1(repr(key_data).encode()).hexdigest()
-    cards = []
-    market_updates = {}
-    for item in stories:
-        refs = [event_keys[item["event"]["id"]]]
-        refs.extend(event_keys[entry["id"]] for entry in (item.get("story") or {}).get("updates", []))
-        card = build_signal(ctx, role, item, today, refs, bank)
-        if not card:
-            continue
-        story_key = card.pop("_story_key")
-        if story_key and story_key in market_updates:
-            earlier = market_updates[story_key]
-            earlier["events"] = list(dict.fromkeys(earlier["events"] + card["events"]))
-        else:
-            cards.append(card)
-            if story_key:
-                market_updates[story_key] = card
+    def _collect_cards(allow_profile: bool) -> list[dict]:
+        collected = []
+        market_updates = {}
+        for item in stories:
+            refs = [event_keys[item["event"]["id"]]]
+            refs.extend(event_keys[entry["id"]] for entry in (item.get("story") or {}).get("updates", []))
+            card = build_signal(ctx, role, item, today, refs, bank, allow_profile=allow_profile)
+            if not card:
+                continue
+            story_key = card.pop("_story_key")
+            if story_key and story_key in market_updates:
+                earlier = market_updates[story_key]
+                earlier["events"] = list(dict.fromkeys(earlier["events"] + card["events"]))
+            else:
+                collected.append(card)
+                if story_key:
+                    market_updates[story_key] = card
+        return collected
+
+    cards = _collect_cards(allow_profile=False) or _collect_cards(allow_profile=True)
     if not cards:
         return empty
     cards.sort(key=lambda card: (
