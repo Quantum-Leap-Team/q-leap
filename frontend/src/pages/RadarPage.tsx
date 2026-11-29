@@ -1,10 +1,8 @@
-import { Button } from "../components/ui/Button";
 import { getRadarFeedView } from "../features/radar/getRadarFeedView";
 import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search } from "lucide-react";
 import { api } from "../api/client";
 import type {
   EventCard,
@@ -348,23 +346,10 @@ export const RadarPage: React.FC = () => {
       />
 
       <header className={styles.feedHeader}>
-        <h2 className={styles.feedTitle}>Лента событий</h2>
-        {asOf && <span className="muted small">Архив на {fmtDate(asOf)}</span>}
-      </header>
-      <div className="actions actions--bar">
-        <Button
-          className="act"
-          variant="secondary"
-          id="ownToggle"
-          type="button"
-          aria-expanded={ownOpen}
-          onClick={() => setOwnOpen(!ownOpen)}
-        >
-          <Search size={16} aria-hidden="true" />
-          <span className="act__lbl-full">Проверить свою новость</span>
-          <span className="act__lbl-short">Своя новость</span>
-        </Button>
-
+        <div style={{ display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
+          <h2 className={styles.feedTitle}>Лента событий</h2>
+          {asOf && <span className="muted small">Архив на {fmtDate(asOf)}</span>}
+        </div>
         <RadarOptions
           moreMenuRef={moreMenuRef}
           moreMenuOpen={moreMenuOpen}
@@ -381,8 +366,9 @@ export const RadarPage: React.FC = () => {
           showToast={showToast}
           setDemo={setDemo}
           demo={demo}
+          onToggleOwn={() => setOwnOpen(!ownOpen)}
         />
-      </div>
+      </header>
 
       {<EvaluateNewsForm
         ownOpen={ownOpen}

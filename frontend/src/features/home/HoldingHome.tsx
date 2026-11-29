@@ -138,26 +138,6 @@ export function HoldingHome() {
       <section className={styles.section} aria-labelledby="holding-feed" ref={feedRef}>
         <div className={styles.sectionHead}>
           <h2 id="holding-feed">Лента событий</h2>
-        </div>
-
-        <div className="actions actions--bar">
-          <Button
-            className="act"
-            variant="secondary"
-            type="button"
-            onClick={() => {
-              if (ids[0]) {
-                selectCompany(ids[0]);
-                setOwnOpen(true);
-                navigate("/radar");
-              }
-            }}
-          >
-            <Search size={16} aria-hidden="true" />
-            <span className="act__lbl-full">Проверить свою новость</span>
-            <span className="act__lbl-short">Своя новость</span>
-          </Button>
-
           <div className="radar-dd">
             <Button
               className="act"
@@ -172,6 +152,21 @@ export function HoldingHome() {
             </Button>
             {openMenu === "more" && (
               <div className="radar-dd__menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="radar-dd__item"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    if (ids[0]) {
+                      selectCompany(ids[0]);
+                      setOwnOpen(true);
+                      navigate("/radar");
+                    }
+                  }}
+                >
+                  <span>Проверить свою новость</span>
+                </button>
                 <button
                   type="button"
                   role="menuitem"

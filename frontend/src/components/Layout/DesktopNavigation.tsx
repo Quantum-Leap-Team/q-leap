@@ -1,8 +1,11 @@
+import { useEffect, useState } from "react";
 import { BrandMark } from "../ui/BrandMark";
-import { NavLink } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 import type { Location } from "react-router-dom";
-import type { TaskRecord } from "../../types/api";
+import { api } from "../../api/client";
+import type { CompaniesSearchResponse, TaskRecord, UserCompanyBrief } from "../../types/api";
 import { useAppStore } from "../../store/useAppStore";
+import { short } from "../../utils/format";
 
 interface DesktopNavigationProps {
   location: Location;
@@ -21,8 +24,56 @@ export function DesktopNavigation({
   pendingCount,
   startTour,
 }: DesktopNavigationProps) {
+  const navigate = useNavigate();
   const scope = useAppStore((s) => s.scope);
   const setScope = useAppStore((s) => s.setScope);
+  const companyId = useAppStore((s) => s.companyId);
+  const selectCompany = useAppStore((s) => s.selectCompany);
+  const setHomeMode = useAppStore((s) => s.setHomeMode);
+  const [demoQuery, setDemoQuery] = useState("");
+  const [demoSize, setDemoSize] = useState("");
+  const [demoItems, setDemoItems] = useState<UserCompanyBrief[]>([]);
+  const [demoTotal, setDemoTotal] = useState(0);
+  const [demoLoading, setDemoLoading] = useState(false);
+
+  useEffect(() => {
+    if (scope !== "all") return;
+    let active = true;
+    setDemoLoading(true);
+    const url = `/api/v2/companies?limit=40&offset=0&q=${encodeURIComponent(demoQuery.trim())}${
+      demoSize ? `&size_band=${demoSize}` : "&segment=all"
+    }`;
+    api<CompaniesSearchResponse>(url)
+      .then((r) => {
+        if (!active) return;
+        setDemoItems(r.items || []);
+        setDemoTotal(r.total || 0);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setDemoLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [scope, demoQuery, demoSize]);
+
+  const loadMoreDemo = async () => {
+    if (demoLoading || demoItems.length >= demoTotal) return;
+    setDemoLoading(true);
+    try {
+      const url = `/api/v2/companies?limit=40&offset=${demoItems.length}&q=${encodeURIComponent(demoQuery.trim())}${
+        demoSize ? `&size_band=${demoSize}` : "&segment=all"
+      }`;
+      const r = await api<CompaniesSearchResponse>(url);
+      const seen = new Set(demoItems.map((x) => x.id));
+      setDemoItems((prev) => [...prev, ...(r.items || []).filter((x) => !seen.has(x.id))]);
+    } catch {
+      // ignore
+    } finally {
+      setDemoLoading(false);
+    }
+  };
   return (
     <aside className="side" aria-label="Меню">
       <a className="alfa-logo" href="#/home" aria-label="Альфа-Бизнес, главная">
@@ -206,6 +257,94 @@ export function DesktopNavigation({
             />
             <span>Демо-компании базы</span>
           </label>
+          {scope === "all" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "4px 6px 2px" }}>
+              <input
+                type="search"
+                value={demoQuery}
+                onChange={(e) => setDemoQuery(e.target.value)}
+                placeholder="Поиск по базе (85k)…"
+                style={{
+                  width: "100%",
+                  fontSize: 12,
+                  padding: "5px 8px",
+                  borderRadius: 6,
+                  border: "1px solid var(--border)",
+                  background: "var(--surface)",
+                  color: "var(--ink)",
+                }}
+              />
+              <select
+                value={demoSize}
+                onChange={(e) => setDemoSize(e.target.value)}
+                aria-label="Размер бизнеса"
+                style={{
+                  width: "100%",
+                  fontSize: 11.5,
+                  padding: "4px 6px",
+                  borderRadius: 6,
+                  border: "1px solid var(--border)",
+                  background: "var(--surface)",
+                  color: "var(--ink)",
+                }}
+              >
+                <option value="">Все компании ({demoTotal.toLocaleString("ru-RU")})</option>
+                <option value="large">Крупный бизнес</option>
+                <option value="medium">Средний бизнес</option>
+                <option value="small">Малый бизнес</option>
+              </select>
+              <div style={{ maxHeight: 200, overflowY: "auto", display: "flex", flexDirection: "column", gap: 2 }}>
+                {demoItems.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      selectCompany(c.id);
+                      setHomeMode("company");
+                      if (location.pathname === "/portfolio") navigate("/radar");
+                    }}
+                    style={{
+                      textAlign: "left",
+                      padding: "4px 6px",
+                      borderRadius: 6,
+                      border: 0,
+                      cursor: "pointer",
+                      fontSize: 11.5,
+                      lineHeight: 1.3,
+                      background: c.id === companyId ? "var(--red-soft)" : "transparent",
+                      color: c.id === companyId ? "var(--red)" : "var(--ink-2)",
+                    }}
+                  >
+                    <div style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {short(c.demo_label || c.okved || c.id, 26)}
+                    </div>
+                    <div style={{ fontSize: 10.5, opacity: 0.72, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {c.id} · {c.region || "РФ"}
+                    </div>
+                  </button>
+                ))}
+                {demoItems.length < demoTotal && (
+                  <button
+                    type="button"
+                    disabled={demoLoading}
+                    onClick={loadMoreDemo}
+                    style={{
+                      marginTop: 4,
+                      padding: "4px 6px",
+                      borderRadius: 6,
+                      border: "1px solid var(--border)",
+                      background: "var(--surface)",
+                      color: "var(--ink-2)",
+                      fontSize: 11,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {demoLoading ? "Загружаю…" : `Показать ещё (${demoTotal - demoItems.length})`}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </details>
     </aside>

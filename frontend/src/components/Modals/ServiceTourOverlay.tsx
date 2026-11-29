@@ -41,7 +41,7 @@ const TOUR_STEPS = [
   },
   {
     hash: "#/calendar",
-    sel: ".cal-toolbar, .state",
+    sel: ".cal-toolbar, .cal-page",
     t: "Деловой календарь",
     x: "Сроки вступления законов в силу, заседания ЦБ и дедлайны задач. Можно выгрузить в .ics.",
   },
@@ -99,10 +99,19 @@ export const ServiceTourOverlay: React.FC = () => {
       });
     };
     const locate = async () => {
+      if (st.hash) {
+        await new Promise((r) => setTimeout(r, 80));
+      }
       let el: Element | null = null;
       for (let k = 0; k < 25; k++) {
-        el = document.querySelector(st.sel);
-        if (el) break;
+        const candidate = document.querySelector(st.sel);
+        if (candidate) {
+          const cr = candidate.getBoundingClientRect();
+          if (cr.width > 0 && cr.height > 0) {
+            el = candidate;
+            break;
+          }
+        }
         await new Promise((r) => setTimeout(r, 120));
       }
       if (cancelled) return;

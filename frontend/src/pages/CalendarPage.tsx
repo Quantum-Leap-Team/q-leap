@@ -6,13 +6,10 @@ import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Clock,
   Download,
-  RefreshCw,
   Sparkles,
   Trash2,
   X,
@@ -166,7 +163,6 @@ export const CalendarPage: React.FC = () => {
     });
   };
 
-  const connectedCount = Object.values(syncPrefs.providers).filter(Boolean).length;
   const webcalUrl = `webcal://business.alfabank.ru/api/cal/${companyId || "company"}/radar.ics`;
 
   const handleCopyWebcal = async () => {
@@ -308,26 +304,7 @@ export const CalendarPage: React.FC = () => {
         status={c.source_available === false && (
             <p role="status">Расписание заседаний Банка России временно недоступно.</p>
           )}
-        actions={<>
-          <Button
-            type="button"
-            variant="secondary"
-            compact
-            aria-expanded={syncConfigOpen}
-            onClick={() => setSyncConfigOpen((v) => !v)}
-          >
-            <RefreshCw size={15} aria-hidden="true" />
-            <span>
-              {connectedCount > 0
-                ? `Синхронизация (${connectedCount})`
-                : "Настроить синхронизацию"}
-            </span>
-            {syncConfigOpen ? (
-              <ChevronUp size={15} aria-hidden="true" />
-            ) : (
-              <ChevronDown size={15} aria-hidden="true" />
-            )}
-          </Button>
+        actions={
           <Button
             type="button"
             compact
@@ -337,7 +314,7 @@ export const CalendarPage: React.FC = () => {
             <Download size={15} aria-hidden="true" />
             <span>Скачать .ics</span>
           </Button>
-        </>}
+        }
       />
 
       {c.items.length > 0 ? (

@@ -1,4 +1,5 @@
 import {
+  Search,
   Settings2,
   RefreshCw,
   RotateCcw,
@@ -29,6 +30,7 @@ interface RadarOptionsProps {
   ) => void;
   setDemo: (demo: boolean) => void;
   demo: boolean;
+  onToggleOwn?: () => void;
 }
 
 export function RadarOptions({
@@ -45,6 +47,7 @@ export function RadarOptions({
   hiddenCount,
   resetHidden,
   showToast,
+  onToggleOwn,
 }: RadarOptionsProps) {
   return (
     <div className="menu" ref={moreMenuRef}>
@@ -63,6 +66,23 @@ export function RadarOptions({
       </button>
       {moreMenuOpen && (
         <div className="menu__panel" id="menuPanel" role="menu">
+          {onToggleOwn && (
+            <button
+              className="menu__item"
+              id="ownToggle"
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                onToggleOwn();
+              }}
+            >
+              <span className="menu__item-main">
+                <Search size={15} aria-hidden="true" />
+                Проверить свою новость
+              </span>
+            </button>
+          )}
           <button
             className="menu__item"
             id="refreshNews"
