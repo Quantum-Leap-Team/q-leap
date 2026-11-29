@@ -2,17 +2,69 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
+from pydantic import BaseModel, Field
 
+from ....agent.brief_voice import BriefVoice, synthesize_brief
 from ....agent.brief_signals import expand_saved_brief, legacy_summary
 from ....agent.period_brief import build_period_brief, load_brief, weekly_brief
 from ....agent.report_history import collect_history
-from .deps import check_company, failed_request, role_for_view, in_thread, pdf_builder, pdf_response, visible_companies
+from .deps import check_company, current_user, failed_request, role_for_view, in_thread, pdf_builder, pdf_response, visible_companies
 from ..schemas import BriefIn
 
 router = APIRouter()
+
+
+class BriefAudioIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1800)
+    voice: BriefVoice | None = None
+
+
+def synthesize_local_brief(text: str) -> bytes:
+    with TemporaryDirectory(prefix="qleap-brief-") as directory:
+        script = Path(directory) / "brief.txt"
+        script.write_text(text, encoding="utf-8")
+        source = Path(directory) / "brief.aiff"
+        output = Path(directory) / "brief.wav"
+        subprocess.run(
+            ["/usr/bin/say", "-v", "Milena (Russian (Russia))", "-r", "145", "-o", str(source), "-f", str(script)],
+            capture_output=True, check=True, timeout=15,
+        )
+        subprocess.run(
+            ["/usr/bin/afconvert", "-f", "WAVE", "-d", "LEI16", str(source), str(output)],
+            capture_output=True, check=True, timeout=5,
+        )
+        return output.read_bytes()
+
+
+@router.post("/brief-audio")
+async def brief_audio(body: BriefAudioIn):
+    current_user()
+    if os.getenv("QLEAP_LOCAL_TTS") != "1":
+        raise HTTPException(503, "Локальный голос недоступен")
+    text = " ".join(body.text.split())
+    if not text:
+        raise HTTPException(422, "Текст брифинга пуст")
+    model_path = os.getenv("QLEAP_SILERO_MODEL")
+    if body.voice and not model_path:
+        raise HTTPException(503, "Голоса Silero недоступны")
+    if not body.voice and sys.platform != "darwin":
+        raise HTTPException(503, "Локальный голос недоступен")
+    try:
+        if body.voice and model_path:
+            wav = await in_thread(synthesize_brief, text, model_path, body.voice)
+        else:
+            wav = await in_thread(synthesize_local_brief, text)
+    except (ImportError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        raise failed_request(503, "Не удалось озвучить брифинг", exc) from exc
+    return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/period-brief")

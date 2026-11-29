@@ -1,3 +1,4 @@
+import { AudioBriefing } from "../decision/AudioBriefing";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -65,6 +66,15 @@ export function HoldingHome() {
     return matchesCategory && (!query || [event.title, event.source_tag, ...companies.map(({ label }) => label)]
       .some((value) => unent(value || "").toLocaleLowerCase("ru-RU").includes(query)));
   });
+  const demo = useAppStore((state) => state.demo);
+  const calendar = useQuery({
+    queryKey: ["calendar", "holding", userId, ids, demo],
+    queryFn: ({ signal }) => Promise.all(ids.map(async (companyId) => ({
+      companyId, data: await fetchCalendar(companyId, 90, demo, { signal, headers: MINE_HEADERS }),
+    }))),
+    retry: false,
+  });
+  const next = calendar.data && holdingDeadline(calendar.data, loadHiddenMap());
   const groupItems = data?.items ?? [];
   const risks = groupItems.filter(({ impact }) => impact === "risk" || impact === "mixed");
   const opportunities = groupItems.filter(({ impact }) => impact === "opportunity");
@@ -132,8 +142,15 @@ export function HoldingHome() {
               navigate("/radar");
             }
           }} />
-        <HoldingDeadline companyIds={ids} labels={labels} />
+        <HoldingDeadline calendar={calendar} next={next} labels={labels} />
       </div>
+
+      <AudioBriefing key={`${userId}:${period}`} scope="Главное для холдинга"
+        nextStep={next ? briefingStep(next.item, labels.get(next.companyId)) : undefined}
+        entries={groupItems.filter(({ companies }) => companies.length > 0).slice(0, 3).map(({ event, companies }) => ({
+          id: event.id, title: unent(event.title), context: companies.slice(0, 2).map(({ label }) => label).join(", "),
+          open: () => openReport(companies[0].id, event.id, event.title),
+        }))} />
 
       <section className={styles.section} aria-labelledby="holding-feed" ref={feedRef}>
         <div className={styles.sectionHead}>
@@ -325,23 +342,24 @@ export function HoldingHome() {
   );
 }
 
+function briefingStep(item: NonNullable<ReturnType<typeof holdingDeadline>>["item"], company?: string) {
+  const prefix = company ? `${company}. ` : "";
+  if (item.kind === "norm") return `${prefix}Проверить применимость требования до ${fmtDay(item.date)}.`;
+  if (item.kind === "cbr") return "Сверить планы заимствований перед заседанием ЦБ.";
+  return `${prefix}${unent(item.title)}`;
+}
+
 function WidgetStatus({ pending, failed, retry }: { pending: boolean; failed: string; retry: () => void }) {
   return pending ? <p className={styles.notice} role="status">Загружаем…</p> : (
     <div className={styles.notice} role="alert">{failed} <button type="button" className="portfolio-link" onClick={retry}>Повторить</button></div>
   );
 }
 
-function HoldingDeadline({ companyIds, labels }: { companyIds: string[]; labels: Map<string, string> }) {
-  const userId = useAppStore((state) => state.me?.user.id);
-  const demo = useAppStore((state) => state.demo);
-  const calendar = useQuery({
-    queryKey: ["calendar", "holding", userId, companyIds, demo],
-    queryFn: ({ signal }) => Promise.all(companyIds.map(async (companyId) => ({
-      companyId, data: await fetchCalendar(companyId, 90, demo, { signal, headers: MINE_HEADERS }),
-    }))),
-    retry: false,
-  });
-  const next = calendar.data && holdingDeadline(calendar.data, loadHiddenMap());
+function HoldingDeadline({ calendar, next, labels }: {
+  calendar: { data?: unknown; isPending: boolean };
+  next?: ReturnType<typeof holdingDeadline>;
+  labels: Map<string, string>;
+}) {
   const item = next?.item;
   const decisionLink = item?.kind === "cbr" ? calHref(item, "calendar") || "/calendar" : "/calendar";
   const decisionLabel = "Ближайшее событие";

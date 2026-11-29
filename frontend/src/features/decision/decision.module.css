@@ -1,0 +1,13 @@
+.card { display: grid; gap: 10px; margin-block: 16px; }
+.card h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.card p { margin: 0; }
+.card > button, .controls > button { justify-self: start; }
+.controls { display: grid; gap: 12px; }
+.controls [role="group"] { flex-wrap: wrap; }
+.controls label { display: grid; gap: 5px; max-width: 360px; }
+.controls summary { cursor: pointer; font-weight: 600; }
+.answer { white-space: pre-wrap; }
+.audio { margin-block: 12px; }
+.audio > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.audio summary { cursor: pointer; font-weight: 650; }
+.audio li { margin-top: 5px; }

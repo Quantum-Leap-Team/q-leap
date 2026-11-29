@@ -31,5 +31,6 @@ export interface AssistSourceItem {
 
 export interface AssistResponse {
   answer: string;
+  mode?: "llm" | "retrieval";
   sources: AssistSourceItem[];
 }

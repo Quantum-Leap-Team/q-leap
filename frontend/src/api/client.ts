@@ -67,6 +67,13 @@ export async function api<T = unknown>(
   return (await response.json()) as T;
 }
 
+export type BriefVoice = "xenia" | "eugene";
+
+export async function fetchBriefAudio(text: string, voice: BriefVoice, signal: AbortSignal) {
+  const response = await request("/api/v2/brief-audio", { method: "POST", body: { text, voice }, signal });
+  return response.blob();
+}
+
 export async function downloadPdf(path: string): Promise<void> {
   const response = await request(path, { headers: { Accept: "application/pdf" } });
   if (response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/pdf") {

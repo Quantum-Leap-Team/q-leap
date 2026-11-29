@@ -1,3 +1,6 @@
+import { AudioBriefing } from "../features/decision/AudioBriefing";
+import { selectCalendarFocus } from "../features/calendar/calendarDates";
+import { calItemKey, loadHiddenMap } from "../features/calendar/hiddenCalendarItems";
 import { getRadarFeedView } from "../features/radar/getRadarFeedView";
 import { useCompanyContext } from "../api/companyContext";
 import React, { useEffect, useRef, useState } from "react";
@@ -13,6 +16,7 @@ import type {
 import {
   fmtDate,
   IMPACT,
+  newsHeadline,
   PERIOD_GEN,
   WEAK_RELEVANCE,
 } from "../utils/format";
@@ -203,6 +207,12 @@ export const RadarPage: React.FC = () => {
     );
   }
 
+  const hiddenCalendar = new Set(loadHiddenMap()[companyId] || []);
+  const dates = calendar.data?.items.filter((item) => !hiddenCalendar.has(calItemKey(item))) ?? [];
+  const nearest = calendar.data && (selectCalendarFocus(dates, calendar.data.today).next
+    || dates.find((item) => item.kind === "cbr" && item.date >= calendar.data.today));
+  const briefingStep = nearest?.kind === "cbr" ? "Сверить планы заимствований перед заседанием ЦБ."
+    : nearest?.kind === "norm" ? "Проверить применимость ближайшего требования." : nearest?.title;
   const c = ctx.company;
   // Re-evaluate when hiddenRevision changes
   void hiddenRevision;
@@ -306,6 +316,13 @@ export const RadarPage: React.FC = () => {
         }}
         onRunBrief={() => navigate(briefStartPath({ company_id: companyId, role, demo, period }))}
       />
+
+      <AudioBriefing key={`${companyId}:${period}`} scope={`Главное для компании ${c.demo_label || c.okved || c.id}`}
+        nextStep={briefingStep}
+        entries={all.filter((item) => !item._lowered).slice(0, 3).map((item) => ({
+          id: item.event.id, title: newsHeadline(item),
+          open: () => navigate(`/event/${encodeURIComponent(item.event.id)}`),
+        }))} />
 
       <header className={styles.feedHeader}>
         <div style={{ display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>

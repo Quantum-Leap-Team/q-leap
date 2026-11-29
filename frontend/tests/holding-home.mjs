@@ -26,9 +26,10 @@ assert.deepEqual(holdingCompanyRows([a, b, c], [stat("a", 2), stat("b", 90), sta
 assert.equal(holdingRevenue([a, b]), 100);
 assert.equal(holdingRevenue([a, c]), null);
 
-assert.equal(restoreHomeMode(ids, undefined), "holding");
-assert.equal(restoreHomeMode(ids, "company"), "company");
-assert.equal(restoreHomeMode([a.id], "holding"), "company");
+assert.equal(restoreHomeMode(ids, undefined, "owner"), "holding");
+assert.equal(restoreHomeMode(ids, undefined, "cfo"), "company");
+assert.equal(restoreHomeMode(ids, "company", "owner"), "company");
+assert.equal(restoreHomeMode([a.id], "holding", "owner"), "company");
 assert.equal(restoreCompanyId(ids, b.id, false), b.id);
 assert.equal(restoreCompanyId(ids, "outside", false), a.id);
 assert.equal(restoreCompanyId(ids, "outside", true), "outside");

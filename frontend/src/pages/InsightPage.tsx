@@ -1,3 +1,6 @@
+import { FinancialDecision } from "../features/decision/FinancialDecision";
+import { impactKind } from "../features/decision/impact";
+import { askInsight } from "../api/insightQuestions";
 import {
   InsightCalculator,
   useCalculatorInputs,
@@ -304,6 +307,11 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
             insight={insight}
             event={event}
           />
+
+          <FinancialDecision key={`${insight.id}:${insight.company.id}`}
+            kind={impactKind(event)} action={topAction && unent(topAction.text)}
+            qualitative={impactKind(event) ? undefined : "Влияние зависит от того, какие операции и договоры компании затронуты. Для расчёта в рублях нужны их суммы и условия."}
+            ask={(question) => askInsight(insight.id, question, portfolio ? "mine" : undefined)} />
 
           {/* Позиция Альфа-Банка (ЦМИ) */}
           <InsightBankAnalytics
