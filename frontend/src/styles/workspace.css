@@ -465,6 +465,11 @@ td.bad { color: var(--red); font-weight: 600; }
   gap: 6px;
   min-width: 0;
   overflow: hidden;
+}
+
+.company-item__name {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

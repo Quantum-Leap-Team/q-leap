@@ -2,6 +2,7 @@ import { BrandMark } from "../ui/BrandMark";
 import { NavLink } from "react-router-dom";
 import type { Location } from "react-router-dom";
 import type { TaskRecord } from "../../types/api";
+import { useAppStore } from "../../store/useAppStore";
 
 interface DesktopNavigationProps {
   location: Location;
@@ -20,6 +21,8 @@ export function DesktopNavigation({
   pendingCount,
   startTour,
 }: DesktopNavigationProps) {
+  const scope = useAppStore((s) => s.scope);
+  const setScope = useAppStore((s) => s.setScope);
   return (
     <aside className="side" aria-label="Меню">
       <a className="alfa-logo" href="#/home" aria-label="Альфа-Бизнес, главная">
@@ -190,6 +193,19 @@ export function DesktopNavigation({
             </svg>
             <span>Качество и бюджет</span>
           </NavLink>
+
+          <label
+            className="side-nav__item side-nav__item--muted"
+            style={{ cursor: "pointer", fontSize: 12.5, gap: 8 }}
+          >
+            <input
+              type="checkbox"
+              id="scopeAll"
+              checked={scope === "all"}
+              onChange={(e) => setScope(e.target.checked ? "all" : "mine")}
+            />
+            <span>Демо-компании базы</span>
+          </label>
         </div>
       </details>
     </aside>

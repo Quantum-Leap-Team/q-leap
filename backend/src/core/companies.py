@@ -91,17 +91,29 @@ def pick_demo_companies() -> list[dict]:
 
 
 def group_companies(head: dict, label: str, n: int = 4) -> list[dict]:
-    """Головная часть группы компании: `n` крупнейших юрлиц, головная — с подписью демо-набора."""
+    """Головная часть группы компании: головная + `n` крупнейших юрлиц из разных отраслей (без дублей ОКВЭД-раздела)."""
     df = get_store().profiles
     gid = df.loc[head["id"]].get("GROUP_ID") if "GROUP_ID" in df.columns else None
-    rows = df[df["GROUP_ID"] == gid].sort_values("REVENUE_COMPANY", ascending=False).head(n) if gid is not None else df.loc[[head["id"]]]
-    comps = []
+    comps = [dict(head, demo_label=label)]
+    if gid is None:
+        return comps
+    rows = df[df["GROUP_ID"] == gid].sort_values("REVENUE_COMPANY", ascending=False)
+    head_sec = okved_section(head.get("okved_code")) or str(head.get("okved_code") or "")[:2]
+    seen_sections = {head_sec} if head_sec else set()
     for _, r in rows.iterrows():
+        if len(comps) >= n + 1:
+            break
+        if r["SYNTHETIC_U"] == head["id"]:
+            continue
+        code = clean(r.get("MAINOKVED_CODE"))
+        sec = okved_section(code) or str(code or "")[:2]
+        if sec and sec in seen_sections:
+            continue
         it = company_item(r)
-        it["demo_label"] = label if it["id"] == head["id"] else short_okved(it.get("okved"))
+        it["demo_label"] = it.get("section_name") or short_okved(it.get("okved"))
         comps.append(it)
-    if head["id"] not in {c["id"] for c in comps}:
-        comps.insert(0, head)
+        if sec:
+            seen_sections.add(sec)
     return comps
 
 
