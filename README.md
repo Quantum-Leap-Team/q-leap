@@ -554,4 +554,4 @@ LLM-судьёй, а `eval` строит таблицу precision / recall / F0,
 | :--- | :--- | :--- |
 | **Мухаммад Аллаяров** | Backend Developer | [@muhammaduss](https://t.me/muhammaduss) |
 | **Валлисту Ева** | ML/LLM Engineer | [@lonerry](https://t.me/lonerry) |
-| **Мирослав Ладутько** | Product Manager | [@mirletti](https://t.me/mirletti) |
+| **Мирослава Ладутько** | Product Manager | [@mirletti](https://t.me/mirletti) |
