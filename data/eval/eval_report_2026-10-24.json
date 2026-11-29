@@ -1,0 +1,286 @@
+{
+  "companies": [
+    "U_101644",
+    "U_10005",
+    "U_122025",
+    "U_103724",
+    "U_10893",
+    "U_101260"
+  ],
+  "events_total": 301,
+  "personalization": {
+    "top5_overlap": 0.427,
+    "role_overlap": 0.6
+  },
+  "ranking": {
+    "hit@3": 0.7143,
+    "hit@5": 0.8571,
+    "mrr": 0.595,
+    "ndcg@5": 0.652,
+    "golden": [
+      {
+        "case": "Фарм-дистрибуция",
+        "company": "U_10529",
+        "rank": 3,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 0.333,
+        "ndcg@5": 0.5,
+        "matched_event_id": "ev_cd1a295d85",
+        "matched_title": "Минпромторг ограничил параллельный импорт ряда лекарственных препаратов",
+        "matched_published": "2026-10-11T10:30:00"
+      },
+      {
+        "case": "Девелопмент",
+        "company": "U_408046",
+        "rank": 1,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 1.0,
+        "ndcg@5": 1.0,
+        "matched_event_id": "ev_ca0ca2ccb0",
+        "matched_title": "Набиуллина выступила против увеличения объемов льготной ипотеки",
+        "matched_published": "2026-10-23T13:45:07"
+      },
+      {
+        "case": "Импорт из Китая",
+        "company": "U_9250",
+        "rank": 12,
+        "hit@3": false,
+        "hit@5": false,
+        "rr": 0.083,
+        "ndcg@5": 0.0,
+        "matched_event_id": "ev_648f394db5",
+        "matched_title": "Курс юаня превысил 12,5 рубля впервые с весны",
+        "matched_published": "2026-10-21T15:30:00"
+      },
+      {
+        "case": "Металлургия",
+        "company": "U_240816",
+        "rank": 1,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 1.0,
+        "ndcg@5": 1.0,
+        "matched_event_id": "ev_7bd4557948",
+        "matched_title": "Правительство повысило экспортную пошлину на стальной прокат до 7% с 1 декабря",
+        "matched_published": "2026-10-22T09:00:00"
+      },
+      {
+        "case": "Грузоперевозки",
+        "company": "U_3263",
+        "rank": 1,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 1.0,
+        "ndcg@5": 1.0,
+        "matched_event_id": "ev_792133f743",
+        "matched_title": "РЖД с января повышает тарифы на грузовые перевозки на 9%",
+        "matched_published": "2026-10-15T12:00:00"
+      },
+      {
+        "case": "Розница",
+        "company": "U_19717",
+        "rank": 4,
+        "hit@3": false,
+        "hit@5": true,
+        "rr": 0.25,
+        "ndcg@5": 0.431,
+        "matched_event_id": "ev_6f9d06d42a",
+        "matched_title": "Розничные продажи в сентябре замедлились до 1,5% г/г",
+        "matched_published": "2026-10-17T10:00:00"
+      },
+      {
+        "case": "Автоперевозки/лизинг техники",
+        "company": "U_3263",
+        "rank": 2,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 0.5,
+        "ndcg@5": 0.631,
+        "matched_event_id": "ev_eeb23d07d4",
+        "matched_title": "Минпромторг предложил отсрочить уплату утильсбора для автопроизводителей",
+        "matched_published": "2026-10-22T14:56:27"
+      }
+    ]
+  },
+  "agent": {
+    "runs": 12,
+    "completeness": 1.0,
+    "grounding": 0.984,
+    "bank_view_coverage": 1.0,
+    "self_correction_rate": 0.0,
+    "latency_sec": 0.628,
+    "cost_rub_total": 0,
+    "details": [
+      {
+        "company": "U_101644",
+        "event": "Банк России принял решение сохранить ключевую ставку на уровне 14,00% ",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 1.53,
+        "cost": 0
+      },
+      {
+        "company": "U_101644",
+        "event": "Безработица обновила исторический минимум 2,1%, зарплаты выросли на 15",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.02,
+        "cost": 0
+      },
+      {
+        "company": "U_10005",
+        "event": "Результаты мониторинга максимальных процентных ставок кредитных органи",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 0.93,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [
+          "UNSUPPORTED_NUMBER"
+        ],
+        "sec": 2.2,
+        "cost": 0
+      },
+      {
+        "company": "U_10005",
+        "event": "Выдача ипотеки в сентябре сократилась на 20% г/г",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.02,
+        "cost": 0
+      },
+      {
+        "company": "U_122025",
+        "event": "В Венесуэле сообщили о максимальной за последние месяцы добыче нефти",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.92,
+        "cost": 0
+      },
+      {
+        "company": "U_122025",
+        "event": "Правительство повысило экспортную пошлину на стальной прокат до 7% с 1",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 0.95,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [
+          "UNSUPPORTED_NUMBER"
+        ],
+        "sec": 0.02,
+        "cost": 0
+      },
+      {
+        "company": "U_103724",
+        "event": "Безработица обновила исторический минимум 2,1%, зарплаты выросли на 15",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.02,
+        "cost": 0
+      },
+      {
+        "company": "U_103724",
+        "event": "Банк России принял решение сохранить ключевую ставку на уровне 14,00% ",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.02,
+        "cost": 0
+      },
+      {
+        "company": "U_10893",
+        "event": "Марат Хуснуллин: Порядка 470 млрд рублей внебюджетных инвестиций привл",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 2.02,
+        "cost": 0
+      },
+      {
+        "company": "U_10893",
+        "event": "Движение по путепроводу над Южной рокадой открыли в Москве",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.73,
+        "cost": 0
+      },
+      {
+        "company": "U_101260",
+        "event": "Результаты мониторинга максимальных процентных ставок кредитных органи",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 0.93,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [
+          "UNSUPPORTED_NUMBER"
+        ],
+        "sec": 0.02,
+        "cost": 0
+      },
+      {
+        "company": "U_101260",
+        "event": "Безработица обновила исторический минимум 2,1%, зарплаты выросли на 15",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.01,
+        "cost": 0
+      }
+    ]
+  },
+  "now": "2026-10-24T10:24:32",
+  "flags": {
+    "QLEAP_OFFLINE": "1",
+    "QLEAP_SEMANTIC": "0",
+    "QLEAP_DENSE": "0"
+  }
+}
