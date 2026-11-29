@@ -12,6 +12,12 @@ from pydantic import BaseModel, Field
 from ....core import usage
 from ....core.companies import counterparty_detail, search_companies, sector_benchmark
 from ....core.context import build_context, get_profile_overrides, save_profile_overrides
+from ....core.executive_tools import (
+    build_business_network,
+    build_radar_360,
+    derive_preset_from_event,
+    simulate_profit_impact,
+)
 from ....core.feed import invalidate_portfolio_cache, portfolio_feed, portfolio_matrix
 from ....core.periods import DEFAULT_PERIOD, normalize as norm_period
 from ....core.taxonomy import FACTORS
@@ -160,6 +166,80 @@ async def company_counterparty_detail(
     if res is None:
         raise HTTPException(404, f"Контрагент {cp_id} не найден среди связей компании {uid}")
     return res
+
+
+@router.get("/companies/{uid}/radar360")
+async def company_radar_360(
+    uid: str,
+    period: FeedPeriod = Query(DEFAULT_PERIOD),
+    role: Role | None = None,
+    demo: bool = True,
+    event_id: Optional[str] = None,
+):
+    """Круговой локатор 360° по 5 сферам, дуэль с конкурентами отрасли (85k база) и витрина «Деньги на столе»."""
+    check_company(uid)
+    user = current_user()
+    eff_role = norm_role(role or user.get("role") or DEMO_ROLE)
+    return await in_thread(
+        build_radar_360,
+        uid,
+        role=eff_role,
+        period=norm_period(period),
+        demo=demo,
+        event_id=event_id,
+    )
+
+
+@router.get("/companies/{uid}/network-radar")
+async def company_network_radar(
+    uid: str,
+    period: FeedPeriod = Query("week"),
+    role: Role | None = None,
+    demo: bool = True,
+):
+    """Живая карта связей бизнеса: поставщики, покупатели, рублёвые потоки, каскад Tier-2 и 3 надёжные замены."""
+    check_company(uid)
+    user = current_user()
+    eff_role = norm_role(role or user.get("role") or DEMO_ROLE)
+    return await in_thread(
+        build_business_network,
+        uid,
+        role=eff_role,
+        period=norm_period(period),
+        demo=demo,
+    )
+
+
+class ProfitSimulationIn(BaseModel):
+    key_rate_bp: int = Field(100, ge=-500, le=800)
+    fx_pct: int = Field(6, ge=-25, le=50)
+    logistics_pct: int = Field(7, ge=-20, le=50)
+    demand_pct: int = Field(-2, ge=-35, le=35)
+    event_id: Optional[str] = None
+    use_event_preset: bool = False
+
+
+@router.post("/companies/{uid}/simulate")
+async def company_profit_simulation(uid: str, body: ProfitSimulationIn):
+    """Калькулятор удара по прибыли и денежному потоку с живыми ползунками и сценариями ЦМИ."""
+    check_company(uid)
+    kr, fx, log, dem = body.key_rate_bp, body.fx_pct, body.logistics_pct, body.demand_pct
+    if body.use_event_preset and body.event_id:
+        derived = await in_thread(derive_preset_from_event, body.event_id)
+        if derived:
+            kr = derived["key_rate_bp"]
+            fx = derived["fx_pct"]
+            log = derived["logistics_pct"]
+            dem = derived["demand_pct"]
+    return await in_thread(
+        simulate_profit_impact,
+        uid,
+        key_rate_bp=kr,
+        fx_pct=fx,
+        logistics_pct=log,
+        demand_pct=dem,
+        event_id=body.event_id,
+    )
 
 
 @router.get("/factors")

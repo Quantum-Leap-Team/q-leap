@@ -24,6 +24,7 @@ import { loadHiddenMap } from "../calendar/hiddenCalendarItems";
 import { PortfolioEventCard } from "../portfolio/PortfolioEventCard";
 import type { HoldingHomeView, PortfolioInsightContext } from "../portfolio/portfolioNavigation";
 import { usePortfolio } from "../portfolio/usePortfolio";
+import { ExecutiveHub } from "../executive/ExecutiveHub";
 import { holdingCompanyRows, holdingDeadline, holdingRevenue, holdingTasks } from "./holdingHomeData";
 import styles from "./HoldingHome.module.css";
 import "../portfolio/portfolio.css";
@@ -43,6 +44,9 @@ export function HoldingHome() {
   const setPeriod = useAppStore((state) => state.setPeriod);
   const selectCompany = useAppStore((state) => state.selectCompany);
   const setOwnOpen = useAppStore((state) => state.setOwnOpen);
+  const companyId = useAppStore((state) => state.companyId);
+  const role = useAppStore((state) => state.role);
+  const demo = useAppStore((state) => state.demo);
   const userId = me?.user.id ?? "";
   const companies = me?.companies ?? [];
   const ids = companies.map((company) => company.id);
@@ -134,6 +138,15 @@ export function HoldingHome() {
           }} />
         <HoldingDeadline companyIds={ids} labels={labels} />
       </div>
+
+      {ids[0] && (
+        <ExecutiveHub
+          companyId={companyId || ids[0]}
+          role={role}
+          period={period}
+          demo={demo}
+        />
+      )}
 
       <section className={styles.section} aria-labelledby="holding-feed" ref={feedRef}>
         <div className={styles.sectionHead}>

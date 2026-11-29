@@ -23,6 +23,7 @@ import { companyInfoDrawerState } from "../features/radar/companyInfoDrawerState
 import { RadarOptions } from "../features/radar/RadarOptions";
 import { fetchCalendar } from "../api/calendar";
 import { HomePriorities } from "../components/Widgets/HomePriorities";
+import { ExecutiveHub } from "../features/executive/ExecutiveHub";
 import { briefStartPath } from "../features/brief/usePeriodBrief";
 import styles from "./RadarPage.module.css";
 import { EvaluateNewsForm } from "../features/radar/EvaluateNewsForm";
@@ -343,6 +344,13 @@ export const RadarPage: React.FC = () => {
           filterBarRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
         }}
         onRunBrief={() => navigate(briefStartPath({ company_id: companyId, role, demo, period }))}
+      />
+
+      <ExecutiveHub
+        companyId={companyId}
+        role={role}
+        period={period}
+        demo={demo}
       />
 
       <header className={styles.feedHeader}>

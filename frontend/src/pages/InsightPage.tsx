@@ -27,6 +27,7 @@ import { InsightBankAnalytics } from "../features/insight/InsightBankAnalytics";
 import { InsightDetail } from "../features/insight/InsightDetail";
 import { insightDisplayTitle, selectInsightAction } from "../features/insight/insightDecision";
 import { InsightHeader } from "../features/insight/InsightHeader";
+import { InsightExecutiveStrip } from "../features/executive/ExecutiveHub";
 import { InsightImpactChain } from "../features/insight/InsightImpactChain";
 import { InsightSources } from "../features/insight/InsightSources";
 
@@ -303,6 +304,13 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
             companyName={companyName}
             insight={insight}
             event={event}
+          />
+
+          <InsightExecutiveStrip
+            companyId={insight.company.id}
+            eventId={insight.event_id}
+            role={insight.role || role}
+            demo={true}
           />
 
           {/* Позиция Альфа-Банка (ЦМИ) */}
