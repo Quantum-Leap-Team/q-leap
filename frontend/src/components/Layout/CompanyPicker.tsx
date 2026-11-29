@@ -25,6 +25,7 @@ export function CompanyPicker() {
   const selectCompany = useAppStore((s) => s.selectCompany);
   const setActCompany = useAppStore((s) => s.setActCompany);
   const homeMode = useAppStore((s) => s.homeMode);
+  const role = useAppStore((s) => s.role);
   const setHomeMode = useAppStore((s) => s.setHomeMode);
   const period = useAppStore((s) => s.period);
   const scope = useAppStore((s) => s.scope);
@@ -34,8 +35,9 @@ export function CompanyPicker() {
   const myCompanies = me?.companies ?? [];
   const isPortfolioPage = pathname === "/portfolio";
   const isOverviewPage = pathname === "/home" || pathname === "/radar";
-  const showHolding = isPortfolioPage || homeMode === "holding";
-  const isHoldingOverview = isPortfolioPage || (isOverviewPage && homeMode === "holding");
+  const canShowHolding = role === "owner" && myCompanies.length > 1;
+  const showHolding = canShowHolding && (isPortfolioPage || homeMode === "holding");
+  const isHoldingOverview = canShowHolding && (isPortfolioPage || (isOverviewPage && homeMode === "holding"));
   const { data: pf } = usePortfolio(pathname === "/home" ? (period === "day" ? "day" : "week") : (period === "hour" ? "day" : period));
 
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -304,7 +306,7 @@ export function CompanyPicker() {
               }
             }}
           >
-            {myCompanies.length > 1 && (
+            {canShowHolding && (
               <button type="button" role="option" aria-selected={isHoldingOverview}
                 className={`company-item company-item--all ${isHoldingOverview ? "company-item--active" : ""}`}
                 onClick={chooseHolding}>

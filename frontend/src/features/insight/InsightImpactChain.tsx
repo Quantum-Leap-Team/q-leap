@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ArrowRight, Building2, Link2, Radio, TrendingDown, TrendingUp, Eye } from "lucide-react";
 import type { DrawerState } from "../../store/useAppStore";
 import type { InsightReport } from "../../types/api";
@@ -33,6 +34,7 @@ export function InsightImpactChain({
   companyName,
   openDrawer,
 }: InsightImpactChainProps) {
+  const [showAllCp, setShowAllCp] = useState(false);
   const reasons = (insight.relevance?.reasons || []).filter((r) => r.label);
   const cpHits = insight.counterparty_impact || [];
   const risks = insight.consequences?.risks || [];
@@ -44,7 +46,7 @@ export function InsightImpactChain({
   }
 
   const primaryReasons = reasons.slice(0, 3);
-  const topCpHits = cpHits.slice(0, 3);
+  const topCpHits = showAllCp ? cpHits : cpHits.slice(0, 3);
 
   const riskText = compactEffectText(risks[0]?.text);
   const oppText = compactEffectText(opps[0]?.text);
@@ -154,9 +156,14 @@ export function InsightImpactChain({
               );
             })}
             {cpHits.length > 3 && (
-              <span className="ins-chain__more">
-                + ещё {cpHits.length - 3} в блоке «Контрагенты и группа»
-              </span>
+              <button
+                type="button"
+                className="ins-chain__more"
+                style={{ background: "none", border: 0, padding: 0, cursor: "pointer", textAlign: "left", font: "inherit" }}
+                onClick={() => setShowAllCp((v) => !v)}
+              >
+                {showAllCp ? "Свернуть" : `+ ещё ${cpHits.length - 3}`}
+              </button>
             )}
           </div>
         ) : (

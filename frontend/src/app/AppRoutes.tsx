@@ -15,7 +15,8 @@ import { useAppStore } from "../store/useAppStore";
 
 function RadarRoute() {
   const homeMode = useAppStore((state) => state.homeMode);
-  return homeMode === "holding" ? <HoldingHome /> : <RadarPage />;
+  const role = useAppStore((state) => state.role);
+  return homeMode === "holding" && role === "owner" ? <HoldingHome /> : <RadarPage />;
 }
 
 export function AppRoutes() {

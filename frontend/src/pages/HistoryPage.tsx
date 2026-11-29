@@ -1,6 +1,7 @@
 import { PageHeader } from "../components/ui/PageHeader";
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Search } from "lucide-react";
 import { api } from "../api/client";
 import type { HistoryResponse } from "../types/api";
 import { short, unent } from "../utils/format";
@@ -36,7 +37,6 @@ export const HistoryPage: React.FC = () => {
   const histImpact = useAppStore((s) => s.histImpact);
   const setHistImpact = useAppStore((s) => s.setHistImpact);
   const histMode = useAppStore((s) => s.histMode);
-  const setHistMode = useAppStore((s) => s.setHistMode);
   const histDays = useAppStore((s) => s.histDays);
   const setHistDays = useAppStore((s) => s.setHistDays);
   const resetHistFilters = useAppStore((s) => s.resetHistFilters);
@@ -99,46 +99,24 @@ export const HistoryPage: React.FC = () => {
     <div>
       <PageHeader
         title="История отчётов"
-        description={<>
-            Разборы новостей и сводки за период сохраняются автоматически. Любой
-            отчёт можно открыть и скачать в PDF.
-          </>}
+        description="Разборы новостей и сводки сохраняются автоматически. Любой отчёт можно открыть и скачать в PDF."
       />
 
-      <div className="filters hist-filters" role="group" aria-label="Компания">
-        <button
-          type="button"
-          className={`filter ${validHistCompany ? "" : "is-on"}`}
-          onClick={() => setHistCompany("")}
-        >
-          Все мои компании ({mine.length})
-        </button>
-        {mine.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className={`filter ${validHistCompany === c.id ? "is-on" : ""}`}
-            title={c.okved || ""}
-            onClick={() => setHistCompany(c.id)}
-          >
-            {c.demo_label || c.id}
-          </button>
-        ))}
-      </div>
+      <div className="radar-bar" style={{ marginBottom: 12 }}>
+        <div className="radar-search">
+          <Search size={16} className="radar-search__ico" aria-hidden="true" />
+          <input
+            className="radar-search__input"
+            id="histSearch"
+            type="text"
+            placeholder="Поиск по заголовку, новости, источнику, компании…"
+            aria-label="Поиск по истории отчётов"
+            value={histQ}
+            onChange={(e) => setHistQ(e.target.value)}
+          />
+        </div>
 
-      <div className="panel hist-bar">
-        <div className="hist-bar__top">
-          <div className="hist-search">
-            <input
-              className="alfa-input"
-              id="histSearch"
-              type="search"
-              placeholder="Поиск по заголовку, новости, источнику, компании, роли…"
-              aria-label="Поиск по истории отчётов"
-              value={histQ}
-              onChange={(e) => setHistQ(e.target.value)}
-            />
-          </div>
+        <div className="radar-bar__controls">
           <div className="seg hist-tabs" role="tablist" aria-label="Тип отчёта">
             {(
               [
@@ -162,11 +140,25 @@ export const HistoryPage: React.FC = () => {
               </button>
             ))}
           </div>
-        </div>
 
-        <div className="hist-bar__filters">
+          {mine.length > 1 && (
+            <select
+              className="radar-dd__btn"
+              aria-label="Компания"
+              value={validHistCompany}
+              onChange={(e) => setHistCompany(e.target.value)}
+            >
+              <option value="">Все компании ({mine.length})</option>
+              {mine.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.demo_label || c.id}
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
-            className="alfa-input hist-select"
+            className="radar-dd__btn"
             aria-label="Фильтр по влиянию"
             value={histImpact}
             onChange={(e) =>
@@ -182,20 +174,7 @@ export const HistoryPage: React.FC = () => {
           </select>
 
           <select
-            className="alfa-input hist-select"
-            aria-label="Фильтр по режиму"
-            value={histMode}
-            onChange={(e) =>
-              setHistMode(e.target.value as "all" | "llm" | "deterministic")
-            }
-          >
-            <option value="all">Любой режим</option>
-            <option value="llm">AI (LLM)</option>
-            <option value="deterministic">По правилам</option>
-          </select>
-
-          <select
-            className="alfa-input hist-select"
+            className="radar-dd__btn"
             aria-label="Фильтр по периоду"
             value={histDays}
             onChange={(e) => setHistDays(e.target.value as "" | "7" | "30")}
@@ -207,7 +186,7 @@ export const HistoryPage: React.FC = () => {
 
           {hasFilters && (
             <button
-              className="btn btn--ghost btn--small"
+              className="radar-dd__btn"
               type="button"
               onClick={resetHistFilters}
             >

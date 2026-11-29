@@ -198,10 +198,17 @@
   border-color: var(--ink);
 }
 
+.chat__log > div {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .chat__q {
   flex-shrink: 0;
   align-self: flex-end;
-  max-width: 84%;
+  margin-left: auto;
+  max-width: 82%;
   background: var(--blue-tint);
   color: var(--ink);
   padding: 9px 13px;
@@ -215,7 +222,8 @@
 .chat__a {
   flex-shrink: 0;
   align-self: flex-start;
-  max-width: 94%;
+  margin-right: auto;
+  max-width: 90%;
   background: var(--surface);
   border: 1px solid var(--line);
   padding: 12px 14px;

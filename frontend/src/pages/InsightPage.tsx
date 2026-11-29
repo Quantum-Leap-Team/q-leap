@@ -29,7 +29,6 @@ import { insightDisplayTitle, selectInsightAction } from "../features/insight/in
 import { InsightHeader } from "../features/insight/InsightHeader";
 import { InsightImpactChain } from "../features/insight/InsightImpactChain";
 import { InsightSources } from "../features/insight/InsightSources";
-import { InsightCounterparties } from "../features/insight/InsightCounterparties";
 
 import { PortfolioInsightNav } from "../features/insight/PortfolioInsightNav";
 import type { PortfolioInsightContext } from "../features/portfolio/portfolioNavigation";
@@ -282,25 +281,6 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
     });
   };
 
-  const cpHits = new Set((insight.counterparty_impact || []).map((h) => h.id));
-  const allCounterparties = [
-    ...(companyContext?.counterparties?.suppliers || []).slice(0, 4).map((n) => ({
-      ...n,
-      rel: "Поставщик",
-      hit: cpHits.has(n.id),
-    })),
-    ...(companyContext?.counterparties?.customers || []).slice(0, 4).map((n) => ({
-      ...n,
-      rel: "Покупатель",
-      hit: cpHits.has(n.id),
-    })),
-    ...(companyContext?.company?.group?.members || []).slice(0, 3).map((n) => ({
-      ...n,
-      rel: "Компания группы",
-      hit: cpHits.has(n.id),
-    })),
-  ].sort((a, b) => Number(b.hit) - Number(a.hit));
-
   const topAction = selectInsightAction(actionsNoProduct, insight.role || role);
   const topActionTask = topAction
     ? eventTasks.find((task) => task.text === topAction.text && task.status !== "done")
@@ -332,21 +312,20 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
             prominent
           />
 
+          {/* Схема влияния на бизнес — сразу открыта, с заголовком, без дропдауна */}
+          <section className="ins-sec ins-sec--clean">
+            <div className="ins-sec__head">
+              <h2>Контур влияния на бизнес</h2>
+            </div>
+            <InsightImpactChain
+              insight={insight}
+              companyName={companyName}
+              openDrawer={openDrawer}
+            />
+          </section>
+
           {/* Сворачиваемые вкладки деталей */}
           <div className="ins-details" key={insight.id}>
-            <InsightDetail title="Контур влияния на бизнес">
-              <InsightImpactChain
-                insight={insight}
-                companyName={companyName}
-                openDrawer={openDrawer}
-              />
-              <InsightCounterparties
-                allCounterparties={allCounterparties}
-                openDrawer={openDrawer}
-                insight={insight}
-              />
-            </InsightDetail>
-
             {(risks.length > 0 ||
               opportunities.length > 0 ||
               (insight.scenarios || []).length > 0) && (
