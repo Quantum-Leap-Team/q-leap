@@ -319,7 +319,7 @@ export function DesktopNavigation({
                       {short(c.demo_label || c.okved || c.id, 26)}
                     </div>
                     <div style={{ fontSize: 10.5, opacity: 0.72, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {c.id} · {c.region || "РФ"}
+                      {c.id}, {c.region || "РФ"}
                     </div>
                   </button>
                 ))}

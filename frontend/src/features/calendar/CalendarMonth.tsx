@@ -5,12 +5,19 @@ import { calCls, calYmd } from "./calendarDates";
 
 const CAL_WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
+const CELL_LABEL: Record<string, string> = {
+  cbr: "Ставка",
+  norm: "Закон",
+  task: "Задача",
+  remind: "Срок",
+};
+
 interface CalendarMonthProps {
   month: Date;
   today: string;
   byDay: Record<string, CalendarEventItem[]>;
   selectedDay: string | null;
-  onSelectDay: (day: string) => void;
+  onSelectDay: (day: string, anchorEl: HTMLButtonElement) => void;
 }
 
 export function CalendarMonth({
@@ -55,25 +62,28 @@ export function CalendarMonth({
       .join(" ");
 
     if (evs.length) {
-      const tooltip = evs
+      const shortTag = CELL_LABEL[evs[0].kind] || "Дата";
+      const ariaSummary = evs
         .map((e) => `${(CAL_KIND[e.kind] || [e.kind])[0]}: ${unent(e.title)}`)
-        .join("\n");
+        .join("; ");
       days.push(
         <button
           key={key}
           type="button"
           className={cls}
-          title={tooltip}
-          onClick={() => onSelectDay(key)}
+          aria-expanded={isSelected}
+          aria-label={`${d} ${title} — ${ariaSummary}`}
+          onClick={(e) => onSelectDay(key, e.currentTarget)}
         >
           <div className="cal-cell__top">
             <b className="cal-cell__num">{d}</b>
-            <span className="cal-cell__dot" aria-hidden="true" />
-            {evs.length > 1 && <span className="cal-cell__more">+{evs.length - 1}</span>}
+            {evs.length > 1 ? (
+              <span className="cal-cell__more">+{evs.length - 1}</span>
+            ) : (
+              <span className="cal-cell__dot" aria-hidden="true" />
+            )}
           </div>
-          <span className="cal-cell__tag">
-            {(CAL_KIND[evs[0].kind] || ["", evs[0].kind])[1]}
-          </span>
+          <span className="cal-cell__tag">{shortTag}</span>
         </button>
       );
     } else {

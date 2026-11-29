@@ -76,7 +76,7 @@ export function NotificationsPopover() {
           {delivActive
             ? `Утренняя сводка в ${deliveryPrefs.briefTime}${
                 deliveryPrefs.telegramEnabled
-                  ? ` · Telegram ${deliveryPrefs.telegramHandle}`
+                  ? `, Telegram ${deliveryPrefs.telegramHandle}`
                   : ""
               }`
             : "Утренний брифинг и срочные риски — Telegram и почта"}

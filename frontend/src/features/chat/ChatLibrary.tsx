@@ -134,7 +134,7 @@ export function ChatLibrary({
               <MessageSquare size={14} className="csb__item-ico" aria-hidden="true" />
               <span className="csb__item-body">
                 <span className="csb__item-title">{t.title || "Новый чат"}</span>
-                <span className="csb__item-sub">{compName && `${short(compName, 26)} · `}{fmtDay(t.updatedAt.slice(0, 10))}</span>
+                <span className="csb__item-sub">{compName && `${short(compName, 26)}, `}{fmtDay(t.updatedAt.slice(0, 10))}</span>
               </span>
             </button>
 

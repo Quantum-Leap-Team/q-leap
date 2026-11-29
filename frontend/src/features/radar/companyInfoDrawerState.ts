@@ -47,7 +47,7 @@ export function companyInfoDrawerState(ctx: CompanyContextResponse, feed: FeedRe
         c.group?.size > 1 ? `, группа ${c.group.revenue_fmt} (${c.group.size} юрлиц)` : ""
       }`,
     ],
-    ...(profileBits.length ? [["Профиль", profileBits.join(" · ")] as [string, string]] : []),
+    ...(profileBits.length ? [["Профиль", profileBits.join(", ")] as [string, string]] : []),
     [
       "ВЭД",
       c.fts_countries?.length ? c.fts_countries.join(", ") : "нет данных ФТС",

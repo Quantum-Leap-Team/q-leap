@@ -3,6 +3,18 @@ import { fetchTasksAndRequests } from "../api/tasks";
 import React, { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Calendar,
+  CalendarPlus,
+  Check,
+  MessageSquare,
+  PhoneCall,
+  Trash2,
+  User,
+} from "lucide-react";
 import { api } from "../api/client";
 import type { TaskRecord } from "../types/api";
 import { daysTo, fmtDay, OWNER, plural, plusDays, short, unent } from "../utils/format";
@@ -20,6 +32,14 @@ const REQ_CLS: Record<string, string> = {
   resolved: "opportunity",
   cancelled: "muted",
 };
+
+function cleanActionText(value?: string | null): string {
+  if (!value) return "";
+  return unent(value)
+    .replace(/^(Риск|Возможность|Наблюдение)\s*[·•—-]\s*/i, "")
+    .replace(/\s*·\s*/g, " — ")
+    .trim();
+}
 
 export const ActionsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -41,7 +61,7 @@ export const ActionsPage: React.FC = () => {
   const allowedIds = new Set((me?.companies || []).map((c) => c.id));
   const tasks = query.data?.tasks.filter((t) => !allowedIds.size || allowedIds.has(t.company_id));
   const requests = query.data?.requests.filter((r) => !allowedIds.size || allowedIds.has(r.company_id));
-  const companyLabels = new Map((me?.companies || []).map((company) => [company.id, company.demo_label || company.id]));
+  const companyLabels = new Map((me?.companies || []).map((company) => [company.id, company.demo_label || company.okved || company.id]));
   const focusTask = tasks?.find((task) => String(task.id) === requestedTask);
   const selectedCompany = focusTask?.company_id ?? (actCompany !== null && (actCompany === "" || companyLabels.has(actCompany))
     ? actCompany : companyId);
@@ -141,15 +161,24 @@ export const ActionsPage: React.FC = () => {
     x.status !== "done" &&
     Boolean(x.due && daysTo(x.due) >= 0 && daysTo(x.due) <= 3);
 
+  const activeCount = xs.filter((x) => x.status !== "done").length;
+  const urgentCount = xs.filter((x) => isLate(x) || isSoon(x)).length;
+  const doneCount = xs.filter((x) => x.status === "done").length;
+  const openReqsCount = reqs.filter(
+    (r) => r.status === "accepted" || r.status === "contacted"
+  ).length;
+
   return (
-    <div>
+    <div className="act-page">
       <PageHeader
         title="Мои действия"
-        description={<>
-            Шаги из разборов, которые вы взяли в работу, с исполнителем и
-            сроком, и обращения в банк. Видны всем пользователям компании.
-            Шаги добавляются кнопкой «В задачи» в разборе события.
-          </>}
+        description={
+          <>
+            Управленческие поручения из разборов с ответственными и сроками, а
+            также обращения в Альфа-Банк. Задачи добавляются кнопкой «В задачи»
+            на странице события.
+          </>
+        }
       />
 
       {multi && (
@@ -157,7 +186,6 @@ export const ActionsPage: React.FC = () => {
           className="seg act-filter"
           role="group"
           aria-label="Компания"
-          style={{ marginBottom: 14 }}
         >
           <button
             type="button"
@@ -179,7 +207,33 @@ export const ActionsPage: React.FC = () => {
         </div>
       )}
 
-      {requestedTask && !focusTask && <p role="status">Задача недоступна или удалена.</p>}
+      {(xs.length > 0 || reqs.length > 0) && (
+        <div className="act-kpis" aria-label="Сводка по действиям">
+          <div className="act-kpi">
+            <span className="act-kpi__label">В работе</span>
+            <strong className="act-kpi__val">{activeCount}</strong>
+          </div>
+          <div className={`act-kpi${urgentCount > 0 ? " act-kpi--alert" : ""}`}>
+            <span className="act-kpi__label">Горящие и просроченные</span>
+            <strong className="act-kpi__val">{urgentCount}</strong>
+          </div>
+          <div className="act-kpi">
+            <span className="act-kpi__label">Выполнено</span>
+            <strong className="act-kpi__val">{doneCount}</strong>
+          </div>
+          <div className="act-kpi">
+            <span className="act-kpi__label">Активные обращения</span>
+            <strong className="act-kpi__val">{openReqsCount}</strong>
+          </div>
+        </div>
+      )}
+
+      {requestedTask && !focusTask && (
+        <p className="small muted" role="status" style={{ marginBottom: 12 }}>
+          Задача недоступна или удалена.
+        </p>
+      )}
+
       {xs.length > 0 ? (
         <div className="kanban">
           {ACT_COLS.map(([colKey, colLabel]) => {
@@ -208,15 +262,34 @@ export const ActionsPage: React.FC = () => {
                   }
                 }}
               >
-                <h3>
-                  {colLabel} <span className="muted">{colItems.length}</span>
-                </h3>
+                <header className="kanban__head">
+                  <div className="kanban__title-wrap">
+                    <span className={`kanban__dot kanban__dot--${colKey}`} aria-hidden="true" />
+                    <h3>{colLabel}</h3>
+                  </div>
+                  <span className="kanban__count">{colItems.length}</span>
+                </header>
+
                 {colItems.length > 0 ? (
                   colItems.map((x) => {
                     const late = isLate(x);
                     const soon = isSoon(x);
+                    const done = x.status === "done";
                     const ci = ACT_COLS.findIndex(([k]) => k === x.status);
                     const d = x.due ? daysTo(x.due) : null;
+                    const showComp = multi || !mineSet.has(x.company_id);
+                    const compName = companyLabels.get(x.company_id) || x.company_id;
+
+                    let dueBadgeText = "";
+                    if (!done && d !== null) {
+                      if (late) {
+                        dueBadgeText = `Просрочено на ${-d} ${plural(-d, "день", "дня", "дней")}`;
+                      } else if (d === 0) {
+                        dueBadgeText = "Срок сегодня";
+                      } else if (soon) {
+                        dueBadgeText = `Через ${d} ${plural(d, "день", "дня", "дней")}`;
+                      }
+                    }
 
                     return (
                       <article
@@ -224,17 +297,69 @@ export const ActionsPage: React.FC = () => {
                         id={`task-${x.id}`}
                         data-focused={focusTask?.id === x.id || undefined}
                         className={`kcard${
-                          late ? " kcard--late" : soon ? " kcard--soon" : ""
+                          late
+                            ? " kcard--late"
+                            : soon
+                            ? " kcard--soon"
+                            : done
+                            ? " kcard--done"
+                            : ""
                         }`}
                         draggable
                         onDragStart={(e) => {
                           e.dataTransfer.setData("text/plain", String(x.id));
                         }}
                       >
-                        <div className="kcard__t">{unent(x.text)}</div>
+                        <div className="kcard__top">
+                          <div className="kcard__tags">
+                            {showComp && (
+                              <span className="kcard__comp">{compName}</span>
+                            )}
+                            {dueBadgeText && (
+                              <span
+                                className={`kcard__due ${
+                                  late ? "kcard__due--late" : "kcard__due--soon"
+                                }`}
+                              >
+                                {dueBadgeText}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            className="kcard__del"
+                            type="button"
+                            aria-label="Удалить задачу"
+                            title="Удалить задачу"
+                            onClick={() => deleteTask(x.id)}
+                          >
+                            <Trash2 size={14} strokeWidth={1.9} />
+                          </button>
+                        </div>
+
+                        <div className="kcard__t">{cleanActionText(x.text)}</div>
+
+                        {(x.event_id || x.insight_id) && (
+                          <a
+                            className="kcard__source"
+                            href={
+                              x.insight_id
+                                ? `#/insight/${x.insight_id}`
+                                : `#/event/${x.event_id}`
+                            }
+                          >
+                            <span>
+                              {short(
+                                cleanActionText(x.event_title) || "Открыть разбор события",
+                                68
+                              )}
+                            </span>
+                            <ArrowUpRight size={13} strokeWidth={2} />
+                          </a>
+                        )}
+
                         <div className="kcard__meta">
                           <label className="kcard__f" title="Исполнитель">
-                            <span aria-hidden="true">👤</span>
+                            <User size={13} strokeWidth={2} aria-hidden="true" />
                             <select
                               aria-label="Исполнитель"
                               value={x.owner || ""}
@@ -246,7 +371,7 @@ export const ActionsPage: React.FC = () => {
                                 );
                               }}
                             >
-                              <option value="">не назначен</option>
+                              <option value="">Исполнитель</option>
                               {owners.map((o) => (
                                 <option key={o} value={o}>
                                   {o}
@@ -255,8 +380,8 @@ export const ActionsPage: React.FC = () => {
                             </select>
                           </label>
 
-                          <label className="kcard__f" title="Срок">
-                            <span aria-hidden="true">⏱</span>
+                          <label className="kcard__f" title="Срок исполнения">
+                            <Calendar size={13} strokeWidth={2} aria-hidden="true" />
                             <input
                               type="date"
                               aria-label="Срок"
@@ -266,72 +391,48 @@ export const ActionsPage: React.FC = () => {
                               }
                             />
                           </label>
-
-                          {x.status !== "done" && d !== null && (
-                            <span
-                              className={`kcard__due ${
-                                late ? "bad" : soon ? "warn" : "muted"
-                              }`}
-                            >
-                              {late
-                                ? `срок прошёл ${-d} ${plural(
-                                    -d,
-                                    "день",
-                                    "дня",
-                                    "дней"
-                                  )} назад`
-                                : d === 0
-                                ? "срок сегодня"
-                                : soon
-                                ? `через ${d} ${plural(
-                                    d,
-                                    "день",
-                                    "дня",
-                                    "дней"
-                                  )}`
-                                : ""}
-                            </span>
-                          )}
                         </div>
-
-                        {(multi || !mineSet.has(x.company_id)) && (
-                          <div className="small muted">
-                            Компания {companyLabels.get(x.company_id) || x.company_id}
-                          </div>
-                        )}
-
-                        {(x.event_id || x.insight_id) && (
-                          <a
-                            className="small"
-                            href={
-                              x.insight_id
-                                ? `#/insight/${x.insight_id}`
-                                : `#/event/${x.event_id}`
-                            }
-                          >
-                            По событию:{" "}
-                            {short(x.event_title || "открыть разбор", 70)}
-                          </a>
-                        )}
 
                         <div className="kcard__btns">
                           {ci > 0 && (
                             <button
-                              className="btn btn--ghost btn--small"
+                              className="kcard__step kcard__step--back"
                               type="button"
-                              title={`В «${ACT_COLS[ci - 1][1]}»`}
+                              title={`Вернуть в «${ACT_COLS[ci - 1][1]}»`}
                               onClick={() =>
                                 patchTask(x.id, {
                                   status: ACT_COLS[ci - 1][0],
                                 })
                               }
                             >
-                              ←
+                              <ArrowLeft size={13} strokeWidth={2} />
+                              <span>Назад</span>
                             </button>
                           )}
+
+                          {!x.due && x.status !== "done" && (
+                            <button
+                              className="kcard__step kcard__step--cal"
+                              type="button"
+                              title="Поставить срок через 7 дней в календарь"
+                              onClick={() => {
+                                const due = plusDays(7);
+                                patchTask(x.id, { due });
+                                showToast(
+                                  `Срок ${fmtDay(due)} добавлен в календарь`,
+                                  false,
+                                  { label: "Открыть", href: "#/calendar" }
+                                );
+                              }}
+                            >
+                              <CalendarPlus size={13} strokeWidth={2} />
+                              <span>+7 дн.</span>
+                            </button>
+                          )}
+
                           {ci < 2 && (
                             <button
-                              className="btn btn--small"
+                              className="kcard__step kcard__step--next"
                               type="button"
                               onClick={() =>
                                 patchTask(x.id, {
@@ -339,51 +440,29 @@ export const ActionsPage: React.FC = () => {
                                 })
                               }
                             >
-                              {ci === 0 ? "В работу" : "Готово"} →
+                              {ci === 0 ? (
+                                <>
+                                  <span>В работу</span>
+                                  <ArrowRight size={13} strokeWidth={2} />
+                                </>
+                              ) : (
+                                <>
+                                  <Check size={13} strokeWidth={2.2} />
+                                  <span>Завершить</span>
+                                </>
+                              )}
                             </button>
                           )}
-                          <button
-                            className="btn btn--ghost btn--small"
-                            type="button"
-                            title="Срок в календаре на сайте"
-                            onClick={() => {
-                              if (x.due) {
-                                showToast(
-                                  `Срок ${fmtDay(x.due)} уже в календаре`,
-                                  false,
-                                  { label: "Открыть", href: "#/calendar" }
-                                );
-                                return;
-                              }
-                              const due = plusDays(7);
-                              patchTask(x.id, { due });
-                              showToast(
-                                `Срок ${fmtDay(due)} добавлен в календарь`,
-                                false,
-                                { label: "Открыть", href: "#/calendar" }
-                              );
-                            }}
-                          >
-                            📅
-                          </button>
-                          <button
-                            className="btn btn--ghost btn--small"
-                            type="button"
-                            title="Удалить"
-                            onClick={() => deleteTask(x.id)}
-                          >
-                            ×
-                          </button>
                         </div>
                       </article>
                     );
                   })
                 ) : (
-                  <p className="small muted kanban__empty">
+                  <div className="kanban__empty">
                     {colKey === "done"
-                      ? "Здесь появится выполненное"
-                      : "Пусто"}
-                  </p>
+                      ? "Выполненные поручения появятся здесь"
+                      : "Нет задач на этом этапе"}
+                  </div>
                 )}
               </section>
             );
@@ -391,112 +470,133 @@ export const ActionsPage: React.FC = () => {
         </div>
       ) : (
         <div className="state">
-          <h3>Пока нет действий</h3>
+          <h3>Пока нет поручений в работе</h3>
           <p>
-            Откройте разбор события и нажмите «＋ В мои действия» у шага,
-            который берёте в работу: он появится здесь с исполнителем и сроком.
+            Откройте разбор важного события и нажмите «В задачи» рядом с
+            рекомендованным шагом — он появится на доске с ответственным и
+            сроком исполнения.
           </p>
           <a className="btn" href="#/radar">
-            Открыть ленту
+            Перейти к ленте событий
           </a>
         </div>
       )}
 
-      <section className="panel reqs" style={{ marginTop: 18 }}>
-        <div className="panel__title">
-          Мои обращения в банк ({reqs.length})
+      <section className="panel reqs">
+        <div className="reqs__head">
+          <div>
+            <div className="reqs__title-row">
+              <h2 className="reqs__title">Обращения в Альфа-Банк</h2>
+              <span className="kanban__count">{reqs.length}</span>
+            </div>
+            <p className="reqs__sub">
+              Заявки персональному менеджеру, запросы условий и обратные звонки по событиям
+            </p>
+          </div>
+          <div className="req-row">
+            <button
+              className="btn btn--ghost btn--small req-cta"
+              type="button"
+              onClick={() =>
+                openDrawer({
+                  kind: "bank_request",
+                  title: "Обсудить с менеджером",
+                  bankRequest: {
+                    kind: "manager",
+                    companyId,
+                    defaultMessage:
+                      "Хотим обсудить финансовые инструменты банка по текущим событиям.",
+                  },
+                })
+              }
+            >
+              <MessageSquare size={14} strokeWidth={2} />
+              <span>Обсудить с менеджером</span>
+            </button>
+            <button
+              className="btn btn--ghost btn--small req-cta"
+              type="button"
+              onClick={() =>
+                openDrawer({
+                  kind: "bank_request",
+                  title: "Заказать обратный звонок",
+                  bankRequest: {
+                    kind: "callback",
+                    companyId,
+                    defaultMessage:
+                      "Перезвоните, пожалуйста, в удобное время.",
+                  },
+                })
+              }
+            >
+              <PhoneCall size={14} strokeWidth={2} />
+              <span>Обратный звонок</span>
+            </button>
+          </div>
         </div>
+
         {reqs.length > 0 ? (
           <ul className="reqs__list">
-            {reqs.map((x) => (
-              <li key={x.id}>
-                <div>
-                  <b>
-                    {x.title}
-                    {x.product ? `, ${x.product}` : ""}
-                  </b>
-                  <div className="small muted">
-                    {x.ticket},{" "}
-                    {new Date(x.created_at).toLocaleDateString("ru-RU", {
-                      day: "numeric",
-                      month: "short",
-                    })},
-{x.company_id}
-                    {x.event_title ? `, ${short(x.event_title, 70)}` : ""}
+            {reqs.map((x) => {
+              const compLabel = companyLabels.get(x.company_id) || x.company_id;
+              const dateStr = new Date(x.created_at).toLocaleDateString("ru-RU", {
+                day: "numeric",
+                month: "short",
+              });
+              return (
+                <li key={x.id} className="reqs__item">
+                  <div className="reqs__main">
+                    <div className="reqs__item-top">
+                      <span className="reqs__ticket">{x.ticket}</span>
+                      <strong className="reqs__item-title">
+                        {x.title}
+                        {x.product ? ` — ${x.product}` : ""}
+                      </strong>
+                    </div>
+                    <div className="reqs__meta">
+                      <span>{dateStr}</span>
+                      <span>{compLabel}</span>
+                      {x.event_title && (
+                        <span className="reqs__event">
+                          По событию: {short(cleanActionText(x.event_title), 68)}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-                <span className={`pill pill--${REQ_CLS[x.status] || "watch"}`}>
-                  {x.status_label}
-                </span>
-                {(x.status === "accepted" || x.status === "contacted") && (
-                  <span className="reqs__btns">
-                    <button
-                      className="btn btn--ghost btn--small"
-                      type="button"
-                      onClick={() => patchRequest(x.id, "resolved")}
-                    >
-                      Решено
-                    </button>
-                    <button
-                      className="btn btn--ghost btn--small"
-                      type="button"
-                      onClick={() => patchRequest(x.id, "cancelled")}
-                    >
-                      Отозвать
-                    </button>
-                  </span>
-                )}
-              </li>
-            ))}
+
+                  <div className="reqs__side">
+                    <span className={`pill pill--${REQ_CLS[x.status] || "watch"}`}>
+                      {x.status_label}
+                    </span>
+                    {(x.status === "accepted" || x.status === "contacted") && (
+                      <span className="reqs__btns">
+                        <button
+                          className="btn btn--ghost btn--small"
+                          type="button"
+                          onClick={() => patchRequest(x.id, "resolved")}
+                        >
+                          Решено
+                        </button>
+                        <button
+                          className="btn btn--ghost btn--small"
+                          type="button"
+                          onClick={() => patchRequest(x.id, "cancelled")}
+                        >
+                          Отозвать
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         ) : (
-          <p className="small muted">
-            Обращений пока нет. В разборе события — «Обсудить с менеджером»,
-            «Заказать обратный звонок» или заявка на продукт банка.
-          </p>
+          <div className="reqs__empty">
+            Активных обращений пока нет. Вы можете направить запрос менеджеру
+            прямо отсюда или со страницы разбора конкретного события.
+          </div>
         )}
-        <p className="small muted">
-          В банке статус «менеджер связался» приходит из CRM; в демо обращение
-          сохраняется со статусом «принято».
-        </p>
-        <div className="req-row">
-          <button
-            className="btn btn--ghost btn--small"
-            type="button"
-            onClick={() =>
-              openDrawer({
-                kind: "bank_request",
-                title: "Обсудить с менеджером",
-                bankRequest: {
-                  kind: "manager",
-                  companyId,
-                  defaultMessage:
-                    "Хотим обсудить, что из продуктов банка поможет.",
-                },
-              })
-            }
-          >
-            Обсудить с менеджером
-          </button>
-          <button
-            className="btn btn--ghost btn--small"
-            type="button"
-            onClick={() =>
-              openDrawer({
-                kind: "bank_request",
-                title: "Заказать обратный звонок",
-                bankRequest: {
-                  kind: "callback",
-                  companyId,
-                  defaultMessage:
-                    "Перезвоните, пожалуйста, в удобное время.",
-                },
-              })
-            }
-          >
-            Заказать обратный звонок
-          </button>
-        </div>
       </section>
     </div>
   );

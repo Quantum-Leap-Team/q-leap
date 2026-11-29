@@ -43,7 +43,7 @@ export const ChatAnswerBlock: React.FC<{
     openDrawer({
       kind: "evidence",
       title: unent(src.title),
-      evidenceId: `Чат · источник ${src.n}`,
+      evidenceId: `Чат, источник ${src.n}`,
       evidence: {
         type: src.type === "bank" ? "bank_research" : "news",
         title: src.title,

@@ -51,7 +51,7 @@ export function HomePriorities({ items, period, onOpenCategory, onOpenCompany, c
       <section className={styles.company} aria-labelledby="radar-title">
         <h1 id="radar-title"><Radar size={14} aria-hidden="true" /> Бизнес-радар</h1>
         <div className={styles.companyName}>{unent(company.demo_label || company.okved || company.id)}</div>
-        <p className={styles.companyMeta}>{[company.id, company.city || company.region].filter(Boolean).join(" · ")}</p>
+        <p className={styles.companyMeta}>{[company.id, company.city || company.region].filter(Boolean).join(", ")}</p>
         <div className={styles.companyFoot}>
           <div className={styles.revenueChip}>
             <span>Выручка</span>

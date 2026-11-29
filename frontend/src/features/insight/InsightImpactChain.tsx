@@ -86,7 +86,7 @@ export function InsightImpactChain({
                 {r.event_signal &&
                   r.event_signal !== "направление не определено" &&
                   !/stage\s*1|llm/i.test(r.event_signal) && (
-                    <span className="muted"> · {r.event_signal}</span>
+                    <span className="muted"> ({r.event_signal})</span>
                   )}
               </span>
             ))
@@ -127,7 +127,7 @@ export function InsightImpactChain({
               const name = cp.section_name || cp.okved || cp.id;
               const shareText =
                 typeof cp.share === "number" && cp.share > 0
-                  ? ` · ${Math.round(cp.share * 100)}%`
+                  ? `, ${Math.round(cp.share * 100)}%`
                   : "";
               return (
                 <button

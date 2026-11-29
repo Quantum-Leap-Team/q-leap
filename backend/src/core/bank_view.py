@@ -135,6 +135,7 @@ async def calendar(company_id: Optional[str], visible: Optional[set[str]], days:
         items += await asyncio.to_thread(_norm_dates, company_id, today, until, demo, context=ctx)
         items += await _action_dates(company_id, visible, today, until)
     items.sort(key=lambda x: (x["date"], {"remind": 0, "task": 1, "cbr": 2, "norm": 3}.get(x["kind"], 9)))
+    items = _dedup_calendar_items(items)
     return {"today": today, "until": until, "horizon_days": days, "items": items,
             "source": cal.get("source"), "source_url": cal.get("source_url"), "source_available": bool(cal)}
 
@@ -157,6 +158,32 @@ def _calendar_source() -> tuple[dict, list[dict]]:
         return {}, []
 
 
+def _clean_cal_title(title: str) -> str:
+    t = (title or "").strip()
+    if "·" in t:
+        left, _, right = t.partition("·")
+        if left.strip().lower() in {"риск", "возможность", "под наблюдением", "смешанное влияние"} and right.strip():
+            t = right.strip()
+    return t
+
+
+def _dedup_calendar_items(items: list[dict]) -> list[dict]:
+    seen: set[tuple] = set()
+    out: list[dict] = []
+    for it in items:
+        clean_title = _clean_cal_title(str(it.get("title") or ""))
+        it["title"] = clean_title
+        norm_t = " ".join(clean_title.lower().split())[:72]
+        # Убираем точные дубликаты в рамках одной даты (по тексту или одному event_id внутри одного типа)
+        key_text = (it.get("date"), norm_t)
+        key_ev = (it.get("date"), it.get("kind"), it.get("event_id")) if it.get("event_id") else None
+        if key_text in seen or (key_ev and key_ev in seen):
+            continue
+        seen.add(key_text)
+        if key_ev:
+            seen.add(key_ev)
+        out.append(it)
+    return out
 def _upcoming_dates(event: dict, today: str, until: str) -> list[str]:
     return [d for d in regulatory_dates(event) if today <= d <= until]
 

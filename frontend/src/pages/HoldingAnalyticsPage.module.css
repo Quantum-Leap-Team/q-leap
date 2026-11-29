@@ -362,21 +362,22 @@
 }
 
 .heatRisk {
-  background: var(--red-tint);
-  color: var(--red);
+  background: rgba(239, 49, 36, 0.09);
+  color: #C81E1E;
   border-color: rgba(239, 49, 36, 0.22);
 }
 
 .heatOpp {
-  background: var(--green-tint);
-  color: var(--green);
-  border-color: rgba(43, 138, 62, 0.22);
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line-strong);
+  border-left: 3px solid #2B8A3E;
 }
 
 .heatMixed {
-  background: var(--amber-tint);
-  color: var(--amber);
-  border-color: rgba(180, 83, 9, 0.22);
+  background: rgba(239, 49, 36, 0.045);
+  color: var(--ink);
+  border-color: rgba(239, 49, 36, 0.16);
 }
 
 .heatWatch {

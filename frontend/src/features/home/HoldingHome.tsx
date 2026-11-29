@@ -111,7 +111,7 @@ export function HoldingHome() {
     <div className={styles.page}>
       <div className={`${radarStyles.overview} ${styles.overview}`}>
         <section className={styles.companyPanel} aria-labelledby="holding-companies">
-          <h1 id="holding-companies">Холдинг <span>· {companies.length} {plural(companies.length, "юрлицо", "юрлица", "юрлиц")}</span></h1>
+          <h1 id="holding-companies">Холдинг <span style={{ marginLeft: 6, fontWeight: 500 }}>{companies.length} {plural(companies.length, "юрлицо", "юрлица", "юрлиц")}</span></h1>
           <div className={styles.metrics}>
             {revenue !== null && <div><span>Выручка юрлиц</span><strong>{REVENUE_FORMAT.format(revenue)}</strong></div>}
           </div>
@@ -393,7 +393,7 @@ function HoldingDeadline({ calendar, next, labels }: {
   const decisionLabel = "Ближайшее событие";
   const companyLabel = next ? labels.get(next.companyId) : undefined;
   const stepText = item?.kind === "norm"
-    ? `${companyLabel ? `${companyLabel} · ` : ""}Проверить применимость требования.`
+    ? `${companyLabel ? `${companyLabel}: ` : ""}Проверить применимость требования.`
     : item?.kind === "cbr"
       ? "Сверить планы заимствований перед заседанием ЦБ."
       : companyLabel;
@@ -444,7 +444,7 @@ function HoldingTasks({ companyIds, labels }: { companyIds: string[]; labels: Ma
         : tasks.length ? <ul className={styles.taskList}>
           {tasks.map((task) => <li key={task.id}>
             <Link to={`/actions?task=${task.id}`}>{unent(task.text)}</Link>
-            <small>{labels.get(task.company_id)}{task.due && <> · до {fmtDay(task.due)}</>}</small>
+            <small>{labels.get(task.company_id)}{task.due && <>, до {fmtDay(task.due)}</>}</small>
           </li>)}
         </ul> : <p className={styles.notice}>Открытых задач нет</p>}
     </section>

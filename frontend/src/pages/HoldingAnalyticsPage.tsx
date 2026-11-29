@@ -7,7 +7,15 @@ import { usePortfolio, usePortfolioMatrix } from "../features/portfolio/usePortf
 import { IMPACT, plural, short, unent } from "../utils/format";
 import styles from "./HoldingAnalyticsPage.module.css";
 
-const CHART_PALETTE = ["#EF3124", "#1D71F2", "#2B8A3E", "#F0A000", "#6D2FD0", "#0CA678", "#495057"];
+// Фирменная палитра Альфа-Бизнеса: градации красного и строгий графит (без радужных цветов)
+const CHART_PALETTE = [
+  "#EF3124", // Alfa Red
+  "#B42318", // Deep Crimson
+  "#F06A5D", // Warm Coral
+  "#3F3F46", // Alfa Graphite
+  "#F6A39B", // Soft Rose Red
+  "#71717A", // Cool Slate
+];
 
 const COMPACT_RUB = new Intl.NumberFormat("ru-RU", {
   style: "currency",
@@ -227,7 +235,7 @@ export const HoldingAnalyticsPage: React.FC = () => {
         <div className={styles.kpiCard}>
           <span className={styles.kpiLabel}>Картина сигналов за период</span>
           <strong className={styles.kpiValue}>
-            {pf?.risk_count ?? 0} {plural(pf?.risk_count ?? 0, "риск", "риска", "рисков")} · {oppCount}{" "}
+            {pf?.risk_count ?? 0} {plural(pf?.risk_count ?? 0, "риск", "риска", "рисков")}, {oppCount}{" "}
             {plural(oppCount, "выгода", "выгоды", "выгод")}
           </strong>
           <span className={styles.kpiSub}>
@@ -301,7 +309,7 @@ export const HoldingAnalyticsPage: React.FC = () => {
                       <span>{item.label}</span>
                     </span>
                     <span className={styles.assetMeta}>
-                      <strong>{item.revFmt}</strong> · {item.sharePct}% · риск {item.riskIndex}
+                      <strong>{item.revFmt}</strong> ({item.sharePct}%, риск {item.riskIndex})
                     </span>
                   </div>
                   <div className={styles.barTrack}>
@@ -375,9 +383,11 @@ export const HoldingAnalyticsPage: React.FC = () => {
                   width={xRight - midX}
                   height={midY - yTop}
                   rx="8"
-                  fill="rgba(239, 49, 36, 0.06)"
+                  fill="rgba(239, 49, 36, 0.045)"
+                  stroke="rgba(239, 49, 36, 0.14)"
+                  strokeWidth="1"
                 />
-                <text x={xRight} y={yTop - 10} textAnchor="end" fontSize="9" fontWeight={700} fill="var(--red)">
+                <text x={xRight} y={yTop - 10} textAnchor="end" fontSize="9" fontWeight={600} fill="#B42318">
                   Зона приоритетного внимания
                 </text>
 
@@ -555,7 +565,7 @@ export const HoldingAnalyticsPage: React.FC = () => {
                       >
                         <strong>{comp.label}</strong>
                         <span className={styles.compCellSub}>
-                          {comp.revFmt} · индекс риска {comp.riskIndex}
+                          {comp.revFmt}, индекс риска {comp.riskIndex}
                         </span>
                       </button>
                     </th>
@@ -619,7 +629,7 @@ export const HoldingAnalyticsPage: React.FC = () => {
           <div className={styles.detailDrawer}>
             <div style={{ flex: 1, minWidth: 240 }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)" }}>
-                {activeDetail.company?.label} · {activeDetail.col?.title}
+                {activeDetail.company?.label}: {activeDetail.col?.title}
               </div>
               <div style={{ fontSize: 13, color: "var(--ink-2)", marginTop: 4, lineHeight: 1.45 }}>
                 {activeDetail.cell.why

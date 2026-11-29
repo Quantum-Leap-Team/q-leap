@@ -177,10 +177,11 @@
   margin-top: var(--sp-2);
 }
 
-.cal--cbr { --cal: #2F80ED; }
-.cal--norm { --cal: #E8590C; }
-.cal--task { --cal: #2B9A3E; }
-.cal--remind { --cal: #6D2FD0; }
+/* Строгая палитра Альфа-Бизнеса: оттенки красного, бордового и графит */
+.cal--norm { --cal: #EF3124; }
+.cal--cbr { --cal: #A61B12; }
+.cal--task { --cal: #2C2C31; }
+.cal--remind { --cal: #D9534F; }
 
 .cal-pill {
   display: inline-block;
@@ -468,15 +469,15 @@
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  color: #E8590C;
-  background: rgba(232, 89, 12, 0.12);
+  color: #B42318;
+  background: rgba(239, 49, 36, 0.09);
   text-decoration: none;
   white-space: nowrap;
 }
 
 .eff-tag--soon {
   color: #fff;
-  background: #E8590C;
+  background: var(--red);
 }
 
 .eyebrow {

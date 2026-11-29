@@ -113,7 +113,7 @@ export function PortfolioRiskMatrix({ matrix, state, onChange, scrollRef, goComp
       <div id={detailId} ref={detailsRef} tabIndex={-1} hidden={!selected || !selectedCompany || !selectedColumn}
         className="portfolio-matrix__details">
         {selected && selectedCompany && selectedColumn && <>
-          <h3>{selectedCompany.label} · {selectedColumn.title}</h3>
+          <h3>{selectedCompany.label}: {selectedColumn.title}</h3>
           <p>{selected.why ? unent(selected.why) : "Связь выявлена при оценке события по профилю компании."}</p>
           {selected.eventId && <button type="button" className="portfolio-link"
             onClick={() => openReport(selectedCompany.id, selected.eventId!, selected.eventTitle)}>
