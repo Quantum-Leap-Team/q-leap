@@ -85,8 +85,38 @@ export interface RiskExplanation {
   summary: string;
 }
 
+export interface FinancialImpactScenario {
+  id: string;
+  label: string;
+  subtitle: string;
+  delta: number;
+  unit: string;
+  effect_kind: "loss" | "gain" | "saving" | string;
+  action: string;
+}
+
+export interface FinancialImpactEval {
+  mode: "quantified" | "qualitative";
+  outcome_kind: "loss" | "gain" | "saving" | "neutral" | string;
+  factor: string;
+  factor_label: string;
+  amount_rub: number | null;
+  amount_fmt: string | null;
+  card_badge: string;
+  recommended_action: string;
+  base_rub: number | null;
+  base_source_label: string | null;
+  input_label: string;
+  unit: string;
+  default_delta: number;
+  formula_trace: string | null;
+  qualitative_reason: string | null;
+  scenarios: FinancialImpactScenario[];
+}
+
 export interface ScoredEventItem {
   business_signal?: BusinessSignal;
+  financial_impact?: FinancialImpactEval;
   risk_explanation?: RiskExplanation;
   priority_risk?: boolean;
   event: EventCard;

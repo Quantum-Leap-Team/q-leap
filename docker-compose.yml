@@ -20,6 +20,7 @@ services:
       - "${QLEAP_PORT:-8000}:8000"
     volumes:
       - ./data:/app/data
+      - /opt/qleap/models:/app/models:ro   # модель Silero (QLEAP_SILERO_MODEL) для аудиобрифинга
       - llm_cache:/app/data/llm_cache
       - hf_cache:/root/.cache/huggingface   # модель эмбеддингов (light ~470 МБ) скачивается один раз
     healthcheck:

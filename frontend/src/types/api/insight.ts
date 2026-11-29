@@ -1,4 +1,4 @@
-import type { BusinessSignal, EventCard, RelevanceReason } from "./events";
+import type { BusinessSignal, EventCard, FinancialImpactEval, RelevanceReason } from "./events";
 import type { HistoricalPrecedent } from "./companySignals";
 
 export interface EvidenceRecord {
@@ -85,6 +85,7 @@ export interface InsightReport {
   event_id: string;
   event: EventCard;
   business_signal?: BusinessSignal | null;
+  financial_impact?: FinancialImpactEval | null;
   confirmed_effective_dates?: string[];
   role: string;
   role_label: string;

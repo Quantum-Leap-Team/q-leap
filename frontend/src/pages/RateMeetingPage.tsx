@@ -1,3 +1,6 @@
+import { FinancialDecision } from "../features/decision/FinancialDecision";
+import { api } from "../api/client";
+import type { AssistResponse } from "../types/api";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -122,6 +125,12 @@ export function RateMeetingPage({ section }: { section: RateMeetingSection }) {
         </p>
       ) : (
         <>
+          <FinancialDecision key={`${companyId}:${meeting.date}`} kind="rate" action={impact.step}
+            qualitative={impact.title}
+            ask={(question) => api<AssistResponse>("/api/v2/assist", {
+              method: "POST",
+              body: { company_id: companyId, question: `Заседание Банка России ${meeting.date}. ${question}` },
+            })} />
           <div className={styles.grid}>
             <section className={styles.card}>
               <h2>
