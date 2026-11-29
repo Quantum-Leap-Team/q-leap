@@ -1,10 +1,6 @@
 import { FinancialDecision } from "../features/decision/FinancialDecision";
 import { impactKind } from "../features/decision/impact";
 import { askInsight } from "../api/insightQuestions";
-import {
-  InsightCalculator,
-  useCalculatorInputs,
-} from "../features/insight/InsightCalculator";
 import { InsightFeedback } from "../features/insight/InsightFeedback";
 import { InsightQuestions } from "../features/insight/InsightQuestions";
 import { useInsightFeedback } from "../features/insight/useInsightFeedback";
@@ -63,12 +59,8 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
   }, [reset]);
   const { report, error, stageIdx, elapsedSec, isComposing, retry } = useInsightReport(id, mode, resetInteractions, portfolio?.companyId);
   const feedback = useInsightFeedback(report, me);
-
   const targetCompanyId = report?.company_id || portfolio?.companyId || companyId;
-
   const { data: companyContext } = useCompanyContext(targetCompanyId, role);
-
-  const calculatorInputs = useCalculatorInputs(companyContext);
 
   if (isComposing) {
     const q = id ? quickScores[id] : undefined;
@@ -308,10 +300,25 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
             event={event}
           />
 
-          <FinancialDecision key={`${insight.id}:${insight.company.id}`}
-            kind={impactKind(event)} action={topAction && unent(topAction.text)}
-            qualitative={impactKind(event) ? undefined : "Влияние зависит от того, какие операции и договоры компании затронуты. Для расчёта в рублях нужны их суммы и условия."}
-            ask={(question) => askInsight(insight.id, question, portfolio ? "mine" : undefined)} />
+          <FinancialDecision
+            key={`${insight.id}:${insight.company.id}`}
+            financialImpact={insight.financial_impact}
+            kind={impactKind(event)}
+            action={topAction && unent(topAction.text)}
+            qualitative={
+              impactKind(event)
+                ? undefined
+                : "Влияние зависит от того, какие операции и договоры компании затронуты. Для расчёта в рублях нужны их суммы и условия."
+            }
+            ask={(question) => askInsight(insight.id, question, portfolio ? "mine" : undefined)}
+            onCreateTask={(actionText) =>
+              void handleAddAction({
+                text: actionText,
+                priority: "high",
+                owner_role: insight.role || role,
+              })
+            }
+          />
 
           {/* Позиция Альфа-Банка (ЦМИ) */}
           <InsightBankAnalytics
@@ -401,14 +408,6 @@ const InsightContent: React.FC<{ mode: "event" | "insight"; portfolio?: Portfoli
               />
             </InsightDetail>
           </div>
-
-          {/* Калькулятор эффекта */}
-          <InsightCalculator
-            insight={insight}
-            companyContext={companyContext}
-            role={role}
-            controls={calculatorInputs}
-          />
 
           <InsightFeedback companyName={companyName} feedback={feedback} />
           <AiDisclaimer compact />
