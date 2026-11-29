@@ -1,0 +1,457 @@
+{
+  "generated_at": "2026-11-28T06:50:46",
+  "methodology": "TREC Pooling + 3-fold CV (seed=101), 30-дневный срез реальных RSS",
+  "companies_count": 45,
+  "folds": 3,
+  "seed": 101,
+  "news_pool_size": 549,
+  "labeled_pairs": 634,
+  "judges": [
+    "z-ai/glm-5.3-flash",
+    "google/gemma-4-26b-a4b-it"
+  ],
+  "cost_rub": 0.5,
+  "agreement": {
+    "compared_pairs": 12,
+    "exact_3class": 0.917,
+    "binary_relevant": 0.917,
+    "cohens_kappa_3class": 0.833,
+    "cohens_kappa_binary": 0.833
+  },
+  "ablation": [
+    {
+      "method": "Хронология (свежие новости)",
+      "precision@5": 0.0,
+      "recall@5": 0.0,
+      "ndcg@5": 0.0,
+      "noise@5": 1.0,
+      "top5_overlap": 1.0,
+      "precision@5_std": 0.0,
+      "recall@5_std": 0.0,
+      "ndcg@5_std": 0.0,
+      "noise@5_std": 0.0
+    },
+    {
+      "method": "Только раздел ОКВЭД",
+      "precision@5": 0.253,
+      "recall@5": 0.306,
+      "ndcg@5": 0.205,
+      "noise@5": 0.747,
+      "top5_overlap": 0.199,
+      "precision@5_std": 0.083,
+      "recall@5_std": 0.197,
+      "ndcg@5_std": 0.086,
+      "noise@5_std": 0.083
+    },
+    {
+      "method": "Q-Leap Stage 1+2 (LLM-индексация + граф + MMR)",
+      "precision@5": 0.782,
+      "recall@5": 0.389,
+      "ndcg@5": 0.712,
+      "noise@5": 0.218,
+      "top5_overlap": 0.247,
+      "precision@5_std": 0.067,
+      "recall@5_std": 0.344,
+      "ndcg@5_std": 0.117,
+      "noise@5_std": 0.067
+    },
+    {
+      "method": "Q-Leap Stage 1+2+3 (+ Listwise LLM-реранкер)",
+      "precision@5": 0.938,
+      "recall@5": 0.868,
+      "ndcg@5": 0.905,
+      "noise@5": 0.062,
+      "top5_overlap": 0.274,
+      "precision@5_std": 0.016,
+      "recall@5_std": 0.034,
+      "ndcg@5_std": 0.034,
+      "noise@5_std": 0.016
+    },
+    {
+      "method": "Q-Leap Stage 1–4 (+ Out-of-Fold Pairwise LTR)",
+      "precision@5": 0.938,
+      "recall@5": 0.868,
+      "ndcg@5": 0.905,
+      "noise@5": 0.062,
+      "top5_overlap": 0.274,
+      "precision@5_std": 0.016,
+      "recall@5_std": 0.034,
+      "ndcg@5_std": 0.034,
+      "noise@5_std": 0.016
+    }
+  ],
+  "qleap": {
+    "method": "Q-Leap Stage 1–4 (+ Out-of-Fold Pairwise LTR)",
+    "precision@5": 0.938,
+    "recall@5": 0.868,
+    "ndcg@5": 0.905,
+    "noise@5": 0.062,
+    "top5_overlap": 0.274,
+    "precision@5_std": 0.016,
+    "recall@5_std": 0.034,
+    "ndcg@5_std": 0.034,
+    "noise@5_std": 0.016
+  },
+  "sample_pairs": [
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_21f3f9c655",
+      "title": "Квадратным метрам прописана прозрачность // В Госдуме обсудили ценообразование в строитель",
+      "judge_1": 2,
+      "judge_2": null,
+      "consensus": 2
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_a8ee8e4278",
+      "title": "В ЦБ предупредили, что не будут торопиться со снижением ключевой ставки",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_e61a724a1d",
+      "title": "Крупнейший оборонный концерн Германии допустил отказ от завода на Украине",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_8611c426c9",
+      "title": "В «Сбере» назвали два прогнозных сценария по ключевой ставке",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_b4991dc9b4",
+      "title": "The Telegraph узнала об отказах резервистов Британии вернуться на службу",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_51e7e8a4c5",
+      "title": "В Перу восемь солдат погибли в результате крушения военного вертолета",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_c22af81882",
+      "title": "ВСУ атаковали Белгородскую область более 170 раз за минувшие сутки",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_72237cac94",
+      "title": "Набиуллина и депутаты поспорили о справедливости жесткой ДКП",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_27ae745c54",
+      "title": "\"Интер Майами\" с Месси не смог защитить титул чемпиона MLS",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_59b0c8b349",
+      "title": "Путин указал на важность модернизации производств в РФ для строительства кораблей ВМФ",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_cba1d806fa",
+      "title": "Россияне выберут другой ЖК при недостатке объектов шаговой доступности - исследование",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_8cf8b05d47",
+      "title": "ОСК в 2026 г. сдаст еще 15 кораблей разных проектов, всего сейчас строится 47",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_aae6de1fe8",
+      "title": "Клуб Месси выбыл из плей-офф MLS",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_b84f4fc78d",
+      "title": "Какие проблемы стройки выявили на правительственном часе в Госдуме",
+      "judge_1": 2,
+      "judge_2": null,
+      "consensus": 2
+    },
+    {
+      "company_id": "U_365493",
+      "okved": "43.21",
+      "event_id": "ev_ca9db2bfdc",
+      "title": "Бывшее здание Министерства строительства СССР в центре Москвы переделают в ЖК",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_27ae745c54",
+      "title": "\"Интер Майами\" с Месси не смог защитить титул чемпиона MLS",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_bf789b7bb2",
+      "title": "Выпуск синтетических тканей в Ивановской области увеличился в пять раз за пять лет",
+      "judge_1": 2,
+      "judge_2": null,
+      "consensus": 2
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_8ebb2ca75f",
+      "title": "ИИ сэкономит зарплату // Эксперты оценили возможное влияние технологии на занятость",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_e61a724a1d",
+      "title": "Крупнейший оборонный концерн Германии допустил отказ от завода на Украине",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_ab7e015ba6",
+      "title": "Годовая инфляция превысила 7% // Мониторинг цен",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_a8ee8e4278",
+      "title": "В ЦБ предупредили, что не будут торопиться со снижением ключевой ставки",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_a100968601",
+      "title": "Удовлетворенность предприятий текущими объемами спроса в ноябре упала до 34%",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_5db2a732b3",
+      "title": "Россия и Пакистан определили восемь направлений экономического сотрудничества",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_c196b56b62",
+      "title": "Ивановский губернатор Станислав Воскресенский предложил усилить защиту производителей при ",
+      "judge_1": 2,
+      "judge_2": null,
+      "consensus": 2
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_4646c70eef",
+      "title": "\"Севмаш\": атомоход \"Пермь\" показал высочайшие результаты на испытаниях",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_135ca5a553",
+      "title": "Рост издержек сдерживает инвестиции // Мониторинг капвложений",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_b4991dc9b4",
+      "title": "The Telegraph узнала об отказах резервистов Британии вернуться на службу",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_aae6de1fe8",
+      "title": "Клуб Месси выбыл из плей-офф MLS",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_c22af81882",
+      "title": "ВСУ атаковали Белгородскую область более 170 раз за минувшие сутки",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_51e7e8a4c5",
+      "title": "В Перу восемь солдат погибли в результате крушения военного вертолета",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_948c3c57fd",
+      "title": "Недельная инфляция в России ускорилась до 0,19%",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_388347",
+      "okved": "13.92",
+      "event_id": "ev_72237cac94",
+      "title": "Набиуллина и депутаты поспорили о справедливости жесткой ДКП",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_c22af81882",
+      "title": "ВСУ атаковали Белгородскую область более 170 раз за минувшие сутки",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_8ebb2ca75f",
+      "title": "ИИ сэкономит зарплату // Эксперты оценили возможное влияние технологии на занятость",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_a8ee8e4278",
+      "title": "В ЦБ предупредили, что не будут торопиться со снижением ключевой ставки",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_078aa8ed8b",
+      "title": "В каких регионах мигрантам запретят работать таксистами и курьерами",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_27ae745c54",
+      "title": "\"Интер Майами\" с Месси не смог защитить титул чемпиона MLS",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_00035ca154",
+      "title": "В каких регионах росла безработица",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_b4991dc9b4",
+      "title": "The Telegraph узнала об отказах резервистов Британии вернуться на службу",
+      "judge_1": 0,
+      "judge_2": null,
+      "consensus": 0
+    },
+    {
+      "company_id": "U_33661",
+      "okved": "90.01",
+      "event_id": "ev_1cb27e6b18",
+      "title": "Володин рассказал о законах, вступающих в силу в декабре",
+      "judge_1": 1,
+      "judge_2": null,
+      "consensus": 1
+    }
+  ]
+}

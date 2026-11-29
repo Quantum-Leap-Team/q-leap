@@ -1,0 +1,263 @@
+{
+  "companies": [
+    "U_101644",
+    "U_10005",
+    "U_122025",
+    "U_103724",
+    "U_10893",
+    "U_101260"
+  ],
+  "events_total": 622,
+  "personalization": {
+    "top5_overlap": 0.147,
+    "role_overlap": 1.0,
+    "diversity": 1.0,
+    "coverage": 0.767,
+    "freshness_days_median": 1.86
+  },
+  "ranking": {
+    "hit@3": 0.8571428571428571,
+    "hit@5": 0.857,
+    "mrr": 0.699,
+    "ndcg@5": 0.733,
+    "golden": [
+      {
+        "case": "Фарм-дистрибуция",
+        "company": "U_10529",
+        "rank": 1,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 1.0,
+        "ndcg@5": 1.0
+      },
+      {
+        "case": "Девелопмент",
+        "company": "U_408046",
+        "rank": 16,
+        "hit@3": false,
+        "hit@5": false,
+        "rr": 0.062,
+        "ndcg@5": 0.0
+      },
+      {
+        "case": "Импорт из Китая",
+        "company": "U_9250",
+        "rank": 2,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 0.5,
+        "ndcg@5": 0.631
+      },
+      {
+        "case": "Металлургия",
+        "company": "U_240816",
+        "rank": 1,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 1.0,
+        "ndcg@5": 1.0
+      },
+      {
+        "case": "Грузоперевозки",
+        "company": "U_3263",
+        "rank": 1,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 1.0,
+        "ndcg@5": 1.0
+      },
+      {
+        "case": "Розница",
+        "company": "U_19717",
+        "rank": 1,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 1.0,
+        "ndcg@5": 1.0
+      },
+      {
+        "case": "Автоперевозки/лизинг техники",
+        "company": "U_3263",
+        "rank": 3,
+        "hit@3": true,
+        "hit@5": true,
+        "rr": 0.333,
+        "ndcg@5": 0.5
+      }
+    ]
+  },
+  "agent": {
+    "runs": 12,
+    "completeness": 1.0,
+    "grounding": 1.0,
+    "bank_view_coverage": 1.0,
+    "self_correction_rate": 0.0,
+    "latency_sec": 0.501,
+    "time_to_insight_sec": 0.501,
+    "cost_rub_total": 0,
+    "details": [
+      {
+        "company": "U_101644",
+        "event": "ИИ сэкономит зарплату // Эксперты оценили возможное влияние технологии",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 1.88,
+        "cost": 0
+      },
+      {
+        "company": "U_101644",
+        "event": "Получать зарплату в цифровых рублях хотели бы 7% россиян",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.79,
+        "cost": 0
+      },
+      {
+        "company": "U_10005",
+        "event": "Девелопер элитной недвижимости ГК «Стилобат» выходит на рынок массовог",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.95,
+        "cost": 0
+      },
+      {
+        "company": "U_10005",
+        "event": "Разница в ставках аренды жилья в новых и старых домах начала сокращать",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.55,
+        "cost": 0
+      },
+      {
+        "company": "U_122025",
+        "event": "Рубль ослаб до 98 за доллар на фоне снижения цен на нефть",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.05,
+        "cost": 0
+      },
+      {
+        "company": "U_122025",
+        "event": "Что будет с рублем, нефтью и биржей. Прогноз экспертов \"РГ\"",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 1.14,
+        "cost": 0
+      },
+      {
+        "company": "U_103724",
+        "event": "РЖД с января повышает тарифы на грузовые перевозки на 9%",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.04,
+        "cost": 0
+      },
+      {
+        "company": "U_103724",
+        "event": "ИИ сэкономит зарплату // Эксперты оценили возможное влияние технологии",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.04,
+        "cost": 0
+      },
+      {
+        "company": "U_10893",
+        "event": "Расходы бюджета на дорожное строительство в 2027 году увеличены на 10%",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.04,
+        "cost": 0
+      },
+      {
+        "company": "U_10893",
+        "event": "В ЦБ предупредили, что не будут торопиться со снижением ключевой ставк",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.44,
+        "cost": 0
+      },
+      {
+        "company": "U_101260",
+        "event": "ИИ сэкономит зарплату // Эксперты оценили возможное влияние технологии",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.05,
+        "cost": 0
+      },
+      {
+        "company": "U_101260",
+        "event": "В ЦБ предупредили, что не будут торопиться со снижением ключевой ставк",
+        "mode": "deterministic",
+        "complete": true,
+        "grounding": 1.0,
+        "bank_view": true,
+        "confidence": "high",
+        "iterations": 1,
+        "issues": [],
+        "sec": 0.04,
+        "cost": 0
+      }
+    ]
+  },
+  "now": "2026-11-28T06:29:24",
+  "flags": {
+    "QLEAP_OFFLINE": "1",
+    "QLEAP_SEMANTIC": "0",
+    "QLEAP_DENSE": "0"
+  }
+}
