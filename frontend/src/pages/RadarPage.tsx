@@ -326,7 +326,6 @@ export const RadarPage: React.FC = () => {
           effect: item.business_signal?.effect, action: item.risk_explanation?.check,
         }))}
       />
-
       <header className={styles.feedHeader}>
         <div style={{ display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
           <h2 className={styles.feedTitle}>Лента событий</h2>

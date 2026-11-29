@@ -164,7 +164,6 @@ export function HoldingHome() {
           };
         })}
       />
-
       <section className={styles.section} aria-labelledby="holding-feed" ref={feedRef}>
         <div className={styles.sectionHead}>
           <h2 id="holding-feed">Лента событий</h2>
