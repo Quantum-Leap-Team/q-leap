@@ -145,8 +145,16 @@ export function HoldingHome() {
         <HoldingDeadline calendar={calendar} next={next} labels={labels} />
       </div>
 
-      <AudioBriefing key={`${userId}:${period}`} scope="Главное для холдинга"
+      <AudioBriefing
+        key={`${userId}:${period}`}
+        scope="Главное для холдинга"
         nextStep={next ? briefingStep(next.item, labels.get(next.companyId)) : undefined}
+        onOpenTextBrief={() => {
+          if (ids[0]) {
+            selectCompany(ids[0]);
+            navigate("/radar");
+          }
+        }}
         entries={groupItems.filter(({ companies }) => companies.length > 0).slice(0, 3).map(({ event, companies, impact }) => {
           const signal = data?.priority_signals.find(({ event_id }) => event_id === event.id);
           return {
@@ -154,7 +162,8 @@ export function HoldingHome() {
             context: companies.slice(0, 2).map(({ label }) => label).join(", "),
             effect: signal?.effect, action: signal?.next_step,
           };
-        })} />
+        })}
+      />
 
       <section className={styles.section} aria-labelledby="holding-feed" ref={feedRef}>
         <div className={styles.sectionHead}>

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { ArrowUp, Sparkles } from "lucide-react";
 import { MODEL_LEVEL, fmtDate, safeUrl, newsHeadline, short, unent, whyLine } from "../../utils/format";
 import { ImpactTag } from "../../components/Widgets/Badges";
+import { EventCardFinancialStrip } from "../decision/FinancialDecision";
 import { useAppStore } from "../../store/useAppStore";
 import type { ScoredEventItem } from "../../types/api";
 
@@ -85,6 +86,8 @@ export function RadarPreview({
           </>
         )}
       </div>
+
+      <EventCardFinancialStrip fi={previewItem.financial_impact} inPreview />
 
       <div className="preview__actions">
         <a className="btn btn--small" href={`#/event/${previewItem.event.id}`}>

@@ -1,5 +1,11 @@
-import { useEffect, useState } from "react";
-import { Calculator, CheckSquare, Sparkles } from "lucide-react";
+import { useEffect, useState, type MouseEvent } from "react";
+import {
+  CheckSquare,
+  Info,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import type { FinancialImpactEval, FinancialImpactScenario } from "../../types/api";
 import { impactAmount, impactKind } from "./impact";
@@ -21,34 +27,112 @@ function formatCompactRub(val: number): string {
   return `${rubles.format(abs)} ₽`;
 }
 
-// Фолбэк-конфиг на случай, если компонент вызван без серверного financial_impact
+function cleanScenarioTitle(label: string): string {
+  return label.replace(/\s*\([^)]*\)\s*$/, "").trim();
+}
+
+/**
+ * Лаконичная строка финансовой оценки, методики расчёта и действия
+ * для карточки новости в ленте и правого предпросмотра (без эмодзи и лишних рамок).
+ */
+export function EventCardFinancialStrip({
+  fi,
+  inPreview = false,
+}: {
+  fi?: FinancialImpactEval | null;
+  inPreview?: boolean;
+}) {
+  const [showFormula, setShowFormula] = useState(false);
+  if (!fi) return null;
+
+  const isQuant = fi.mode === "quantified" && Boolean(fi.amount_rub && fi.amount_rub > 0);
+  const isPositive = fi.outcome_kind === "gain" || fi.outcome_kind === "saving";
+
+  const toggle = (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setShowFormula((v) => !v);
+  };
+
+  return (
+    <div
+      className={inPreview ? styles.cardStripPreview : styles.cardStrip}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className={styles.cardStripTop}>
+        <span
+          className={`${styles.moneyBadge} ${
+            isQuant ? (isPositive ? styles.badgeGain : styles.badgeLoss) : styles.badgeQual
+          }`}
+        >
+          {isQuant &&
+            (isPositive ? (
+              <TrendingUp size={13} aria-hidden="true" />
+            ) : (
+              <TrendingDown size={13} aria-hidden="true" />
+            ))}
+          <span>{fi.card_badge}</span>
+        </span>
+
+        {(fi.formula_trace || fi.qualitative_reason) && (
+          <button type="button" className={styles.formulaToggle} onClick={toggle}>
+            <Info size={12} aria-hidden="true" />
+            <span>{showFormula ? "Скрыть расчёт" : isQuant ? "Формула расчёта" : "Почему без цифр"}</span>
+          </button>
+        )}
+      </div>
+
+      {showFormula && (
+        <div className={styles.formulaBox}>
+          {isQuant ? (
+            <>
+              <strong>Проверяемая формула:</strong> {fi.formula_trace}
+            </>
+          ) : (
+            <>
+              <strong>Без выдуманных цифр:</strong> {fi.qualitative_reason}
+            </>
+          )}
+        </div>
+      )}
+
+      {fi.recommended_action && (
+        <div className={styles.actionRow}>
+          <span className={styles.actionPrefix}>Действие:</span>
+          {fi.recommended_action}
+        </div>
+      )}
+    </div>
+  );
+}
+
 type Kind = NonNullable<ReturnType<typeof impactKind>>;
 const FALLBACK_SCENARIOS: Record<Kind, { input: string; unit: string; scenarios: FinancialImpactScenario[] }> = {
   rate: {
     input: "Остаток долга с плавающей ставкой, ₽",
     unit: "п.п.",
     scenarios: [
-      { id: "up", label: "Ставка вырастет (+2 п.п.)", subtitle: "Ужесточение условий финансирования", delta: 2, unit: "п.п.", effect_kind: "loss", action: "Проверьте дату пересмотра и запросите условия фиксации ставки." },
-      { id: "mid", label: "Умеренный сдвиг (+1 п.п.)", subtitle: "Плавная корректировка ставки", delta: 1, unit: "п.п.", effect_kind: "loss", action: "Сверьте текущую ставку с бюджетом и графиком платежей." },
-      { id: "down", label: "Ставка снизится (−2 п.п.)", subtitle: "Окно рефинансирования", delta: -2, unit: "п.п.", effect_kind: "saving", action: "Подготовьте рефинансирование текущих линий под более низкую ставку." },
+      { id: "up", label: "Ужесточение ставки", subtitle: "Ставка растёт или остаётся высокой дольше прогноза", delta: 2, unit: "п.п.", effect_kind: "loss", action: "Проверьте дату пересмотра и запросите условия фиксации ставки." },
+      { id: "mid", label: "Умеренный сдвиг", subtitle: "Плавная корректировка стоимости финансирования", delta: 1, unit: "п.п.", effect_kind: "loss", action: "Сверьте текущую ставку с бюджетом и графиком платежей." },
+      { id: "down", label: "Снижение ставки", subtitle: "Окно рефинансирования кредитного портфеля", delta: -2, unit: "п.п.", effect_kind: "saving", action: "Подготовьте рефинансирование текущих линий под более низкую ставку." },
     ],
   },
   fx: {
     input: "Годовой объём валютных платежей, ₽",
     unit: "%",
     scenarios: [
-      { id: "up", label: "Валюта подорожает (+10%)", subtitle: "Скачок курса и комиссий без хеджа", delta: 10, unit: "%", effect_kind: "loss", action: "Зафиксируйте курс форвардом по ближайшим поставкам." },
-      { id: "mid", label: "Умеренный рост (+5%)", subtitle: "Частичный перенос курса в цены", delta: 5, unit: "%", effect_kind: "loss", action: "Проверьте валютные оговорки в договорах." },
-      { id: "save", label: "Хедж / укрепление (−4%)", subtitle: "Экономия на фиксации курса", delta: -4, unit: "%", effect_kind: "saving", action: "Подключите валютный форвард под график контрактов." },
+      { id: "up", label: "Валютный скачок", subtitle: "Рост курса и комиссий расчётов без хеджирования", delta: 10, unit: "%", effect_kind: "loss", action: "Зафиксируйте курс форвардом по ближайшим поставкам." },
+      { id: "mid", label: "Умеренное ослабление", subtitle: "Частичный перенос курсовых издержек в цены", delta: 5, unit: "%", effect_kind: "loss", action: "Проверьте валютные оговорки в действующих договорах." },
+      { id: "save", label: "Фиксация / хедж", subtitle: "Защита маржи на ближайший цикл поставок", delta: -4, unit: "%", effect_kind: "saving", action: "Подключите валютный форвард под график контрактов." },
     ],
   },
   cost: {
     input: "Годовой бюджет затронутых закупок, ₽",
     unit: "%",
     scenarios: [
-      { id: "up", label: "Цены вырастут (+8%)", subtitle: "Рост издержек без переноса на клиентов", delta: 8, unit: "%", effect_kind: "loss", action: "Сверьте долю закупок с открытой ценой и индексацию прайса." },
-      { id: "mid", label: "Базовый рост (+4%)", subtitle: "Умеренная индексация поставщиков", delta: 4, unit: "%", effect_kind: "loss", action: "Проверьте сроки действия текущих договоров." },
-      { id: "save", label: "Длинная фиксация (−5%)", subtitle: "Экономия при ранней контрактации", delta: -5, unit: "%", effect_kind: "saving", action: "Зафиксируйте объём закупок по текущим ценам." },
+      { id: "up", label: "Рост без переноса", subtitle: "Удорожание закупок полностью ложится на маржу", delta: 8, unit: "%", effect_kind: "loss", action: "Сверьте долю закупок с открытой ценой и индексацию прайса." },
+      { id: "mid", label: "Базовая индексация", subtitle: "Частичная компенсация пересмотром условий", delta: 4, unit: "%", effect_kind: "loss", action: "Проверьте сроки действия текущих договоров снабжения." },
+      { id: "save", label: "Ранняя контрактация", subtitle: "Экономия за счёт длинной фиксации объёма", delta: -5, unit: "%", effect_kind: "saving", action: "Зафиксируйте объём закупок по текущим ценам." },
     ],
   },
 };
@@ -117,117 +201,131 @@ export function FinancialDecision({
             }).`
           : "Финансовые обороты в профиле не раскрыты, оценивай качественно без выдумывания сумм в рублях.";
 
-      const prompt = `Просимулируй для руководителя последствия сценария What-If «${sc.label}» (${sc.subtitle}, сдвиг ${
+      const prompt = `Просимулируй для руководителя последствия сценария «${cleanScenarioTitle(sc.label)}» (${sc.subtitle}, изменение ${
         sc.delta > 0 ? "+" : ""
-      }${sc.delta}${sc.unit}) по этому событию. ${sumContext} Дай чёткий ответ в 3 коротких пунктах: 1) Что произойдёт с деньгами и операциями бизнеса; 2) Главный риск промедления; 3) Какое конкретное решение принять сегодня. Не выдумывай неподтверждённые цифры баланса.`;
+      }${sc.delta}${sc.unit}) по этому событию. ${sumContext} Дай чёткий деловой разбор в 3 коротких пунктах: 1) Влияние на денежный поток и операционную деятельность; 2) Ключевой риск при промедлении; 3) Приоритетное управленческое решение. Без эмодзи и без неподтверждённых цифр.`;
 
       const result = await ask(prompt);
       const text =
         result.mode === "retrieval"
-          ? `Рекомендуемая тактика по сценарию «${sc.label}»:\n• Эффект: ${sc.subtitle}.\n• Действие руководителя: ${sc.action}`
+          ? `Тактика по сценарию «${cleanScenarioTitle(sc.label)}»:\n• Ожидаемый эффект: ${sc.subtitle}.\n• Приоритетный шаг: ${sc.action}`
           : result.answer;
       setAnswers((prev) => ({ ...prev, [index]: { text } }));
     } catch {
       setAnswers((prev) => ({
         ...prev,
-        [index]: { text: "Не удалось выполнить AI-симуляцию сценария. Попробуйте ещё раз.", error: true },
+        [index]: { text: "Не удалось выполнить расчёт последствий сценария. Попробуйте снова.", error: true },
       }));
     } finally {
       setPending(null);
     }
   }
 
+  const eyebrowLabel =
+    rawCalc !== undefined
+      ? effKind === "saving"
+        ? "Потенциал экономии (годовой горизонт)"
+        : effKind === "gain"
+        ? "Потенциал дополнительного дохода"
+        : "Потенциальные потери / рост издержек"
+      : "Качественная оценка влияния";
+
   return (
-    <section className={`panel ${styles.card}`} aria-label="Финансовое влияние и What-If сценарии">
+    <section className={`panel ${styles.card}`} aria-label="Финансовая оценка и сценарии">
       <div className={styles.headRow}>
-        <h2 className={styles.headTitle}>
-          <Calculator size={18} aria-hidden="true" />
-          Финансовый эффект и What-If сценарии
-        </h2>
+        <h2 className={styles.headTitle}>Финансовая оценка и сценарии What-If</h2>
         <span className={styles.honestTag}>
-          {rawCalc !== undefined ? "Проверяемая формула по данным компании" : "Качественная оценка · без выдуманных цифр"}
+          {rawCalc !== undefined ? "По данным финансового профиля" : "Без неподтверждённых цифр"}
         </span>
       </div>
 
-      {/* Главное табло: сколько бизнес может потерять / заработать / сэкономить */}
+      {/* Сводная плашка расчёта */}
       <div className={styles.heroImpact}>
-        {rawCalc !== undefined ? (
-          <div>
+        <div className={styles.heroLeft}>
+          <span className={styles.heroEyebrow}>{eyebrowLabel}</span>
+          {rawCalc !== undefined ? (
             <div
               className={`${styles.heroAmount} ${
                 isPositive ? styles.amountGain : styles.amountLoss
               }`}
             >
               {isPositive ? "+" : "−"}
-              {formatCompactRub(rawCalc)} / год{" "}
-              <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--ink-2)" }}>
-                ({effKind === "saving" ? "потенциал экономии" : effKind === "gain" ? "потенциал дохода" : "потенциальные потери"})
-              </span>
+              {formatCompactRub(rawCalc)} / год
             </div>
-            <div className="muted small" style={{ marginTop: 4 }}>
-              Формула: {rubles.format(Number(base))} ₽ × {Math.abs(activeScenario.delta)}
-              {unit} = {rubles.format(rawCalc)} ₽ ·{" "}
-              {userEditedBase
-                ? "база уточнена вами вручную"
-                : financialImpact?.base_source_label
-                ? `источник базы: ${financialImpact.base_source_label}`
-                : "по введённой сумме"}
+          ) : (
+            <div style={{ fontSize: 15, fontWeight: 600, color: "var(--ink)", marginTop: 2 }}>
+              {(financialImpact?.card_badge || "Влияние зависит от объёма затронутых операций").replace(
+                /^Качественная оценка:\s*/i,
+                ""
+              )}
             </div>
-          </div>
-        ) : (
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--ink)" }}>
-              {financialImpact?.card_badge || "Качественная оценка влияния на бизнес"}
-            </div>
-            <div className="muted small" style={{ marginTop: 4 }}>
+          )}
+        </div>
+
+        <div className={styles.heroFormula}>
+          {rawCalc !== undefined ? (
+            <>
+              <div>
+                <strong>Формула:</strong> {rubles.format(Number(base))} ₽ × {Math.abs(activeScenario.delta)}
+                {unit} = {rubles.format(rawCalc)} ₽
+              </div>
+              <div className="muted" style={{ marginTop: 2 }}>
+                {userEditedBase
+                  ? "База расчёта задана вручную"
+                  : financialImpact?.base_source_label
+                  ? `База: ${financialImpact.base_source_label}`
+                  : "По указанной сумме операций"}
+              </div>
+            </>
+          ) : (
+            <div>
               {financialImpact?.qualitative_reason ||
                 qualitative ||
-                "В профиле юрлица не раскрыта сумма затронутых операций — введите объём ниже для точного расчёта в рублях."}
+                "В профиле юрлица не раскрыта сумма затронутых договоров. Укажите объём ниже для расчёта в рублях."}
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {/* 3 релевантных сценария What-If в один ряд */}
+      {/* 3 сценария в строгом корпоративном стиле */}
       {scenarios.length > 0 && (
-        <div>
-          <div className="muted small" style={{ fontWeight: 600, marginBottom: 7 }}>
-            Выберите сценарий, чтобы пересчитать деньги и просимулировать последствия с AI:
-          </div>
-          <div className={styles.scenariosGrid} role="group" aria-label="Сценарии What-If">
-            {scenarios.map((sc, idx) => {
-              const scAmt = impactAmount(base, Math.abs(sc.delta));
-              const scPos = sc.effect_kind === "gain" || sc.effect_kind === "saving";
-              const isAct = selected === idx;
-              return (
-                <button
-                  key={sc.id || idx}
-                  type="button"
-                  className={`${styles.scenCard} ${isAct ? styles.scenCardActive : ""}`}
-                  aria-pressed={isAct}
-                  onClick={() => setSelected(idx)}
-                >
-                  <div>
-                    <div className={styles.scenTitle}>{sc.label}</div>
-                    <div className={styles.scenSub}>{sc.subtitle}</div>
+        <div className={styles.scenariosGrid} role="group" aria-label="Сценарии What-If">
+          {scenarios.map((sc, idx) => {
+            const scAmt = impactAmount(base, Math.abs(sc.delta));
+            const scPos = sc.effect_kind === "gain" || sc.effect_kind === "saving";
+            const isAct = selected === idx;
+            const deltaText = `${sc.delta > 0 ? "+" : ""}${sc.delta}${sc.unit}`;
+            return (
+              <button
+                key={sc.id || idx}
+                type="button"
+                className={`${styles.scenCard} ${isAct ? styles.scenCardActive : ""}`}
+                aria-pressed={isAct}
+                onClick={() => setSelected(idx)}
+              >
+                <div>
+                  <div className={styles.scenTop}>
+                    <span className={styles.scenTitle}>{cleanScenarioTitle(sc.label)}</span>
+                    <span className={styles.scenDeltaPill}>{deltaText}</span>
                   </div>
-                  {scAmt !== undefined && (
-                    <div
-                      className={styles.scenSum}
-                      style={{ color: scPos ? "var(--green)" : "var(--red)" }}
-                    >
-                      {scPos ? "+" : "−"}
-                      {formatCompactRub(scAmt)} / год
-                    </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                  <div className={styles.scenSub}>{sc.subtitle}</div>
+                </div>
+                {scAmt !== undefined && (
+                  <div
+                    className={styles.scenSum}
+                    style={{ color: scPos ? "var(--green)" : "var(--red)" }}
+                  >
+                    {scPos ? "+" : "−"}
+                    {formatCompactRub(scAmt)} / год
+                  </div>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
 
-      {/* Поле корректировки базы (для прозрачности и ввода при нехватке данных) */}
+      {/* Уточнение базы + запуск AI-симуляции */}
       <div className={styles.controlsRow}>
         <label className={styles.baseInputLabel}>
           <span>{inputLabel}</span>
@@ -236,7 +334,7 @@ export function FinancialDecision({
             type="number"
             min="0"
             step="100000"
-            placeholder="Введите сумму в рублях для точного расчёта…"
+            placeholder="Укажите сумму в рублях для расчёта…"
             value={base}
             onChange={(e) => {
               setBase(e.target.value);
@@ -254,10 +352,10 @@ export function FinancialDecision({
             <Sparkles size={14} aria-hidden="true" />
             <span>
               {pending === selected
-                ? "AI симулирует последствия…"
+                ? "Расчёт последствий…"
                 : answer
-                ? "Пересчитать симуляцию с AI"
-                : "Просимулировать последствия с AI"}
+                ? "Обновить AI-разбор сценария"
+                : "Смоделировать последствия с AI"}
             </span>
           </Button>
         )}
@@ -266,8 +364,8 @@ export function FinancialDecision({
       {/* Рекомендуемое действие по выбранному сценарию */}
       {activeAction && (
         <div className={styles.actionBar}>
-          <div style={{ flex: 1, minWidth: 200, fontSize: 13.5, lineHeight: 1.4 }}>
-            <strong>Рекомендуемое действие:</strong> {activeAction}
+          <div style={{ flex: 1, minWidth: 200, fontSize: 13, lineHeight: 1.45, color: "var(--ink-2)" }}>
+            <strong style={{ color: "var(--ink)" }}>Рекомендуемый шаг:</strong> {activeAction}
           </div>
           {onCreateTask && (
             <Button
@@ -277,17 +375,17 @@ export function FinancialDecision({
               onClick={() => onCreateTask(activeAction)}
             >
               <CheckSquare size={14} aria-hidden="true" />
-              <span>В Мои действия</span>
+              <span>В задачи</span>
             </Button>
           )}
         </div>
       )}
 
-      {/* Результат AI-симуляции выбранного сценария */}
+      {/* Результат AI-симуляции */}
       {answer && (
         <div className={styles.aiBox} role={answer.error ? "alert" : "status"}>
-          <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", color: "var(--ink-3)" }}>
-            ✨ AI-симуляция сценария «{activeScenario?.label}»
+          <div className={styles.aiBoxHead}>
+            Прогноз последствий · сценарий «{cleanScenarioTitle(activeScenario?.label || "")}»
           </div>
           <p className={styles.aiAnswer}>{answer.text}</p>
         </div>

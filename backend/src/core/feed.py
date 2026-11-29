@@ -14,6 +14,7 @@ from .business_signals import business_signal, priority_risk_order, risk_explana
 from .context import build_context
 from .dedup import WINDOW_H, facts_conflict
 from .events import parse_date
+from .financial_impact import evaluate_event_financial_impact
 from .ltr import apply_ltr
 from .news_service import REFRESH_STATUS, all_events, is_noise
 from .periods import counts as period_counts, in_window, now_utc, utc_now
@@ -422,6 +423,7 @@ def company_feed(
         },
         "items": [{**{k: v for k, v in x.items() if k != "event"},
                    "event": {k: x["event"].get(k) for k in FEED_EVENT_FIELDS},
+                   "financial_impact": evaluate_event_financial_impact(ctx, x["event"], scored=x),
                    "model_importance": _model_importance(company_id, x["event"]["id"])} for x in top],
         "weak_items": [{**{k: v for k, v in x.items() if k != "event"},
                         "event": {k: x["event"].get(k) for k in FEED_EVENT_FIELDS}} for x in weak_top],
@@ -517,15 +519,17 @@ def _portfolio_snapshot(
             g["companies"].append({"id": cid, "label": label, "role": role,
                                    "relevance": x["relevance"], "relevance_tier": x["relevance_tier"],
                                    "feedback_factor": x["score_breakdown"]["feedback_factor"],
-                                   "impact": x["impact"], "why": reason})
+                                   "impact": x["impact"], "why": reason,
+                                   "financial_impact": evaluate_event_financial_impact(ctx, ev, scored=x)})
     items = []
     for g in by_event.values():
         cs = sorted(g["companies"], key=lambda z: (-z["relevance"], -z["feedback_factor"]))
         strong = [z for z in cs if z["relevance"] >= STRONG_RELEVANCE]
         sharp = [z for z in cs if z["relevance"] >= 60]
         worst = next((z["impact"] for z in cs if z["impact"] in ("risk", "mixed")), cs[0]["impact"])
+        top_fi = next((z.get("financial_impact") for z in cs if (z.get("financial_impact") or {}).get("mode") == "quantified"), cs[0].get("financial_impact"))
         items.append({**g, "companies": cs, "relevance": cs[0]["relevance"], "impact": worst,
-                      "relevance_tier": cs[0]["relevance_tier"],
+                      "relevance_tier": cs[0]["relevance_tier"], "financial_impact": top_fi,
                       "strong": len(strong), "rank": cs[0]["relevance"] + 4 * max(0, len(sharp) - 1)})
     def portfolio_order(item: dict) -> tuple:
         relevance = item["relevance"]
