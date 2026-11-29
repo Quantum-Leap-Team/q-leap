@@ -15,6 +15,7 @@ import {
   EffectiveDateTag,
   ImpactTag,
 } from "../../components/Widgets/Badges";
+import { EventCardFinancialStrip } from "../decision/FinancialDecision";
 
 interface RadarEventCardProps {
   item: ScoredEventItem;
@@ -161,6 +162,8 @@ export function RadarEventCard({
           {short(cardSummary, 180)}
         </p>
       )}
+
+      <EventCardFinancialStrip fi={item.financial_impact} />
 
       {affectedCompanies}
 

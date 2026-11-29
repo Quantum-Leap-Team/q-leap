@@ -316,12 +316,16 @@ export const RadarPage: React.FC = () => {
         onRunBrief={() => navigate(briefStartPath({ company_id: companyId, role, demo, period }))}
       />
 
-      <AudioBriefing key={`${companyId}:${period}`} scope={`Главное для компании ${c.demo_label || c.okved || c.id}`}
+      <AudioBriefing
+        key={`${companyId}:${period}`}
+        scope={`Главное для компании ${c.demo_label || c.okved || c.id}`}
         nextStep={briefingStep}
+        onOpenTextBrief={() => navigate(briefStartPath({ company_id: companyId, role, demo, period }))}
         entries={all.filter((item) => !item._lowered).slice(0, 3).map((item) => ({
           event: item.event, title: item.event.title, impact: item.impact,
           effect: item.business_signal?.effect, action: item.risk_explanation?.check,
-        }))} />
+        }))}
+      />
       <header className={styles.feedHeader}>
         <div style={{ display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
           <h2 className={styles.feedTitle}>Лента событий</h2>

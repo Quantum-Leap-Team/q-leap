@@ -1,8 +1,102 @@
+/* ===== ПЛАШКА НА СЕРОМ ФОНЕ В КАРТОЧКЕ НОВОСТИ (БЕЗ ЭМОДЗИ) ===== */
+.cardStrip,
+.cardStripPreview {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--fill);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cardStripPreview {
+  margin: 12px 0;
+}
+
+.cardStripTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.moneyBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.badgeLoss {
+  background: var(--red-tint);
+  color: var(--red);
+}
+
+.badgeGain {
+  background: var(--green-tint);
+  color: var(--green);
+}
+
+.badgeQual {
+  background: var(--surface);
+  color: var(--ink-2);
+  border: 1px solid var(--line-strong);
+}
+
+.formulaToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.formulaToggle:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.formulaBox {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.actionRow {
+  font-size: 12.5px;
+  line-height: 1.38;
+  color: var(--ink);
+}
+
+.actionPrefix {
+  font-weight: 700;
+  color: var(--ink-2);
+  margin-right: 5px;
+}
+
 /* ===== WHAT-IF БЛОК НА СТРАНИЦЕ РАЗБОРА (INSIGHT PAGE) ===== */
 .card {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   margin: 14px 0 18px;
   padding: 18px 20px;
 }
@@ -16,12 +110,10 @@
 }
 
 .headTitle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   margin: 0;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--ink);
 }
 
@@ -29,28 +121,44 @@
   font-size: 11px;
   font-weight: 600;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--fill);
-  color: var(--ink-3);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
 }
 
 .heroImpact {
-  padding: 13px 15px;
+  padding: 14px 16px;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: var(--fill);
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 
+.heroLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.heroEyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
 .heroAmount {
-  font-size: clamp(20px, 2.2vw, 26px);
-  font-weight: 800;
+  font-size: clamp(20px, 2vw, 25px);
+  font-weight: 700;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  line-height: 1.2;
 }
 
 .amountLoss {
@@ -59,6 +167,25 @@
 
 .amountGain {
   color: var(--green);
+}
+
+.heroFormula {
+  flex: 1;
+  min-width: 220px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  border-left: 1px solid var(--line-strong);
+  padding-left: 14px;
+}
+
+@media (max-width: 680px) {
+  .heroFormula {
+    border-left: 0;
+    padding-left: 0;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+  }
 }
 
 .scenariosGrid {
@@ -74,17 +201,18 @@
 }
 
 .scenCard {
+  position: relative;
   text-align: left;
-  padding: 12px 13px;
-  border-radius: 12px;
-  border: 1.5px solid var(--line);
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
   background: var(--surface);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 6px;
-  transition: all 0.15s ease;
+  gap: 8px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
 }
 
 .scenCard:hover {
@@ -93,28 +221,54 @@
 }
 
 .scenCardActive {
-  border-color: var(--red);
-  background: var(--red-tint);
-  box-shadow: 0 2px 10px rgba(239, 49, 36, 0.1);
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+  background: var(--surface);
+}
+
+.scenCardActive:hover {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+
+.scenTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .scenTitle {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink);
   line-height: 1.3;
+}
+
+.scenDeltaPill {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--fill);
+  color: var(--ink-2);
+  white-space: nowrap;
 }
 
 .scenSub {
   font-size: 11.5px;
   color: var(--ink-3);
   line-height: 1.35;
+  margin-top: 3px;
 }
 
 .scenSum {
-  font-size: 12.5px;
-  font-weight: 800;
-  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
 }
 
 .controlsRow {
@@ -122,7 +276,6 @@
   align-items: flex-end;
   gap: 12px;
   flex-wrap: wrap;
-  padding-top: 4px;
 }
 
 .baseInputLabel {
@@ -132,13 +285,13 @@
   flex-direction: column;
   gap: 5px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink-2);
 }
 
 .actionBar {
-  padding: 12px 14px;
-  border-radius: 12px;
+  padding: 11px 14px;
+  border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--surface);
   display: flex;
@@ -150,18 +303,137 @@
 
 .aiBox {
   padding: 14px 16px;
-  border-radius: 12px;
-  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ink);
   background: var(--fill);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+}
+
+.aiBoxHead {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
 }
 
 .aiAnswer {
   margin: 0;
   white-space: pre-wrap;
   font-size: 13.5px;
-  line-height: 1.5;
+  line-height: 1.52;
   color: var(--ink);
+}
+
+/* ===== АУДИОБРИФИНГ ===== */
+.audio {
+  margin: 14px 0;
+  padding: 13px 18px;
+}
+
+.audio summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  user-select: none;
+}
+
+.audio summary::-webkit-details-marker {
+  display: none;
+}
+
+.audioSumLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audioChev {
+  color: var(--ink-3);
+  transition: transform 0.16s ease;
+}
+
+.audio[open] .audioChev {
+  transform: rotate(180deg);
+}
+
+.audioControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.audioLeftBtns {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.audioRightLinks {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.audioTextLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--red);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.audioTextLink:hover {
+  background: var(--red-tint);
+}
+
+.audioScriptToggle {
+  border: 0;
+  background: transparent;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.audioScriptToggle:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.audioScriptBox {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--fill);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
 }
