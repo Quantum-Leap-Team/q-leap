@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "../components/Layout/AppLayout";
 import { HoldingHome } from "../features/home/HoldingHome";
+import { HoldingAnalyticsPage } from "../pages/HoldingAnalyticsPage";
 import { RadarPage } from "../pages/RadarPage";
 import { InsightPage } from "../pages/InsightPage";
 import { BriefPage } from "../pages/BriefPage";
@@ -27,7 +28,7 @@ export function AppRoutes() {
         <Route path="/home" element={<Navigate to="/radar" replace />} />
         <Route path="/home/rate/:date" element={<RateMeetingPage section="home" />} />
         <Route path="/radar" element={<RadarRoute />} />
-        <Route path="/portfolio" element={<Navigate to="/radar" replace />} />
+        <Route path="/portfolio" element={<HoldingAnalyticsPage />} />
         <Route path="/event/:id" element={<InsightPage mode="event" />} />
         <Route path="/insight/:id" element={<InsightPage mode="insight" />} />
         <Route path="/brief/:id" element={<BriefPage />} />

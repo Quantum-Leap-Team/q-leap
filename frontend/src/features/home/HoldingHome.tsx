@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
+  BarChart3,
   Calendar,
   CalendarDays,
   ChevronDown,
@@ -124,6 +125,20 @@ export function HoldingHome() {
                 </li>
               ))}
             </ul> : <p className={styles.notice}>Нет доступных компаний</p>}
+
+          <div className={styles.holdingFoot}>
+            <button
+              type="button"
+              className={styles.holdingAnalyticsBtn}
+              onClick={() => navigate("/portfolio")}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <BarChart3 size={14} aria-hidden="true" />
+                <span>Аналитика и матрица холдинга</span>
+              </span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          </div>
         </section>
         <RadarNewsSummary period={period} onChangePeriod={setPeriod}
           risks={risks} opportunities={opportunities} riskCount={data?.risk_count ?? risks.length} opportunityCount={opportunities.length}
@@ -164,6 +179,7 @@ export function HoldingHome() {
           };
         })}
       />
+
       <section className={styles.section} aria-labelledby="holding-feed" ref={feedRef}>
         <div className={styles.sectionHead}>
           <h2 id="holding-feed">Лента событий</h2>
